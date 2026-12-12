@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Exercise the packaged presets through the native binary, without network.
+set -eu
+binary=${STOWAWAY_BINARY:-"$(cd "$(dirname "$0")/.." && pwd)/dist/stowaway"}
+plugin_dir=$(cd "$(dirname "$0")/../plugins" && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export PATH="/usr/bin:/bin"
+unset STOWAWAY_PROJECT_ID STOWAWAY_PROJECT_ROOT
+mkdir -p "$XDG_CONFIG_HOME/stowaway"
+cfg="$XDG_CONFIG_HOME/stowaway/stowaway.yaml"
+test ! -e "$cfg"
+
+make_git() {
+    git init -q "$1"
+    printf '*.private\n' > "$1/.gitignore"
+    git -C "$1" add .gitignore
+    git -C "$1" -c user.email=fixture@example.invalid -c user.name=Fixture -c commit.gpgsign=false commit -qm fixture
+}
+in_repo() { (cd "$1" && shift && "$binary" "$@"); }
+
+a="$scratch/a/repo"
+b="$scratch/b/repo"
+make_git "$a"
+make_git "$b"
+git -C "$a" worktree add --quiet --detach "$scratch/linked"
+printf first > "$a/token.private"
+in_repo "$a" add token.private
+in_repo "$scratch/linked" sync
+cmp "$a/token.private" "$scratch/linked/token.private"
+in_repo "$b" sync
+test ! -e "$b/token.private"
+
+git -C "$a" remote add origin https://unused:synthetic@example.test/org/project.git
+git -C "$b" remote add origin git@example.test:org/project
+printf remote > "$a/shared.private"
+in_repo "$a" add shared.private
+in_repo "$b" sync
+cmp "$a/shared.private" "$b/shared.private"
+git -C "$b" remote set-url origin ssh://git@example.test:22/org/project.git
+in_repo "$b" status shared.private | grep -q 'linked to default'
+git -C "$b" remote set-url origin git@example.test:/org/project.git
+in_repo "$b" status shared.private | grep -q 'external symlink'
+git -C "$b" remote set-url origin git@example.test:fork/project
+in_repo "$b" status shared.private | grep -q 'external symlink'
+
+mkdir "$scratch/a/local-remote"
+git -C "$a" remote set-url origin ../local-remote
+printf local > "$a/local.private"
+in_repo "$a" add local.private
+in_repo "$scratch/linked" sync
+cmp "$a/local.private" "$scratch/linked/local.private"
+git -C "$b" remote set-url origin "file://$scratch/a/local-remote"
+in_repo "$b" sync
+cmp "$a/local.private" "$b/local.private"
+
+mkdir "$scratch/tools"
+cat > "$scratch/tools/arc" <<'ARC'
+#!/bin/sh
+case "$*" in
+    root) printf '%s\n' "$MOCK_ARC_ROOT" ;;
+    'info --json --mount') printf '{"repository":"%s"}\n' "$MOCK_ARC_REPOSITORY" ;;
+    *) exit 2 ;;
+esac
+ARC
+chmod +x "$scratch/tools/arc"
+export PATH="$scratch/tools:$PATH"
+mkdir -p "$(dirname "$cfg")/plugins"
+cp "$plugin_dir/arc.yaml" "$plugin_dir/arc-resolve" "$(dirname "$cfg")/plugins/"
+printf 'plugins: [arc]\n' > "$cfg"
+for mount in first second cloudia another; do
+    mkdir -p "$scratch/$mount/any/nesting"
+    printf '*.private\n' > "$scratch/$mount/.arcignore"
+done
+export MOCK_ARC_ROOT="$scratch/first" MOCK_ARC_REPOSITORY=arcadia
+printf arcadia > "$MOCK_ARC_ROOT/any/nesting/service.private"
+in_repo "$MOCK_ARC_ROOT/any/nesting" add service.private
+export MOCK_ARC_ROOT="$scratch/second"
+in_repo "$MOCK_ARC_ROOT/any/nesting" sync
+test "$(cat "$MOCK_ARC_ROOT/any/nesting/service.private")" = arcadia
+export MOCK_ARC_ROOT="$scratch/cloudia" MOCK_ARC_REPOSITORY=cloudia
+in_repo "$MOCK_ARC_ROOT/any/nesting" sync
+test ! -e "$MOCK_ARC_ROOT/any/nesting/service.private"
+printf cloudia > "$MOCK_ARC_ROOT/any/nesting/service.private"
+in_repo "$MOCK_ARC_ROOT/any/nesting" add service.private
+export MOCK_ARC_ROOT="$scratch/another"
+in_repo "$MOCK_ARC_ROOT/any/nesting" sync
+test "$(cat "$MOCK_ARC_ROOT/any/nesting/service.private")" = cloudia
+printf 'Git/Arc preset checks passed\n'
