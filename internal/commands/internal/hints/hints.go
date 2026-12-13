@@ -12,22 +12,25 @@ func Status(path string) string {
 }
 
 // A leading dash is valid after -- for a path, but -s rejects it even when quoted.
-func Sync(lead, explicitStore string) string {
+func Link(lead, explicitStore string) string {
 	if explicitStore == "" {
-		return lead + "\nstowaway sync"
+		return lead + "\nstowaway link"
 	}
 	if strings.HasPrefix(explicitStore, "-") {
-		return "Rename this store without a leading dash before using it with sync -s."
+		return "Rename this store without a leading dash before using it with link -s."
 	}
-	return lead + "\nstowaway sync -s " + output.Arg(explicitStore)
+	return lead + "\nstowaway link -s " + output.Arg(explicitStore)
 }
 
-func DifferentVersions(path, store string) string {
-	arg := output.Arg(path)
+func Conflict(path, store string) string {
+	suffix := " " + output.Arg(path)
 	if strings.HasPrefix(store, "-") {
-		return "Local and shared versions differ. Both are safe. Move the local file aside to reconnect with\nstowaway attach " + arg + "\nTo share your edits, first rename the store without a leading dash."
+		return "Both versions were kept. Rename the store without a leading dash before selecting it."
 	}
-	return "Local and shared versions differ. Both are safe.\n" +
-		"To use the shared file, move the local file aside, then run\nstowaway attach " + arg +
-		"\nTo preview replacing the shared file, run\nstowaway add -s " + output.Arg(store) + " " + arg
+	if store != "" {
+		suffix = " -s " + output.Arg(store) + suffix
+	}
+	return "Local and shared versions differ. Both were kept.\nCompare versions\nstowaway diff" + suffix +
+		"\nReplace the shared file in all linked copies\nstowaway link --use-local" + suffix +
+		"\nReplace your local file with the shared version\nstowaway link --use-shared" + suffix
 }

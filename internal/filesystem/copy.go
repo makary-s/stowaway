@@ -21,7 +21,8 @@ func RequireFile(path string) error {
 	return nil
 }
 
-func openRegular(path string) (*os.File, os.FileInfo, error) {
+// OpenRegular opens a regular file without following a final symlink or blocking on a FIFO.
+func OpenRegular(path string) (*os.File, os.FileInfo, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
@@ -38,12 +39,12 @@ func openRegular(path string) (*os.File, os.FileInfo, error) {
 }
 
 func Identical(a, b string) (bool, error) {
-	x, xi, err := openRegular(a)
+	x, xi, err := OpenRegular(a)
 	if err != nil {
 		return false, err
 	}
 	defer x.Close()
-	y, yi, err := openRegular(b)
+	y, yi, err := OpenRegular(b)
 	if err != nil {
 		return false, err
 	}
@@ -72,7 +73,7 @@ func Identical(a, b string) (bool, error) {
 
 // Only the fully written copy is published at a user-visible path.
 func CopyNew(src, dst string) error {
-	in, info, err := openRegular(src)
+	in, info, err := OpenRegular(src)
 	if err != nil {
 		return err
 	}

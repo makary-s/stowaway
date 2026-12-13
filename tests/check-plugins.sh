@@ -30,20 +30,20 @@ if in_repo "$a" status >/dev/null 2>&1; then exit 1; fi
 rm "$cfg"
 git -C "$a" worktree add --quiet --detach "$scratch/linked"
 printf first > "$a/token.private"
-in_repo "$a" add token.private
-in_repo "$scratch/linked" sync
+in_repo "$a" link token.private
+in_repo "$scratch/linked" link
 cmp "$a/token.private" "$scratch/linked/token.private"
-in_repo "$b" sync
+in_repo "$b" link
 test ! -e "$b/token.private"
 
 git -C "$a" remote add origin https://unused:synthetic@example.test/org/project.git
 git -C "$b" remote add origin git@example.test:org/project
 printf remote > "$a/shared.private"
-in_repo "$a" add shared.private
-in_repo "$b" sync
+in_repo "$a" link shared.private
+in_repo "$b" link
 cmp "$a/shared.private" "$b/shared.private"
 git -C "$b" remote set-url origin ssh://git@example.test:22/org/project.git
-in_repo "$b" status shared.private | grep -q 'linked to default'
+in_repo "$b" status shared.private | grep -q 'Linked · default'
 git -C "$b" remote set-url origin git@example.test:/org/project.git
 in_repo "$b" status shared.private | grep -q 'external symlink'
 git -C "$b" remote set-url origin git@example.test:fork/project
@@ -52,11 +52,11 @@ in_repo "$b" status shared.private | grep -q 'external symlink'
 mkdir "$scratch/a/local-remote"
 git -C "$a" remote set-url origin ../local-remote
 printf local > "$a/local.private"
-in_repo "$a" add local.private
-in_repo "$scratch/linked" sync
+in_repo "$a" link local.private
+in_repo "$scratch/linked" link
 cmp "$a/local.private" "$scratch/linked/local.private"
 git -C "$b" remote set-url origin "file://$scratch/a/local-remote"
-in_repo "$b" sync
+in_repo "$b" link
 cmp "$a/local.private" "$b/local.private"
 
 mkdir "$scratch/tools"
@@ -79,16 +79,16 @@ for mount in first second cloudia another; do
 done
 export MOCK_ARC_ROOT="$scratch/first" MOCK_ARC_REPOSITORY=arcadia
 printf arcadia > "$MOCK_ARC_ROOT/any/nesting/service.private"
-in_repo "$MOCK_ARC_ROOT/any/nesting" add service.private
+in_repo "$MOCK_ARC_ROOT/any/nesting" link service.private
 export MOCK_ARC_ROOT="$scratch/second"
-in_repo "$MOCK_ARC_ROOT/any/nesting" sync
+in_repo "$MOCK_ARC_ROOT/any/nesting" link
 test "$(cat "$MOCK_ARC_ROOT/any/nesting/service.private")" = arcadia
 export MOCK_ARC_ROOT="$scratch/cloudia" MOCK_ARC_REPOSITORY=cloudia
-in_repo "$MOCK_ARC_ROOT/any/nesting" sync
+in_repo "$MOCK_ARC_ROOT/any/nesting" link
 test ! -e "$MOCK_ARC_ROOT/any/nesting/service.private"
 printf cloudia > "$MOCK_ARC_ROOT/any/nesting/service.private"
-in_repo "$MOCK_ARC_ROOT/any/nesting" add service.private
+in_repo "$MOCK_ARC_ROOT/any/nesting" link service.private
 export MOCK_ARC_ROOT="$scratch/another"
-in_repo "$MOCK_ARC_ROOT/any/nesting" sync
+in_repo "$MOCK_ARC_ROOT/any/nesting" link
 test "$(cat "$MOCK_ARC_ROOT/any/nesting/service.private")" = cloudia
 printf 'Git/Arc plugin checks passed\n'

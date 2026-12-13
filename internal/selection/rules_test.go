@@ -52,7 +52,7 @@ func TestGlobSelection(t *testing.T) {
 	if err := os.Symlink("dir", filepath.Join(cwd, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	keys, problems := Expand(root, cwd, []string{"**/.local", "[!a].local", "b.local", "[a].local", "missing/*.local", "alias/*.local", "../*.local"})
+	keys, problems := Expand(root, cwd, "", []string{"**/.local", "[!a].local", "b.local", "[a].local", "missing/*.local", "alias/*.local", "../*.local"})
 	want := []string{"src/.local", "src/[a].local", "src/b.local", "src/dir/.local"}
 	if !slices.Equal(keys, want) || len(problems) != 3 {
 		t.Fatalf("keys %v problems %v", keys, problems)

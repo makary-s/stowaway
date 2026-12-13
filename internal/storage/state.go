@@ -14,14 +14,14 @@ import (
 
 // Catalog owns the named stores and metadata for one working copy.
 type Catalog struct {
-	root, scope, project, directory string
-	meta                            string
-	state                           storageState
-	ids, names                      map[string]string
+	scope, project, directory string
+	meta                      string
+	state                     storageState
+	ids, names                map[string]string
 }
 
-func Open(directory, root, scope, projectID string) (*Catalog, error) {
-	p := &Catalog{root: root, scope: scope, project: projectID, directory: directory, meta: filepath.Join(directory, ".stowaway")}
+func Open(directory, scope, projectID string) (*Catalog, error) {
+	p := &Catalog{scope: scope, project: projectID, directory: directory, meta: filepath.Join(directory, ".stowaway")}
 	if err := p.Reload(); err != nil {
 		return nil, err
 	}
@@ -33,19 +33,10 @@ type namedStore struct {
 	ID   string `json:"id"`
 }
 
-type marker struct {
-	Root    string `json:"root,omitempty"`
-	Store   string `json:"store"`
-	Project string `json:"project"`
-	Key     string `json:"key"`
-}
-
 type storageState struct {
 	Version   int          `json:"version"`
 	Names     []namedStore `json:"names"`
 	DefaultID string       `json:"defaultId"`
-	Removed   []marker     `json:"removed"`
-	Detached  []marker     `json:"detached"`
 }
 
 func storeName(name string) error {
@@ -69,7 +60,7 @@ func (p *Catalog) Reload() error {
 	}
 	var state storageState
 	if info == nil {
-		state = storageState{1, []namedStore{}, "default", []marker{}, []marker{}}
+		state = storageState{Version: 1, Names: []namedStore{}, DefaultID: "default"}
 	} else {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("Invalid storage metadata: %s", path)
@@ -78,18 +69,8 @@ func (p *Catalog) Reload() error {
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(data, &state) != nil || state.Version != 1 || state.Names == nil || state.Removed == nil || state.Detached == nil {
+		if json.Unmarshal(data, &state) != nil || state.Version != 1 || state.Names == nil {
 			return fmt.Errorf("Invalid storage metadata: %s", path)
-		}
-	}
-	for i, group := range [][]marker{state.Removed, state.Detached} {
-		for _, m := range group {
-			if m.Store == "" || filesystem.ValidKey(m.Project) != nil || filesystem.ValidKey(m.Key) != nil {
-				return fmt.Errorf("Invalid storage marker: %s", path)
-			}
-			if i == 1 && !filepath.IsAbs(m.Root) {
-				return fmt.Errorf("Invalid worktree marker: %s", path)
-			}
 		}
 	}
 	ids, names := map[string]string{}, map[string]string{}

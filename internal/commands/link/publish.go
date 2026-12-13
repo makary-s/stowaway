@@ -1,4 +1,4 @@
-package add
+package link
 
 import (
 	"errors"
@@ -10,7 +10,7 @@ import (
 	"stowaway/internal/worktree"
 )
 
-func (a addPlan) publish(p *worktree.Tree, store string) error {
+func (a plan) publish(p *worktree.Tree, store string) error {
 	if _, err := p.Storage.SnapshotPath(store, a.key, true); err != nil {
 		return err
 	}
@@ -71,29 +71,27 @@ func (a addPlan) publish(p *worktree.Tree, store string) error {
 	return err
 }
 
-func (a addPlan) apply(p *worktree.Tree, store string, replaced map[string]bool) error {
-	current, err := inspectAdd(p, store, a.key)
+func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool) error {
+	current, err := inspect(p, store, a.key)
 	if err != nil {
 		return err
 	}
 	if current != a {
-		return fmt.Errorf("add plan changed during execution: %s, run add again", a.work)
+		return fmt.Errorf("File changed during linking: %s. Inspect it with stowaway status.", a.work)
 	}
 	if err = current.checkChain(replaced); err != nil {
 		return err
 	}
 	switch a.action {
+	case "restore":
+		if _, err = filesystem.CheckedPath(p.Root, a.key, true); err == nil {
+			err = os.Symlink(a.snap, a.work)
+		}
 	case "linked":
 	case "preserve":
 		err = a.connect()
 	default:
 		err = a.publish(p, store)
 	}
-	if err != nil {
-		return err
-	}
-	if err = p.Storage.MarkRemoved(store, a.key, false); err != nil {
-		return err
-	}
-	return p.Storage.MarkDetached(a.key, false, "")
+	return err
 }

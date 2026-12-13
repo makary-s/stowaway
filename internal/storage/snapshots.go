@@ -7,14 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"stowaway/internal/filesystem"
 )
-
-func (p *Catalog) inScope(key string) bool {
-	return p.scope == "" || strings.HasPrefix(key, p.scope+"/")
-}
 
 func (p *Catalog) Keys(name string) ([]string, error) {
 	store, err := p.StoreDir(name)
@@ -30,7 +25,7 @@ func (p *Catalog) Keys(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys := map[string]bool{}
+	var keys []string
 	if blocked != "" {
 		// A file in another store can occupy the path of a working directory.
 		info, err := os.Lstat(blocked)
@@ -58,19 +53,15 @@ func (p *Catalog) Keys(name string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			keys[key] = true
+			keys = append(keys, key)
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
 	}
-	for _, m := range p.state.Removed {
-		if m.Project == p.project && m.Store == p.ids[name] && p.inScope(m.Key) {
-			keys[m.Key] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(keys)), nil
+	slices.Sort(keys)
+	return keys, nil
 }
 
 func (p *Catalog) AllKeys() ([]string, error) {

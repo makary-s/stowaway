@@ -67,7 +67,7 @@ var (
 
 func Say(message string) { fmt.Fprintln(os.Stdout, message) }
 
-func Detail(message string) { Say(styled(os.Stdout, detailStyle, message)) }
+func Detail(message string) { Prose(styled(os.Stdout, detailStyle, message)) }
 
 // Code and ErrorCode use the color policy of the destination stream.
 func Code(s string) string      { return styled(os.Stdout, codeStyle, s) }
@@ -78,7 +78,7 @@ func Argument(s string) string { return styled(os.Stdout, argumentStyle, s) }
 func Flag(s string) string     { return styled(os.Stdout, flagStyle, s) }
 
 type Example struct {
-	Command, Argument, Note string
+	Command, Argument string
 }
 
 func Examples(rows ...Example) {
@@ -92,42 +92,62 @@ func exampleBlock(out *os.File, rows []Example, indent int) string {
 	base := lipgloss.NewStyle().Background(palette.Codeblock)
 	command := codeStyle.Background(palette.Codeblock)
 	argument := argumentStyle.Background(palette.Codeblock)
-	note := base.Foreground(lipgloss.Color("#B2B1BD"))
-	width, noteWidth := 0, 0
 	lines := make([]string, len(rows))
 	for i, row := range rows {
 		lines[i] = styled(out, command, row.Command)
 		if row.Argument != "" {
 			lines[i] += styled(out, argument, " "+row.Argument)
 		}
-		width = max(width, lipgloss.Width(lines[i]))
-		noteWidth = max(noteWidth, lipgloss.Width(row.Note))
-	}
-	size, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
-	for i, row := range rows {
-		if row.Note == "" {
-			continue
-		}
-		gap := strings.Repeat(" ", width-lipgloss.Width(lines[i])+3)
-		if err == nil && size.Col > 0 && width+3+noteWidth+6+indent > int(size.Col) {
-			lines[i] += "\n" + styled(out, note, "  "+row.Note)
-			continue
-		}
-		lines[i] += styled(out, note, gap+row.Note)
 	}
 	if !colorsEnabled(out) {
 		return "  " + strings.ReplaceAll(strings.Join(lines, "\n"), "\n", "\n  ")
 	}
-	return base.MarginLeft(2).Padding(1, 2).Render(strings.Join(lines, "\n"))
+	block := strings.Join(lines, "\n")
+	if size, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ); err == nil && lipgloss.Width(block)+indent+6 > int(size.Col) {
+		return base.MarginLeft(2).Render(block)
+	}
+	return base.MarginLeft(2).Padding(1, 2).Render(block)
 }
+
+type Row struct {
+	Name, Description string
+}
+
+func Rows(title string, rows []Row) {
+	if len(rows) == 0 {
+		return
+	}
+	Say("")
+	Heading(title)
+	width := 0
+	for _, row := range rows {
+		width = max(width, lipgloss.Width(row.Name))
+	}
+	indent := width + 5
+	size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
+	stack := err == nil && size.Col > 0 && int(size.Col)-indent < 24
+	for _, row := range rows {
+		if stack {
+			Say("  " + row.Name)
+			Say("    " + wrap(os.Stdout, row.Description, 4, false))
+			continue
+		}
+		gap := strings.Repeat(" ", width-lipgloss.Width(row.Name)+3)
+		Say("  " + row.Name + gap + wrap(os.Stdout, row.Description, indent, false))
+	}
+}
+
+func Prose(message string) { Say(wrap(os.Stdout, message, 0, false)) }
+
+func Indented(message string) { Say("  " + wrap(os.Stdout, message, 2, false)) }
 
 // Put suggested commands on their own line at the call site. Only wrap prose:
 // inserting a newline into a quoted shell argument would change its value.
-func wrap(out *os.File, message string, indent int) string {
+func wrap(out *os.File, message string, indent int, commands bool) string {
 	lines := strings.Split(message, "\n")
 	size, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
 	for i, line := range lines {
-		if strings.HasPrefix(line, "stowaway ") {
+		if commands && strings.HasPrefix(line, "stowaway ") {
 			if i > 0 && lines[i-1] == "Example" {
 				lines[i] = exampleBlock(out, []Example{{Command: line}}, indent)
 				continue
@@ -135,7 +155,7 @@ func wrap(out *os.File, message string, indent int) string {
 			lines[i] = "  " + styled(out, codeStyle, line)
 			continue
 		}
-		if err != nil || size.Col <= 24 || strings.HasPrefix(line, "/") || strings.HasPrefix(line, "~/") {
+		if err != nil || int(size.Col) <= indent {
 			continue
 		}
 		width := int(size.Col) - indent
@@ -154,7 +174,7 @@ func Hint(message string) {
 	if message == "" {
 		return
 	}
-	message = wrap(os.Stdout, message, 7)
+	message = wrap(os.Stdout, message, 7, true)
 	Say("  " + Bold("Tip  ") + message)
 }
 
@@ -164,9 +184,9 @@ func Field(label, value string) {
 
 // ErrorLine preserves literal paths and indentation in multi-line reports.
 func ErrorLine(message string) { fmt.Fprintln(os.Stderr, message) }
-func Problem(message string)   { ErrorLine(wrap(os.Stderr, message, 2)) }
+func Problem(message string)   { ErrorLine(wrap(os.Stderr, message, 2, true)) }
 func Warn(message string) {
-	ErrorLine(styled(os.Stderr, warningStyle, wrap(os.Stderr, message, 2)))
+	ErrorLine(styled(os.Stderr, warningStyle, wrap(os.Stderr, message, 2, true)))
 }
 func Fail(message string) {
 	if terminal(os.Stderr) {
@@ -204,12 +224,13 @@ func writeGroup(out *os.File, title string, paths []string, marker GroupMarker) 
 		prefix = styled(out, marker.style, marker.symbol) + " "
 		indent = "    "
 	}
-	fmt.Fprintln(out, prefix+styled(out, headingStyle, title), styled(out, detailStyle, fmt.Sprintf("(%d)", len(paths))))
+	header := prefix + styled(out, headingStyle, title) + " " + styled(out, detailStyle, fmt.Sprintf("(%d)", len(paths)))
+	fmt.Fprintln(out, wrap(out, header, 2, false))
 	for _, path := range paths {
 		if out == os.Stderr {
-			path = wrap(out, path, len(indent)+2)
+			path = wrap(out, path, len(indent)+2, true)
 		} else {
-			path = Code(path)
+			path = wrap(out, Code(path), len(indent), false)
 		}
 		fmt.Fprintln(out, indent+path)
 	}
@@ -233,7 +254,7 @@ func Arg(value string) string {
 	return prefix + value
 }
 
-func Heading(s string) { Say(Bold(s)) }
+func Heading(s string) { Prose(Bold(s)) }
 
 func Result(title string, marker GroupMarker) {
 	prefix := ""

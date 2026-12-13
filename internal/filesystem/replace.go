@@ -26,19 +26,6 @@ func InstallLink(work, snap string, matches func(string) bool) error {
 	return install(work, func(path string) error { return os.Symlink(snap, path) }, matches, false)
 }
 
-var ErrDifferent = errors.New("local and shared files differ")
-
-func ConnectFile(work, snap string) error {
-	equal, err := Identical(work, snap)
-	if err != nil {
-		return err
-	}
-	if !equal {
-		return ErrDifferent
-	}
-	return InstallLink(work, snap, func(path string) bool { ok, _ := Identical(path, snap); return ok })
-}
-
 // Keep the displaced entry until it has been checked at its new name.
 func install(work string, prepare func(string) error, matches func(string) bool, create bool) error {
 	dir, err := os.MkdirTemp(filepath.Dir(work), ".stowaway-")

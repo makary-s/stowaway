@@ -39,7 +39,7 @@ def interrupt_discovery(base):
     sample.write_text("fixture")
     for i in range(1536):
         (work / f"service-{i}").mkdir()
-    proc = subprocess.Popen([BINARY, "add", "**/.env"], cwd=work, env=env, stdout=subprocess.PIPE,
+    proc = subprocess.Popen([BINARY, "link", "**/.env"], cwd=work, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True)
     try:
         await_state(proc, lambda: marker.exists() and marker.stat().st_size)
@@ -77,10 +77,10 @@ def scenario(base, sig, during_write):
     other.write_text("second writer")
 
     def add(pattern):
-        return subprocess.run([BINARY, "add", pattern], cwd=work, env=env, capture_output=True,
+        return subprocess.run([BINARY, "link", pattern], cwd=work, env=env, capture_output=True,
                               text=True, timeout=30)
 
-    proc = subprocess.Popen([BINARY, "add", "**/part-*.local"], cwd=work, env=env,
+    proc = subprocess.Popen([BINARY, "link", "**/part-*.local"], cwd=work, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         # The first link proves that validation finished and commit started.

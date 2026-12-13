@@ -29,77 +29,90 @@ cd "$scratch/one/data-ui/crm"
 s storage create dev
 s storage create secrets
 printf left > one.local
-s add -s dev one.local
+s link -s dev one.local
 cd ../crm-api
 printf right > two.local
-s add -s secrets two.local
+s link -s secrets two.local
 cd "$scratch/two/data-ui/crm"
-s sync -s dev
+s link -s dev
 test -L one.local
 test ! -e ../crm-api/two.local
 cd ../crm-api
-s sync -s secrets
+s link -s secrets
 test -L two.local
-fails s remove ../crm/one.local -s dev
+fails s unlink --forget ../crm/one.local -s dev
 # A snapshot from dev in the secrets-connected subtree is not a missing file there.
 # Model a snapshot added in a separate worktree after these links were connected.
 mkdir -p "$scratch/other/data-ui/crm-api"
 cp "$scratch/one/.repo" "$scratch/other/.repo"
 cp "$scratch/one/.arcignore" "$scratch/other/.arcignore"
-(cd "$scratch/other/data-ui/crm-api" && printf extra > unexpected.local && s add -s dev unexpected.local)
+(cd "$scratch/other/data-ui/crm-api" && printf extra > unexpected.local && s link -s dev unexpected.local)
 # A missing snapshot from the area's own store must still be reported.
-(cd "$scratch/one/data-ui/crm-api" && printf expected > expected.local && s add expected.local)
+(cd "$scratch/one/data-ui/crm-api" && printf expected > expected.local && s link expected.local)
 cd ..
 report=$(s status)
 if grep -F 'unexpected.local' <<< "$report"; then exit 1; fi
 grep -A1 -Fx 'Missing · secrets (1)' <<< "$report" | grep -Fx '  crm-api/expected.local'
 grep -A2 -Fx '  Linked in:' <<< "$report" | grep -Fx '    crm-api'
 grep -A2 -Fx '  Linked in:' <<< "$report" | grep -Fx '    crm'
-grep -A1 -Fx 'Shared · linked to secrets (1)' <<< "$report" | grep -Fx '  crm-api/two.local'
-grep -A1 -Fx 'Shared · linked to dev (1)' <<< "$report" | grep -Fx '  crm/one.local'
-(cd "$scratch/other/data-ui/crm-api" && s remove unexpected.local)
-(cd "$scratch/one/data-ui/crm-api" && s remove expected.local)
-fails s sync
-fails s sync -s dev
+grep -A1 -Fx 'Linked · secrets (1)' <<< "$report" | grep -Fx '  crm-api/two.local'
+grep -A1 -Fx 'Linked · dev (1)' <<< "$report" | grep -Fx '  crm/one.local'
+(cd "$scratch/other/data-ui/crm-api" && s unlink --forget unexpected.local)
+(cd "$scratch/one/data-ui/crm-api" && s unlink --forget expected.local)
+fails s link
+fails s link -s dev
 test "$(cat crm/one.local)" = left
 test "$(cat crm-api/two.local)" = right
-s detach
-test ! -L crm/one.local && test ! -L crm-api/two.local
+s unlink --keep
+test ! -L crm/one.local
+test ! -L crm-api/two.local
 cd crm
-s attach
-test -L one.local && test ! -L ../crm-api/two.local
-cd ..
-s attach
-test -L crm-api/two.local
-# Mark two snapshots in the same store removed. Pruning one subtree must
-# leave the other snapshot and its marker intact, including a sibling with a common prefix.
-cd crm
-printf disposable > old.local; s add old.local; s remove old.local; test ! -L old.local
+s link -s dev one.local
+test -L one.local
+test ! -L ../crm-api/two.local
 cd ../crm-api
-s storage switch dev >/dev/null 2>&1 && { echo 'unexpected switch' >&2; exit 1; }
-s detach two.local
-printf other > old.local; s add -s dev old.local; s remove old.local; test ! -L old.local
+s link -s secrets two.local
+test -L two.local
+fails s storage switch dev
+# Two broken links in the same store. Only prune the selected subtree,
+# including when a sibling directory has the same prefix.
+s unlink --keep two.local
+printf other > old.local
+s link -s dev old.local
 cd ../crm
-summary=$(s prune --dry-run)
+printf disposable > old.local
+s link old.local
+(
+  cd "$scratch/other/data-ui"
+  s link -s dev crm/old.local crm-api/old.local
+  s unlink --forget crm/old.local crm-api/old.local
+)
+summary=$(s link --prune --dry-run)
 grep -Fx '  old.local' <<< "$summary"
 if grep -F 'crm-api/' <<< "$summary"; then exit 1; fi
-s prune --dangerous
+test -L old.local
+s link --prune
+test ! -L old.local
 cd ../crm-api
-s sync -s dev
-# No link selects dev here; retain the removed file's tombstone and snapshot.
+test -L old.local
+test ! -e old.local
+# With no active link to select dev, an explicit store can limit cleanup.
+s link -s secrets --prune
+test -L old.local
 s storage set-default dev
-s prune --dry-run | grep -Fx '  old.local'
+s link --prune
+test ! -L old.local
 # Prepare matching snapshots in a third store so scoped and forced switching
 # can both succeed without creating new working paths.
-s attach two.local
+s link -s secrets two.local
 s storage create combined
 mkdir -p "$scratch/builder/data-ui"/{crm,crm-api}
 touch "$scratch/builder/.repo"
 printf '*.local\n' > "$scratch/builder/.arcignore"
 cd "$scratch/builder/data-ui/crm"
-printf replacement-left > one.local; s add -s combined one.local
+printf replacement-left > one.local; s link -s combined one.local
 cd ../crm-api
-printf replacement-right > two.local; s add -s combined two.local
+printf replacement-right > two.local; s link -s combined two.local
 cd "$scratch/two/data-ui/crm"
 s storage switch combined
 test "$(cat one.local)" = replacement-left

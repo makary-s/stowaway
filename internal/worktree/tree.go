@@ -22,7 +22,7 @@ func Load(needRules bool) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := storage.Open(config.Directory, config.Root, config.Scope, config.Project)
+	catalog, err := storage.Open(config.Directory, config.Scope, config.Project)
 	if err != nil {
 		return nil, err
 	}

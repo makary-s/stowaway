@@ -16,6 +16,7 @@ import (
 
 type Config struct {
 	Root, Scope, Project, Directory string
+	IgnoreFiles                     []string
 	Ignored                         func(string) (bool, error)
 }
 
@@ -155,7 +156,7 @@ func Load(needRules bool) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Config{Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, Ignored: ignored}, nil
+	return &Config{Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, IgnoreFiles: ignore.Files, Ignored: ignored}, nil
 }
 
 // Encode the ID as one path component and preserve case on case-insensitive volumes.

@@ -27,13 +27,13 @@ def scenario(base):
     old, new = b"old-fixture\0", b"new-fixture\xff"
     for name in ("external-replace.local", "external-same.local", "regular-replace.local"):
         (work / name).write_bytes(old)
-    cli(work, "add", "*.local")
-    cli(peer, "sync")
+    cli(work, "link", "*.local")
+    cli(peer, "link")
     source = external / "source"
     source.write_bytes(new)
     same = external / "same"
     same.write_bytes(old)
-    cli(work, "detach", "regular-replace.local")
+    cli(work, "unlink", "--keep", "regular-replace.local")
     (work / "regular-replace.local").write_bytes(new)
     for name, target in [("external-new.local", source), ("external-replace.local", source),
                          ("external-same.local", same)]:
@@ -49,12 +49,9 @@ def scenario(base):
         link = work / name
         link.parent.mkdir(parents=True)
         link.symlink_to(target)
-    preview = cli(work, "add", *paths, success=False)
-    assert preview.count(str(external) + "/") == 1, preview
-    assert "From  " + str(external) + "/" in preview
-    assert preview.count("To    ") == 1 and "No snapshots will be overwritten." in preview
+    preview = cli(work, "link", *paths, success=False)
     for name in paths:
-        assert preview.count(name) == 1 and (work / name).resolve() == external / name, preview
+        assert name in preview and (work / name).resolve() == external / name, preview
     for name in paths:
         (work / name).unlink()
     fresh = work / "clean.local"
@@ -76,45 +73,37 @@ def scenario(base):
         assert (work / "external-replace.local").resolve() == source
         assert source.read_bytes() == new and same.read_bytes() == old
 
-    report = cli(work, "add", fresh.name, *resolvable, *blocked, success=False)
+    report = cli(work, "link", fresh.name, *resolvable, *blocked, success=False)
     for name in resolvable + blocked:
         assert name in report, (name, report)
-    assert report.startswith("Nothing added."), report
-    blocked_section, effects = report.split("After resolving the blockers, --force would:")
-    assert "Blocked even with --force:" in blocked_section
-    for name in blocked:
-        assert name in blocked_section, (name, report)
-    overwrite, tail = effects.split("Create snapshots (1)")
-    create, preserve = tail.split("Reuse identical snapshots (1)")
-    assert "Overwrite existing snapshots (2)" in overwrite
-    assert "external-replace.local" in overwrite and "regular-replace.local" in overwrite
-    assert "Other linked working copies" in overwrite
-    assert "external-new.local" in create and "external-same.local" in preserve
-    assert report.count(str(store) + "/") == 1, report
-    assert os.path.relpath(source, work) in report, report
+    assert "--use-local" in report and "--use-shared" in report and "stowaway diff" in report
     pristine()
-    report = cli(work, "add", "--force", fresh.name, *resolvable, *blocked, success=False)
+    preview = cli(work, "link", "--use-local", "--dry-run", fresh.name, *resolvable)
+    for name in resolvable + [fresh.name]:
+        assert name in preview
+    pristine()
+    report = cli(work, "link", "--use-local", fresh.name, *resolvable, *blocked, success=False)
     for name in blocked:
         assert name in report, (name, report)
     pristine()
     for name in blocked:
-        cli(work, "add", "--force", fresh.name, name, success=False)
+        cli(work, "link", "--use-local", fresh.name, name, success=False)
         pristine()
     # Importing a selected source would replace the external target itself.
     (work / "alias.local").symlink_to(fresh.name)
-    cli(work, "add", "--force", "alias.local", fresh.name, success=False)
+    cli(work, "link", "--use-local", "alias.local", fresh.name, success=False)
     pristine()
     # A chain through a selected link would redirect the source during commit.
     (work / "chain.local").symlink_to("external-new.local")
-    cli(work, "add", "--force", "chain.local", "external-new.local", success=False)
+    cli(work, "link", "--use-local", "chain.local", "external-new.local", success=False)
     pristine()
     # Do not overwrite another selected path's source snapshot during import.
     alias = work / "snapshot-alias.local"
     alias.symlink_to(peer / "regular-replace.local")
-    cli(work, "add", "--force", fresh.name, alias.name, "regular-replace.local", success=False)
+    cli(work, "link", "--use-local", fresh.name, alias.name, "regular-replace.local", success=False)
     pristine()
     # The same source can be copied independently when it stays unchanged.
-    cli(work, "add", "--force", alias.name)
+    cli(work, "link", "--use-local", alias.name)
     assert alias.resolve() == store / alias.name
     assert alias.read_bytes() == old
     alias.write_bytes(b"independent snapshot")
@@ -124,12 +113,12 @@ def scenario(base):
     valid.parent.mkdir(parents=True)
     valid.write_bytes(new)
     (work / "services/b/.env").mkdir(parents=True)
-    report = cli(work, "add", "--force", "services/**/.env", success=False)
+    report = cli(work, "link", "--use-local", "services/**/.env", success=False)
     assert "services/b/.env" in report and not valid.is_symlink(), report
     assert not (store / "services/a/.env").exists()
-    cli(work, "add", "--force", "--force", fresh.name, success=False)
+    cli(work, "link", "--use-local", "--use-local", fresh.name, success=False)
     pristine()
-    cli(work, "add", "-s", "default", "--force", fresh.name, *resolvable, resolvable[0])
+    cli(work, "link", "-s", "default", "--use-local", fresh.name, *resolvable, resolvable[0])
     for name in resolvable + [fresh.name]:
         assert (work / name).is_symlink() and (work / name).resolve() == store / name, name
     for name in ("regular-replace.local", "external-replace.local"):
@@ -141,11 +130,11 @@ def scenario(base):
     (work / "external-replace.local").write_bytes(b"shared")
     assert (peer / "external-replace.local").read_bytes() == b"shared"
     assert source.read_bytes() == b"independent" and same.read_bytes() == old
-    repeat = cli(work, "add", "--force", *resolvable)
-    assert "Added: 0" in repeat and "Already linked: 4" in repeat, repeat
+    repeat = cli(work, "link", "--use-local", *resolvable)
+    assert "Already linked to default (4)" in repeat, repeat
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         scenario(Path(tmp).resolve())
-    print("Force add, full-batch reporting, external import and shared snapshot overwrite passed.")
+    print("Link --use-local, full-batch reporting, external import and shared snapshot overwrite passed.")

@@ -1,104 +1,88 @@
 package commands
 
 import (
-	"context"
-	"io"
-	"os"
+	"fmt"
 	"strings"
 
-	"charm.land/fang/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
 
-	"stowaway/internal/commands/add"
-	"stowaway/internal/commands/apply"
-	"stowaway/internal/commands/attach"
-	"stowaway/internal/commands/detach"
+	"stowaway/internal/commands/diff"
 	"stowaway/internal/commands/hook"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
-	"stowaway/internal/commands/prune"
-	"stowaway/internal/commands/remove"
+	"stowaway/internal/commands/link"
 	"stowaway/internal/commands/status"
 	"stowaway/internal/commands/storage"
-	"stowaway/internal/commands/sync"
+	"stowaway/internal/commands/unlink"
 )
 
 func Run(script string) int {
-	root := &cobra.Command{
-		Use:   "stowaway",
-		Short: "Share ignored files across working copies",
-	}
 	code := 0
-	sections := []struct {
-		title    string
-		commands []*cobra.Command
-	}{
-		{"Sharing", []*cobra.Command{add.New(&code), remove.New(&code), sync.New(&code), status.New(&code)}},
-		{"Edit without sharing", []*cobra.Command{detach.New(&code), attach.New(&code), apply.New(&code)}},
-		{"Storage management", []*cobra.Command{storage.New(&code), prune.New(&code)}},
-		{"Shell integration", []*cobra.Command{hook.New(&code, script)}},
+	stores := storage.New(&code)
+	stores.Args = checkCommand
+	sections := []section{
+		{"Files", []*cobra.Command{link.New(&code), unlink.New(&code)}},
+		{"Inspect", []*cobra.Command{status.New(&code), diff.New(&code)}},
+		{"More", []*cobra.Command{stores, hook.New(&code, script)}},
 	}
-	for _, section := range sections {
-		root.AddCommand(section.commands...)
+	root := &cobra.Command{
+		Use:           "stowaway",
+		Short:         "Share ignored files on this machine",
+		Args:          checkCommand,
+		RunE:          func(c *cobra.Command, _ []string) error { return c.Help() },
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
-
-	// Fang renders the full help for each command.
-	if len(os.Args) == 1 || len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h" || os.Args[1] == "help") {
-		output.Heading(root.Name() + " · " + root.Short)
-		output.Say("")
-		output.Say("Keep your " + output.Argument(".env") + " files, secrets and local configs in sync")
-		output.Say("without committing them or copying them by hand.")
-		output.Say("")
-		output.Heading("Example")
-		output.Examples(
-			output.Example{Command: "stowaway add", Argument: ".env", Note: "In your current working copy"},
-			output.Example{Command: "stowaway sync", Note: "In another working copy"},
-		)
-		for _, section := range sections {
-			output.Say("")
-			output.Heading(section.title)
-			names := make([]string, len(section.commands))
-			width := 0
-			for i, cmd := range section.commands {
-				names[i] = output.Code(cmd.Name())
-				_, args, _ := strings.Cut(cmd.Use, " ")
-				switch cmd.Name() {
-				case "add":
-					args = "<file>..."
-				case "storage":
-					args = "[command]"
-				case "prune":
-					names[i] += " " + output.Flag("--dry-run")
-				}
-				if args != "" {
-					names[i] += " " + output.Argument(args)
-				}
-				width = max(width, lipgloss.Width(names[i]))
-			}
-			for i, name := range names {
-				output.Say("  " + name + strings.Repeat(" ", width-lipgloss.Width(name)+3) + section.commands[i].Short)
-			}
+	root.CompletionOptions.DisableDefaultCmd = true
+	for _, s := range sections {
+		root.AddCommand(s.commands...)
+	}
+	root.SetHelpFunc(func(c *cobra.Command, _ []string) {
+		if c == root {
+			overview(root, sections)
+		} else {
+			commandHelp(c)
 		}
-		output.Say("")
-		output.Say(output.Bold("Tip") + "  " + output.Code("stowaway") + " " + output.Argument("<command>") + " " + output.Flag("--help") + " for examples and options")
-		return 0
-	}
-	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		return execution.UsageError(c, err)
 	})
-	err := fang.Execute(context.Background(), root, fang.WithoutManpage(), fang.WithoutVersion(), fang.WithoutCompletions(),
-		fang.WithErrorHandler(func(_ io.Writer, _ fang.Styles, err error) {
-			summary, details, _ := strings.Cut(err.Error(), "\n")
-			output.Fail("stowaway: " + summary)
-			if details != "" {
-				output.Problem(details)
-			} else if strings.HasPrefix(summary, "unknown command ") {
-				output.Problem("  To see available commands, run\nstowaway --help")
+	root.SetHelpCommand(&cobra.Command{
+		Use:     "help [command]",
+		Short:   "Show help for a command",
+		Example: "stowaway help link",
+		RunE: func(_ *cobra.Command, args []string) error {
+			c, rest, err := root.Find(args)
+			if err != nil {
+				return err
 			}
-		}))
-	if err != nil && code == 0 {
-		return 2
+			if err := checkCommand(c, rest); err != nil {
+				return err
+			}
+			return c.Help()
+		},
+	})
+	root.SetFlagErrorFunc(execution.UsageError)
+	if err := root.Execute(); err != nil {
+		summary, details, _ := strings.Cut(err.Error(), "\n")
+		output.Fail("stowaway: " + summary)
+		if details != "" {
+			output.Problem(details)
+		}
+		if code == 0 {
+			return 2
+		}
 	}
 	return code
+}
+
+// Cobra leaves unmatched names as arguments when the parent is itself runnable.
+func checkCommand(parent *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	parent.SuggestionsMinimumDistance = 2
+	path := parent.CommandPath()
+	suggestion := "For available commands, run\n" + path + " --help"
+	if names := parent.SuggestionsFor(args[0]); len(names) > 0 {
+		suggestion = "Did you mean\n" + path + " " + strings.Join(names, " --help\n"+path+" ") + " --help"
+	}
+	return fmt.Errorf("unknown command %q\n  %s", args[0], suggestion)
 }

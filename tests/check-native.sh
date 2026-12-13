@@ -29,50 +29,62 @@ cd "$scratch/a/project/src"
 printf 'one\000two' > .env
 cp .env "$scratch/baseline"
 chmod 600 .env
-s add .env
+s link .env
 test -L .env
 default_env=$(readlink .env)
 cmp .env "$scratch/baseline"
 cd "$scratch/b/project/src"
 printf 'local only' > .env
-fails s sync
+s link
+test ! -L .env
+fails s link .env
 test "$(cat .env)" = 'local only'
-s sync -s default --force
+s link -s default --use-shared .env --dry-run
+test "$(cat .env)" = 'local only'
+test ! -L .env
+s link -s default --use-shared .env
 test -L .env
 cmp .env "$scratch/baseline"
 rm .env
 printf 'external' > "$scratch/external"
 ln -s ../../../external .env
-s sync --force
+fails s link .env
+s link .env --use-shared
 test "$(readlink .env)" = "$default_env"
 test "$(cat "$scratch/external")" = external
 printf 'changed' > .env
 cmp .env "$scratch/a/project/src/.env"
-s detach .env
+s unlink --keep .env
 test ! -L .env
 echo 'independent' > .env
-fails s attach .env
-s sync --force
+fails s link .env
+s link
 test "$(cat .env)" = independent
-rm .env
-s sync
+s diff .env > "$scratch/changes"
+grep -F -- '-changed' "$scratch/changes"
+grep -F -- '+independent' "$scratch/changes"
+s link .env --use-local --dry-run
+test "$(cat "$default_env")" = changed
+s link .env --use-local
+test "$(cat "$default_env")" = independent
+s unlink .env
+test ! -L .env
 test ! -e .env
-s attach
+s link
 test -L .env
-fails s apply .env
 s storage clone default dev
 s storage rename dev playground
 s storage switch playground
-s status .env | grep 'linked to playground'
+s status .env | grep 'Linked · playground'
 test "$(readlink .env)" != "$(readlink "$scratch/a/project/src/.env")"
 s storage rename playground dev
-s status .env | grep 'linked to dev'
+s status .env | grep 'Linked · dev'
 printf second > extra.local
-s add extra.local
+s link extra.local
 cd "$scratch/a/project/src"
 s storage switch dev
 test ! -e extra.local
-s sync
+s link
 test -L extra.local
 # Deliberately mix storage targets using only our fixture links.
 old_env=$(readlink "$scratch/b/project/src/.env")
@@ -81,59 +93,75 @@ s storage switch default >/dev/null 2>&1 && { echo 'missing target should block 
 test "$(readlink extra.local)" = "$active_extra"
 rm .env
 ln -s "$default_env" .env
-s status .env | grep 'linked to default'
+s status .env | grep 'Linked · default'
 fails s storage switch dev
 s storage switch dev --force
 test "$(readlink .env)" = "$old_env"
 s storage create empty
 s storage set-default empty
-s status .env | grep 'linked to dev'
-s detach
+s status .env | grep 'Linked · dev'
+s unlink --keep
 s status | grep 'empty (default)'
-s attach
+s link -s dev .env extra.local
 test -L extra.local
-s remove extra.local
+fails s unlink --forget
+s unlink extra.local --keep --forget --dry-run
+test -L extra.local
+test -f "$active_extra"
+s unlink extra.local --keep --forget
 test ! -L extra.local
 test "$(cat extra.local)" = second
 printf private > extra.local
-test "$(cat "$scratch/b/project/src/extra.local")" = second
-# The other copy still has a live link. Pruning from there must keep it.
-(cd "$scratch/b/project/src" && s prune --dangerous)
-test -f "$active_extra"
-s prune --dry-run | grep 'Would delete snapshots'
-test -f "$(readlink "$scratch/b/project/src/extra.local")"
-s prune --dangerous
-test -L "$scratch/b/project/src/extra.local"
-test ! -e "$scratch/b/project/src/extra.local"
-fails s prune
-fails s sync -s dev --storage empty
+test ! -e "$active_extra"
+# --forget cannot visit other worktrees. Only prune this store's exact targets.
+(
+  cd "$scratch/b/project/src"
+  test -L extra.local
+  test ! -e extra.local
+  ln -s /nonexistent broken.local
+  ln -s "$active_extra" wrong-key.local
+  s status --needs-attention
+  s status extra.local | grep 'Broken link'
+  s link > "$scratch/report"
+  grep -F 'link --prune' "$scratch/report"
+  s link --prune --dry-run
+  test -L extra.local
+  s link --prune
+  test ! -L extra.local
+  test -L broken.local
+  test -L wrong-key.local
+  test -L .env
+)
+fails s link -s dev --storage empty
 ln -s /nonexistent broken.local
-fails s apply broken.local
+fails s unlink broken.local
+test -L broken.local
 ln -s "$(readlink .env)" foreign.local
-fails s add foreign.local
+fails s link foreign.local
 printf regular > missing.local
-fails s attach missing.local
-# If a working directory is replaced by a symlink, sync must leave that target alone.
+fails s unlink missing.local
+test "$(cat missing.local)" = regular
+# If a working directory is replaced by a symlink, link must leave that target alone.
 mkdir edge
 printf safe > edge/key.local
-s add edge/key.local
+s link edge/key.local
 mv edge edge-original
 mkdir outside
 ln -s outside edge
-fails s sync
+fails s link
 test ! -e outside/key.local
 rm edge
 mv edge-original edge
-s remove edge/key.local
+s unlink --forget edge/key.local
 mkdir "$scratch/c"; cp ../.arcignore "$scratch/c/.arcignore"; cd "$scratch/c"
-s sync -s dev
+s link -s dev
 test -L src/.env
-s status | grep 'Shared · linked to dev'
+s status | grep 'Linked · dev'
 s storage switch default
 printf 'src/.env\n' > .arcignore
-s detach src/.env
-rm src/.env
-s apply src/.env -s dev
+s unlink src/.env
+s link src/.env -s dev
+s unlink --keep src/.env
 test ! -L src/.env
 cmp src/.env "$scratch/a/project/src/.env"
 printf 'all native acceptance scenarios passed\n'

@@ -22,8 +22,6 @@ func problemLines(scope string, problems []switchProblem) []string {
 		switch problem.err {
 		case errNotIgnored:
 			line += ". Check the project’s ignore rules"
-		case errRemoved:
-			line += ". Choose a store that still shares it"
 		case errMissing:
 			line += ". Share it there first or choose another store"
 		}
@@ -56,7 +54,7 @@ func reportMixed(scope, target string, stores map[string]bool, updates []switchP
 }
 
 func noLinksError(target string) error {
-	return errors.New("No links to switch. " + hints.Sync("To restore shared files here, run", target))
+	return errors.New("No links to switch. " + hints.Link("To restore shared files here, run", target))
 }
 
 func reportUnchanged(target string, hasLinks bool) {

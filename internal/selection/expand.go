@@ -10,18 +10,20 @@ import (
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
+
+	"stowaway/internal/filesystem"
 )
 
 // Expand evaluates every argument before the writer lock is acquired.
 // Results are project-relative and sorted even for overlapping patterns.
-func Expand(root, cwd string, args []string) (keys, problems []string) {
+func Expand(root, cwd, shared string, args []string) (keys, problems []string) {
 	prefix, err := filepath.Rel(root, cwd)
 	if err != nil || !filepath.IsLocal(prefix) {
 		return nil, []string{"Current directory is outside the project"}
 	}
 	selected := map[string]bool{}
 	for _, arg := range args {
-		matches, err := expandOne(cwd, arg)
+		matches, err := expandOne(cwd, shared, arg)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: %v", arg, err))
 			continue
@@ -33,7 +35,7 @@ func Expand(root, cwd string, args []string) (keys, problems []string) {
 	return slices.Sorted(maps.Keys(selected)), problems
 }
 
-func expandOne(cwd, arg string) ([]string, error) {
+func expandOne(cwd, shared, arg string) ([]string, error) {
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
 		var err error
@@ -70,6 +72,17 @@ func expandOne(cwd, arg string) ([]string, error) {
 	}
 	if !wildcard {
 		return []string{local}, nil
+	}
+
+	if shared != "" {
+		if err := filesystem.CheckDirectories(shared, filepath.Dir(filepath.Join(shared, local))); err != nil {
+			return nil, err
+		}
+		if info, err := filesystem.Entry(filepath.Join(shared, local)); err != nil {
+			return nil, err
+		} else if info != nil && info.Mode().IsRegular() {
+			return []string{local}, nil
+		}
 	}
 
 	type state struct {

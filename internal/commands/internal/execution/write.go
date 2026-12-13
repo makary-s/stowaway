@@ -11,14 +11,14 @@ func Files(needRules bool, run Operation) Handler {
 		if err != nil {
 			return 2, err
 		}
-		if len(args) > 0 {
-			key, err := Path(p.Root, args[0])
+		for i, arg := range args {
+			key, err := Path(p.Root, arg)
 			if err != nil {
 				return 2, err
 			}
-			args = []string{key}
+			args[i] = key
 		}
-		if opts.Mode == "dry-run" {
+		if opts.DryRun {
 			return run(p, args, opts, func() bool { return false })
 		}
 		return Write(p, func(stop func() bool) (int, error) { return run(p, args, opts, stop) })

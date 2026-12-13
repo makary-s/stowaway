@@ -1,24 +1,21 @@
 package status
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 
+	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/worktree"
 )
 
-func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
+func run(p *worktree.Tree, args []string, quiet bool) (int, error) {
 	inv, err := discover(p)
 	if err != nil {
 		return 2, err
 	}
-	var keys []string
-	if requested != "" {
-		keys = []string{requested}
-	} else {
-		keys = slices.Sorted(maps.Keys(inv.paths))
+	keys, explicit, err := inspection.Select(p, args, inv.paths)
+	if err != nil {
+		return 2, err
 	}
 	var files []fileStatus
 	attention, exitCode := 0, 0
@@ -36,8 +33,8 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 		if quiet {
 			continue
 		}
-		if requested != "" {
-			if err := showFile(p, inv.visible, s); err != nil {
+		if len(keys) == 1 && explicit[key] {
+			if err := showFile(p, inv, s); err != nil {
 				return 2, err
 			}
 			return exitCode, nil
@@ -50,32 +47,40 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 		}
 		return 1, nil
 	}
-	printSummary(p.Scope, files, attention, len(inv.visible) > 1)
+	printSummary(p, files, attention, len(inv.visible) > 1)
+	printProject(p)
 	for _, store := range inv.visible {
 		dir, err := p.Storage.StoreDir(store)
 		if err != nil {
 			return 2, err
 		}
-		printStore(p.Scope, store, dir, inv.useDefault, inv.locations[store])
+		printStore(store, dir, inv.useDefault)
+		if len(inv.visible) > 1 {
+			printLocations(p.Scope, inv.locations[store])
+		}
 	}
 	return exitCode, nil
 }
 
 // Preserve the parts already reported if a later detail cannot be read.
-func showFile(p *worktree.Tree, visible []string, s fileStatus) error {
+func showFile(p *worktree.Tree, inv *inventory, s fileStatus) error {
 	different, err := s.differentVersions(p)
 	if err != nil {
 		return err
 	}
-	printFile(p.Scope, s, hintContext{singleFile: true, multipleStores: len(visible) > 1, differentVersions: different})
+	printFile(p, s, hintContext{
+		detail: true, onePath: true, differentVersions: different,
+		multipleStores: len(inv.visible) > 1, connected: !inv.useDefault,
+	})
 	target := ""
-	if s.kind == externalLink || s.kind == brokenLink {
+	if s.kind == externalLink || s.kind == brokenLink || s.kind == obsoleteLink {
 		target, err = os.Readlink(filepath.Join(p.Root, s.key))
 		if err != nil {
 			return err
 		}
 	}
 	printDetails(target, s.ignored)
+	printProject(p)
 	if s.owner != "" {
 		dir, err := p.Storage.StoreDir(s.owner)
 		if err != nil {
@@ -83,6 +88,10 @@ func showFile(p *worktree.Tree, visible []string, s fileStatus) error {
 		}
 		printOwner(s, dir, p.Project)
 		return nil
+	}
+	visible := inv.visible
+	if s.otherStore {
+		visible = s.candidates
 	}
 	printMultipleStores()
 	for _, name := range visible {

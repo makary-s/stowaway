@@ -1,7 +1,14 @@
 # stowaway
 
 Share selected ignored files across working copies using local symbolic links.
-Each project has its own files in each named store.
+Each project has its own files in each named store. On the same machine, edits
+through a link are visible in every connected working copy immediately.
+
+```sh
+stowaway link .env       # Start with an existing ignored file
+stowaway link            # In another working copy, restore missing links
+stowaway status          # See which files are shared here
+```
 
 ## Build and install
 
@@ -32,8 +39,8 @@ for suite in tests/check-*.py; do python3 "$suite" || exit 1; done
 
 The CLI uses color for interactive output. Set `NO_COLOR=1` for plain text.
 The silent `status --needs-attention` probe returns 0 when a path needs
-attention and 1 when everything is clear. A deliberately detached file
-does not trigger the hint just because you edited it.
+attention and 1 when everything is clear. A local file kept with
+`unlink --keep` does not trigger a reminder just because you edited it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for CLI writing and output guidelines.
 
@@ -92,8 +99,8 @@ rules. Use only one ignore source.
 File commands operate in the current directory and below it. A snapshot is
 identified by its repo-relative path, so rules and identity for that path stay
 the same when running in a parent directory. Siblings can use different stores.
-From the parent, `status` shows their targets. To sync one subtree, enter it
-first; ambiguous syncs fail before changing links.
+From the parent, `status` shows their targets. Enter a subtree before linking its files.
+Ambiguous store selection fails before changing links.
 
 ## Commands
 
@@ -104,39 +111,57 @@ you ran the command. Use `stowaway status <file>` for one file’s details and
 
 | Command | Effect |
 | --- | --- |
-| `add [--force] <file-or-glob>...` | Save ignored files and link them to their snapshots. Report added and already connected paths relative to the current directory. |
-| `sync [--force]` | Restore missing links. With `--force`, replace eligible local files and redirect external file links to the stored snapshots. |
-| `detach [file]` | Replace a managed link with an independent file. With no path, detach all connected files under the current directory. |
-| `attach [file]` | Reconnect a detached file. With no path, reconnect eligible detached files. Differing contents are a conflict. |
-| `apply <file>` | Materialize a snapshot as an ordinary file. Refuse symlinks and differing files. |
-| `remove <file>` | Stop future syncs in the selected store. Replace its link here with a private file, keeping the stored version and links in other copies. Other stores’ links are untouched. |
-| `prune --dry-run` / `prune --dangerous` | Preview or delete removed snapshots unused by this working copy. Other mounts are the developer's responsibility. |
-| `status [file]` | Show effective storage name, path and local file state. |
+| `link` | Restore missing links recursively in this directory. Leave ordinary files alone, even when identical. |
+| `link <file-or-glob>...` | Save an ignored file and link it, restore a missing file or reconnect identical contents. |
+| `unlink [file...]` | Remove managed links here. With no paths, unlink all connected files under the current directory. |
+| `unlink --keep [file...]` | Replace each link with an independent file. |
+| `unlink --forget <file...>` | Delete the selected shared files from storage. Combine with `--keep` to retain local copies. |
+| `status [file...]` | Inspect linked, local, missing and broken files, project identity and storage. |
+| `diff [file...]` | Compare shared and local versions using system `diff`. Output may contain secrets. |
 
-For example, `stowaway add 'services/*/.env.local' .env` expands the quoted
-pattern inside stowaway and includes the explicit file. Overlapping inputs are
-counted once. Use `*`, `?`, or bracket classes within a component and `**`
-to search across directories. A leading dot must be matched explicitly.
-Directory symlinks are skipped during wildcard traversal. Each pattern must match. The whole selection is checked for ignore
-eligibility and conflicts before the first file is linked.
+### Choose a version
 
-When `add` finds conflicts, it lists the affected paths and exits before adding
-any files. For an external symlink the report identifies its current target,
-the destination snapshot, and whether that snapshot would be created, reused
-or overwritten.
+After `stowaway unlink --keep .env`, changes stay here. Run `stowaway link .env`
+to reconnect. When the versions differ, inspect the changes before choosing.
 
-With `add --force`, the working version wins. A symlink to a regular file can
-be imported: stowaway copies the target's contents and redirects the working
-link to the snapshot. The external source remains independent. Overwriting an
-existing snapshot updates what every working copy linked to it sees. Broken
-links, directories and paths outside the ignore rules still block the whole batch.
+```sh
+stowaway diff .env
+stowaway link .env --use-local     # Replace the shared file in every linked copy
+stowaway link .env --use-shared    # Discard local edits here instead
+```
 
-With `sync --force`, the stored version wins. Replacing a regular working file
-discards its local contents. Redirecting an external symlink leaves its target
-file in place. The command reports these outcomes separately. Detached paths,
-paths excluded by `remove`, and paths outside the ignore rules are skipped.
-Directories, special files and broken links are reported as conflicts; other
-eligible paths still sync. The usual subtree and storage selection rules apply.
+Choose one direction and supply explicit paths. For a symlink to an external
+regular file, `--use-local` imports the target contents and `--use-shared`
+redirects the link to an existing shared file. Both leave the external target
+intact. Add `--dry-run` to link or unlink to preview effects without writing.
+
+For example, `stowaway link 'services/*/.env.local' .env` selects matching
+local files and an explicit path. Overlapping inputs count once. Use `*`, `?`
+or bracket classes within a component and `**` to search across directories.
+Match leading dots explicitly. Glob expansion skips directory symlinks.
+Each pattern must match. Explicit selections are checked for conflicts and
+ignore rules before linking. Enter a directory to restore its missing links.
+
+### Forget and clean up
+
+`stowaway unlink .env` leaves the shared version available for a later `link`.
+`stowaway unlink .env --forget` deletes it immediately, possibly removing the
+last copy. Preview with `stowaway unlink .env --keep --forget --dry-run`.
+Forgetting requires explicit files and can address a stored file even when
+its local link is absent. Ordinary local files are preserved.
+
+Other working copies can have broken links until you visit them. Creating
+the shared file again at the same path reconnects surviving links. Writing
+through a broken link can also recreate the shared file.
+
+Run `stowaway link` to see broken links and restore missing files. Repeat
+with `--prune` to remove confirmed broken links as well. Limit cleanup to
+one path with `stowaway link .env --prune`. Stowaway checks the store, project,
+relative path and target before cleanup. Forget leaves parent directories
+in storage so only corresponding working directories need inspection. If a
+storage directory disappears, restore access before cleaning up links.
+
+### Interruptions and recovery
 
 Glob discovery runs before taking the writer lock. Pressing Ctrl+C during
 discovery or validation leaves the selected files untouched. During a batch
@@ -157,13 +182,15 @@ After interruption, inspect `status` and repeat the original operation for
 unfinished paths. An interrupted storage switch attempts rollback on
 SIGINT or SIGTERM. After a forced kill, use `storage switch <name> --force`
 to finish redirecting mixed links. Check the target store first.
-Never use `add --force` to repair an unknown local file automatically.
+Never use `link --use-local` to repair an unknown local file automatically.
 It overwrites the shared snapshot. When another program changes a path
 during replacement and rollback cannot safely complete, the error identifies
 the retained entry. Preserve it until you have compared the versions.
 
-`add`, `sync`, `remove` and `apply` take a single optional
-`-s <store>` or `--storage <store>`. For example, `stowaway sync -s dev`
+### Named stores
+
+`link`, `unlink` and `diff` take a single optional
+`-s <store>` or `--storage <store>`. For example, `stowaway link -s dev`
 connects a fresh copy. A store is inferred from connected links; a copy with
 none uses the default. To redirect links in a subtree containing multiple stores, use an explicit forced switch.
 
@@ -178,7 +205,7 @@ stowaway storage switch sandbox
 stowaway storage switch dev --force
 ```
 
-Switch only redirects existing managed links. Run sync explicitly to restore
+Switch only redirects existing managed links. Run `stowaway link` explicitly to restore
 additional files. Rename preserves existing link targets. Only the initial `default` store and
 stores registered in `.stowaway/state.json` are available. Create stores with
 `storage create` or `storage clone`. The default data

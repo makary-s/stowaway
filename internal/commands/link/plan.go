@@ -1,4 +1,4 @@
-package add
+package link
 
 import (
 	"errors"
@@ -17,10 +17,10 @@ var (
 	errNotIgnored  = errors.New("file is not ignored")
 )
 
-type addPlan struct{ key, work, snap, source, link, action string }
+type plan struct{ key, work, snap, source, link, action string }
 
-func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
-	plan := addPlan{key: key, action: "create"}
+func inspect(p *worktree.Tree, store, key string) (plan, error) {
+	plan := plan{key: key, action: "create"}
 	ok, err := p.Ignored(key)
 	if err != nil {
 		return plan, err
@@ -39,7 +39,13 @@ func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
 	plan.source = plan.work
 	local, err := os.Lstat(plan.work)
 	if errors.Is(err, os.ErrNotExist) {
-		return plan, errMissingFile
+		if err := filesystem.RequireFile(plan.snap); errors.Is(err, os.ErrNotExist) {
+			return plan, errMissingFile
+		} else if err != nil {
+			return plan, err
+		}
+		plan.action = "restore"
+		return plan, nil
 	}
 	if err != nil {
 		return plan, err
@@ -52,6 +58,9 @@ func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
 		if owner == store {
 			plan.action = "linked"
 			return plan, filesystem.RequireFile(plan.snap)
+		}
+		if owner != "" {
+			return plan, fmt.Errorf("Already linked to %s. See stowaway storage switch --help.", owner)
 		}
 		plan.link, err = os.Readlink(plan.work)
 		if err != nil {
@@ -84,7 +93,7 @@ func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
 }
 
 // An import must not replace its own source, even via another selected link.
-func (a addPlan) checkChain(replaced map[string]bool) error {
+func (a plan) checkChain(replaced map[string]bool) error {
 	path, link := a.work, a.link
 	for depth := 0; link != ""; depth++ {
 		if depth >= 64 {
@@ -117,7 +126,7 @@ func (a addPlan) checkChain(replaced map[string]bool) error {
 	return nil
 }
 
-func (a addPlan) matches(candidate, snap string) bool {
+func (a plan) matches(candidate, snap string) bool {
 	if a.link != "" {
 		if !filesystem.PointsTo(candidate, a.link) {
 			return false
@@ -137,7 +146,7 @@ func (a addPlan) matches(candidate, snap string) bool {
 	return err == nil && same
 }
 
-func (a addPlan) connect() error {
+func (a plan) connect() error {
 	if !a.matches(a.work, a.snap) {
 		return fmt.Errorf("working file changed: %s", a.work)
 	}

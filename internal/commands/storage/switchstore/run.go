@@ -12,7 +12,6 @@ import (
 
 var (
 	errNotIgnored = errors.New("not ignored here")
-	errRemoved    = errors.New("removed from this store")
 	errMissing    = errors.New("missing in this store")
 )
 
@@ -36,9 +35,6 @@ func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (s
 	}
 	if !ignored {
 		return switchPath{}, errNotIgnored
-	}
-	if p.Storage.Removed(target, key) {
-		return switchPath{}, errRemoved
 	}
 	snapshot, err := filesystem.Entry(next)
 	if err != nil {

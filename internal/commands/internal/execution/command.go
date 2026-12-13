@@ -6,12 +6,14 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"stowaway/internal/commands/internal/output"
 )
 
 type Options struct {
-	Mode, Storage string
+	Mode, Storage               string
+	DryRun, Keep, Forget, Prune bool
 }
 
 type Handler func([]string, Options) (int, error)
@@ -42,8 +44,21 @@ func Command(code *int, use, short string, check cobra.PositionalArgs, handle Ha
 	return c
 }
 
+func Usage(c *cobra.Command) string {
+	if c.HasAvailableSubCommands() {
+		return c.CommandPath() + " [command]"
+	}
+	usage := strings.TrimSuffix(c.UseLine(), " [flags]")
+	c.Flags().VisitAll(func(f *pflag.Flag) {
+		if !f.Hidden && f.Name != "help" {
+			usage = c.UseLine()
+		}
+	})
+	return usage
+}
+
 func UsageError(c *cobra.Command, err error) error {
-	message := "  Usage\n" + c.UseLine()
+	message := "  Usage\n" + Usage(c)
 	if example, _, _ := strings.Cut(c.Example, "\n"); example == c.CommandPath() || strings.HasPrefix(example, c.CommandPath()+" ") {
 		message += "\nExample\n" + example
 	}
@@ -51,12 +66,13 @@ func UsageError(c *cobra.Command, err error) error {
 }
 
 func StorageFlag(c *cobra.Command) {
-	c.Flags().StringArrayP("storage", "s", nil, "Choose a store by name, e.g. "+output.Code("-s dev"))
+	c.Flags().StringArrayP("storage", "s", nil, "Choose a store by name")
 }
 
 func options(c *cobra.Command) (Options, error) {
 	f := c.Flags()
-	mode := ""
+	var opts Options
+	seen := map[string]bool{}
 	// pflag accepts repeated switches and explicit boolean values. Reject both
 	// before any destructive command can act, but leave names after -- untouched.
 	for _, arg := range os.Args[1:] {
@@ -67,10 +83,25 @@ func options(c *cobra.Command) (Options, error) {
 		if !strings.HasPrefix(arg, "--") || !f.Changed(flag) || flag == "storage" {
 			continue
 		}
-		if value || mode != "" {
+		if value || seen[flag] {
 			return Options{}, fmt.Errorf("expected a single %s without a value", output.ErrorCode("--"+flag))
 		}
-		mode = flag
+		seen[flag] = true
+		switch flag {
+		case "dry-run":
+			opts.DryRun = true
+		case "keep":
+			opts.Keep = true
+		case "forget":
+			opts.Forget = true
+		case "prune":
+			opts.Prune = true
+		default:
+			if opts.Mode != "" {
+				return Options{}, fmt.Errorf("choose either --%s or --%s", opts.Mode, flag)
+			}
+			opts.Mode = flag
+		}
 	}
 	selected := ""
 	if f.Changed("storage") {
@@ -81,5 +112,6 @@ func options(c *cobra.Command) (Options, error) {
 		selected = names[0]
 	}
 
-	return Options{Mode: mode, Storage: selected}, nil
+	opts.Storage = selected
+	return opts, nil
 }

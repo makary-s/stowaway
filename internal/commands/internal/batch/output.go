@@ -8,8 +8,8 @@ import (
 )
 
 type Description struct {
-	Title, Hint string
-	Unchanged   bool
+	Title, Hint               string
+	Unchanged, Issue, Preview bool
 }
 
 // FailureText receives the unquoted path relative to the invocation directory.
@@ -31,6 +31,7 @@ func (batch results[R]) report(scope, command string, describe func(R) Descripti
 	}
 	output.Failures("Failed to "+command, problems)
 	changed, unchanged := 0, 0
+	preview := false
 	for _, result := range batch.order {
 		d := describe(result)
 		paths := output.ScopedPaths(scope, batch.groups[result])
@@ -41,11 +42,22 @@ func (batch results[R]) report(scope, command string, describe func(R) Descripti
 		} else {
 			changed += len(paths)
 		}
+		if d.Preview {
+			preview = true
+			marker = output.NeutralMarker
+		}
+		if d.Issue {
+			marker = output.IssueMarker
+		}
 		output.Group(d.Title, paths, marker)
 		output.Hint(d.Hint)
 	}
 	if output.Interactive() && len(batch.order)+len(problems) > 1 {
-		output.Detail(fmt.Sprintf("\nChanged %d · Unchanged %d · Failed %d", changed, unchanged, len(problems)))
+		label := "Changed"
+		if preview {
+			label = "Would change"
+		}
+		output.Detail(fmt.Sprintf("\n%s %d · Unchanged %d · Failed %d", label, changed, unchanged, len(problems)))
 	}
 }
 
@@ -55,7 +67,7 @@ func interrupted(command string) {
 
 func empty(command string) {
 	output.Say("Nothing to " + command + " in this directory.")
-	if command == "sync" {
+	if command == "link" {
 		output.Hint("Check the store and directory with\nstowaway status")
 	}
 }

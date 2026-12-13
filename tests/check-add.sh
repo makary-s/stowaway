@@ -11,16 +11,15 @@ printf '.env.local\n*.local\n' > .gitignore
 mkdir -p group/service/{a,'two words'}
 cd group
 touch service/{a,'two words'}/.env.local first.local conflict.txt
-if "$binary" add first.local conflict.txt; then exit 1; fi
+if "$binary" link first.local conflict.txt; then exit 1; fi
 test ! -L first.local
-if "$binary" add first.local 'missing/*.local'; then exit 1; fi
+if "$binary" link first.local 'missing/*.local'; then exit 1; fi
 test ! -L first.local
-report=$("$binary" add 'service/*/.env.local' service/a/.env.local first.local)
-grep -Fx 'Added: 3' <<< "$report"
+report=$("$binary" link 'service/*/.env.local' service/a/.env.local first.local)
+grep -Fx 'Shared in default (3)' <<< "$report"
 for file in service/{a,'two words'}/.env.local first.local; do
     test -L "$file"
     test "$(grep -Fc -- "$file" <<< "$report")" -eq 1
 done
-repeat=$("$binary" add 'service/*/.env.local' first.local)
-grep -Fx 'Added: 0' <<< "$repeat"
-grep -Fx 'Already linked: 3' <<< "$repeat"
+repeat=$("$binary" link 'service/*/.env.local' first.local)
+grep -Fx 'Already linked to default (3)' <<< "$repeat"

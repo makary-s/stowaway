@@ -46,12 +46,6 @@ func (p *Catalog) Create(name, original string) error {
 		if err := copyStoreTree(source, target); err != nil {
 			return err
 		}
-		for _, m := range p.state.Removed {
-			if m.Store == p.ids[original] {
-				m.Store = id
-				p.state.Removed = append(p.state.Removed, m)
-			}
-		}
 	}
 	p.state.Names = append(p.state.Names, namedStore{name, id})
 	if err := p.save(); err != nil {
