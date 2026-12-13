@@ -77,7 +77,6 @@ the plugin YAML directory. On success, print a JSON object with a stable project
 `id` and absolute `root` and exit 0. Exit 1 declines the directory so the next
 plugin can try it. Other exit codes, an invalid result or a launch failure stop
 the command. The first matching plugin supplies both identity and ignore rules.
-The existing standalone `project.resolver` form remains available for custom configurations.
 
 For each candidate, matching starts at the repository root and continues down
 to the file's parent. Each ignore file applies relative to its own directory.
@@ -92,15 +91,6 @@ identified by its repo-relative path, so rules and identity for that path stay
 the same when running in a parent directory. Siblings can use different stores.
 From the parent, `status` shows their targets. To sync one subtree, enter it
 first; ambiguous syncs fail before changing links.
-
-## Upgrading the previous Arc resolver
-
-The old resolver used IDs such as `arcadia/data-ui/cloud-crm` with paths
-relative to that project. The Arc plugin uses `arcadia` with repository-relative
-paths such as `data-ui/cloud-crm/.env`. Switching from the old resolver selects the new
-namespace. If you have existing snapshots, keep your previous resolver and
-its executable at a stable path during migration. The CLI does not move your
-snapshots or retarget existing links as a side effect of reading a config.
 
 ## Commands
 
@@ -154,8 +144,6 @@ and stops. Repeat the command to continue. Exit codes are 130 for SIGINT and
 Concurrent writers use a nonblocking OS lock on the persistent regular file
 `.stowaway/writer.lock` in the storage directory. The kernel releases the lock
 when the process exits, including after SIGKILL. Leave that file in place.
-An empty **directory** of the same name belongs to an older version; remove
-it only after confirming that no legacy writer is running.
 
 A forced kill cannot print a summary or finish cleanup. The CLI stages a
 complete entry before replacing an existing file or link via atomic exchange.
@@ -186,7 +174,9 @@ stowaway storage switch dev --force
 ```
 
 Switch only redirects existing managed links. Run sync explicitly to restore
-additional files. Rename preserves existing link targets. The default data
+additional files. Rename preserves existing link targets. Only the initial `default` store and
+stores registered in `.stowaway/state.json` are available. Create stores with
+`storage create` or `storage clone`. The default data
 directory is `$XDG_DATA_HOME/stowaway` or `~/.local/share/stowaway`.
 `status` gives the physical path to a named store. Project IDs occupy one
 encoded path component. Keep the data directory outside your working copies.

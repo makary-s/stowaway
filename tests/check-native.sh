@@ -6,20 +6,19 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
 export PATH=/bin:/usr/bin
-unset STOWAWAY_PROJECT_ID STOWAWAY_PROJECT_ROOT
 config="$XDG_CONFIG_HOME/stowaway"
-mkdir -p "$config" "$scratch/a/project/src" "$scratch/b/project/src"
-cat > "$config/resolve" <<'RESOLVER'
+mkdir -p "$config/plugins" "$scratch/a/project/src" "$scratch/b/project/src"
+cat > "$config/plugins/resolve" <<'RESOLVER'
 #!/bin/sh
 root=$1
 while [ ! -f "$root/.arcignore" ] && [ "$root" != / ]; do root=$(dirname "$root"); done
 [ "$root" != / ] || exit 1
 printf '{"id":"team/demo","root":"%s"}\n' "$root"
 RESOLVER
-chmod +x "$config/resolve"
-cat > "$config/stowaway.yaml" <<'YAML'
-project:
-  resolver: ["./resolve"]
+chmod +x "$config/plugins/resolve"
+echo 'plugins: [fixture]' > "$config/stowaway.yaml"
+cat > "$config/plugins/fixture.yaml" <<'YAML'
+resolver: ["./resolve"]
 ignore:
   files: [".arcignore"]
 YAML

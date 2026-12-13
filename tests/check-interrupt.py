@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Exercise real POSIX signals against the native CLI in disposable working trees."""
-import json
 import os
 from pathlib import Path
 import signal
@@ -8,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from fixture import environment
 
 BINARY = Path(os.environ.get("STOWAWAY_BINARY", Path(__file__).resolve().parents[1] / "dist/stowaway")).resolve()
 
@@ -24,9 +25,7 @@ def await_state(process, predicate):
 
 def interrupt_discovery(base):
     work = base / "work"
-    config = base / "config/stowaway"
-    config.mkdir(parents=True)
-    work.mkdir()
+    work.mkdir(parents=True)
     # Synchronize with the configured rules provider (the last subprocess before
     # discovery), then interrupt while the native CLI traverses a real tree.
     marker = base / "provider.pid"
@@ -34,14 +33,12 @@ def interrupt_discovery(base):
     provider.write_text("import os\nfrom pathlib import Path\n"
                         + f"Path({str(marker)!r}).write_text(str(os.getpid()))\n"
                         + "print('.env')\n")
-    (config / "stowaway.yaml").write_text(json.dumps({"ignore": {"command": [sys.executable, str(provider)]}}))
+    env = environment(base, ignore={"command": [sys.executable, str(provider)]})
     sample = work / "original/.env"
     sample.parent.mkdir()
     sample.write_text("fixture")
     for i in range(1536):
         (work / f"service-{i}").mkdir()
-    env = dict(os.environ, XDG_CONFIG_HOME=str(config.parent), XDG_DATA_HOME=str(base / "data"),
-               STOWAWAY_PROJECT_ID="fixture", STOWAWAY_PROJECT_ROOT=str(work))
     proc = subprocess.Popen([BINARY, "add", "**/.env"], cwd=work, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True)
     try:
@@ -70,8 +67,7 @@ def interrupt_discovery(base):
 def scenario(base, sig, during_write):
     work = base / "work"
     work.mkdir(parents=True)
-    env = dict(os.environ, XDG_CONFIG_HOME=str(base / "config"), XDG_DATA_HOME=str(base / "data"),
-               STOWAWAY_PROJECT_ID="fixture", STOWAWAY_PROJECT_ROOT=str(work))
+    env = environment(base)
     lock = base / "data/stowaway/.stowaway/writer.lock"
     (work / ".gitignore").write_text("*.local\n")
     files = [work / f"part-{i:04d}.local" for i in range(256)]

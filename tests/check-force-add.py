@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from fixture import environment
+
 BINARY = Path(os.environ.get("STOWAWAY_BINARY", Path(__file__).resolve().parents[1] / "dist/stowaway")).resolve()
 
 
@@ -15,9 +17,9 @@ def scenario(base):
     for mount in (work, peer):
         (mount / ".gitignore").write_text("*.local\n.env\n")
 
+    env = environment(base)
+
     def cli(cwd, *args, success=True):
-        env = dict(os.environ, XDG_CONFIG_HOME=str(base / "config"), XDG_DATA_HOME=str(base / "data"),
-                   STOWAWAY_PROJECT_ID="fixture", STOWAWAY_PROJECT_ROOT=str(cwd))
         result = subprocess.run([BINARY, *args], cwd=cwd, env=env, text=True, capture_output=True, timeout=30)
         assert (result.returncode == 0) == success, (args, result)
         return result.stdout + result.stderr

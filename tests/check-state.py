@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from fixture import environment
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get("STOWAWAY_BINARY", ROOT / "dist/stowaway")).resolve()
 
@@ -13,19 +15,22 @@ def exercise(base):
     for work in (a, b):
         work.mkdir(parents=True)
         (work / ".gitignore").write_text("*.local\n")
-    env = dict(os.environ, HOME=str(base), PATH="/usr/bin:/bin",
-               XDG_CONFIG_HOME=str(base / "config"), XDG_DATA_HOME=str(base / "data"),
-               STOWAWAY_PROJECT_ID="Case/тест 100%")
+    env = dict(environment(base, "Case/тест 100%"), HOME=str(base), PATH="/usr/bin:/bin")
 
     def cli(work, *args, code=0):
         result = subprocess.run([BINARY, *args], cwd=work, capture_output=True,
-                                env=dict(env, STOWAWAY_PROJECT_ROOT=str(work)), timeout=20)
+                                env=env, timeout=20)
         assert result.returncode == code, (args, result)
         assert b"\x1b" not in result.stdout + result.stderr
         if "--needs-attention" in args:
             assert not result.stdout and not result.stderr
         return result.stdout
 
+    # An unrelated directory is never a store. Renaming the initial store
+    # preserves its physical path and frees the name for a new store.
+    unrelated = base / "data/stowaway/unregistered"
+    unrelated.mkdir(parents=True)
+    cli(a, "sync", "-s", "unregistered", code=2)
     x, y = a / "a.local", b / "a.local"
     x.write_bytes(b"one\x00two")
     x.chmod(0o600)
@@ -42,7 +47,11 @@ def exercise(base):
     assert not y.is_symlink()
     cli(b, "attach", y.name)
     assert y.is_symlink()
-    cli(a, "storage", "clone", "default", "dev")
+    target = x.resolve()
+    cli(a, "storage", "rename", "default", "initial")
+    cli(a, "storage", "create", "default")
+    assert x.resolve() == target and b"linked to initial" in cli(a, "status", x.name)
+    cli(a, "storage", "clone", "initial", "dev")
     cli(b, "storage", "rename", "dev", "renamed")
     cli(b, "storage", "switch", "renamed")
     assert x.resolve() != y.resolve()

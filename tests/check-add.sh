@@ -5,7 +5,6 @@ binary=${STOWAWAY_BINARY:-"$(cd "$(dirname "$0")/.." && pwd)/dist/stowaway"}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
-unset STOWAWAY_PROJECT_ID STOWAWAY_PROJECT_ROOT
 git init -q "$scratch/repo"
 cd "$scratch/repo"
 printf '.env.local\n*.local\n' > .gitignore

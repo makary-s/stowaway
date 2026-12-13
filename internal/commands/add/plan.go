@@ -1,0 +1,138 @@
+package add
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+
+	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/filesystem"
+	"stowaway/internal/worktree"
+)
+
+type addPlan struct{ key, display, work, snap, source, link, action string }
+
+func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
+	plan := addPlan{key: key, display: output.ScopedPath(p.Scope, key), action: "create"}
+	ok, err := p.Ignored(key)
+	if err != nil {
+		return plan, err
+	}
+	if !ok {
+		return plan, errors.New("outside the ignore rules")
+	}
+	plan.work, err = filesystem.CheckedPath(p.Root, key, false)
+	if err != nil {
+		return plan, err
+	}
+	plan.snap, err = p.Storage.SnapshotPath(store, key, false)
+	if err != nil {
+		return plan, err
+	}
+	plan.source = plan.work
+	local, err := os.Lstat(plan.work)
+	if err != nil {
+		return plan, err
+	}
+	if local.Mode()&os.ModeSymlink != 0 {
+		owner, err := p.LinkedStore(key)
+		if err != nil {
+			return plan, err
+		}
+		if owner == store {
+			plan.action = "linked"
+			return plan, filesystem.RequireFile(plan.snap)
+		}
+		plan.link, err = os.Readlink(plan.work)
+		if err != nil {
+			return plan, err
+		}
+		plan.source, err = filepath.EvalSymlinks(plan.work)
+		if err != nil {
+			return plan, fmt.Errorf("cannot resolve link to %s: %w", plan.link, err)
+		}
+	}
+	if err = filesystem.RequireFile(plan.source); err != nil {
+		return plan, err
+	}
+	if err = unix.Access(plan.source, unix.R_OK); err != nil {
+		return plan, err
+	}
+	if info, err := filesystem.Entry(plan.snap); err != nil {
+		return plan, err
+	} else if info != nil {
+		same, err := filesystem.Identical(plan.source, plan.snap)
+		if err != nil {
+			return plan, err
+		}
+		plan.action = "overwrite"
+		if same {
+			plan.action = "preserve"
+		}
+	}
+	return plan, nil
+}
+
+// An import must not replace its own source, even via another selected link.
+func (a addPlan) checkChain(replaced map[string]bool) error {
+	path, link := a.work, a.link
+	for depth := 0; link != ""; depth++ {
+		if depth >= 64 {
+			return fmt.Errorf("too many links: %s", path)
+		}
+		if !filepath.IsAbs(link) {
+			link = filepath.Dir(path) + "/" + link
+		}
+		dir, base := filepath.Split(link)
+		parent, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return err
+		}
+		path = filepath.Join(parent, base)
+		if replaced[path] {
+			return fmt.Errorf("symlink source would also be replaced: %s", path)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			break
+		}
+		link, err = os.Readlink(path)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a addPlan) matches(candidate, snap string) bool {
+	if a.link != "" {
+		if !filesystem.PointsTo(candidate, a.link) {
+			return false
+		}
+		// A displaced relative link still belongs to the original parent.
+		target := a.link
+		if !filepath.IsAbs(target) {
+			target = filepath.Dir(a.work) + "/" + target
+		}
+		resolved, err := filepath.EvalSymlinks(target)
+		if err != nil || resolved != a.source {
+			return false
+		}
+		candidate = resolved
+	}
+	same, err := filesystem.Identical(candidate, snap)
+	return err == nil && same
+}
+
+func (a addPlan) connect() error {
+	if !a.matches(a.work, a.snap) {
+		return fmt.Errorf("working file changed: %s", a.work)
+	}
+	return filesystem.InstallLink(a.work, a.snap, func(path string) bool { return a.matches(path, a.snap) })
+}

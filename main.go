@@ -3,10 +3,11 @@ package main
 import (
 	_ "embed"
 	"os"
-	"stowaway/internal/app"
+
+	"stowaway/internal/commands"
 )
 
 //go:embed shell/stowaway.bash
 var hook string
 
-func main() { os.Exit(app.Run(hook)) }
+func main() { os.Exit(commands.Run(hook)) }

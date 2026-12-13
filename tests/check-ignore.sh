@@ -6,11 +6,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 repo="$scratch/repo"
 export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
-unset STOWAWAY_PROJECT_ID STOWAWAY_PROJECT_ROOT
 mkdir -p "$repo/services/api/deep" "$repo/blocked" "$repo/libs/[app]/deep" "$XDG_CONFIG_HOME/stowaway"
 git -C "$repo" init -q
 cat > "$XDG_CONFIG_HOME/stowaway/stowaway.yaml" <<'YAML'
-preset: git
 ignore:
   files: [".gitignore", ".arcignore"]
 YAML
