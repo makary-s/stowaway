@@ -1,13 +1,19 @@
 package add
 
 import (
-	"fmt"
-	"os"
-
 	"stowaway/internal/commands/internal/batch"
-	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/worktree"
 )
+
+type pathFailure struct {
+	key string
+	err error
+}
+
+type addResult struct {
+	added, linked []string
+	failure       pathFailure
+}
 
 func run(p *worktree.Tree, keys []string, selected string, force bool, problems []string, stop func() bool) (int, error) {
 	store, err := batch.Store(p, selected, true)
@@ -15,6 +21,7 @@ func run(p *worktree.Tree, keys []string, selected string, force bool, problems 
 		return 2, err
 	}
 	var plans, conflicts []addPlan
+	var failures []pathFailure
 	replaced := map[string]bool{}
 	for _, key := range keys {
 		if stop() {
@@ -22,7 +29,7 @@ func run(p *worktree.Tree, keys []string, selected string, force bool, problems 
 		}
 		a, err := inspectAdd(p, store, key)
 		if err != nil {
-			problems = append(problems, output.ErrorCode(a.display)+": "+err.Error())
+			failures = append(failures, pathFailure{a.key, err})
 			continue
 		}
 		plans = append(plans, a)
@@ -38,60 +45,36 @@ func run(p *worktree.Tree, keys []string, selected string, force bool, problems 
 			break
 		}
 		if err := a.checkChain(replaced); err != nil {
-			problems = append(problems, output.ErrorCode(a.display)+": "+err.Error())
+			failures = append(failures, pathFailure{a.key, err})
 			continue
 		}
 		if a.link != "" || a.action == "overwrite" {
 			conflicts = append(conflicts, a)
 		}
 	}
-	if !stop() && (len(problems) > 0 || (!force && len(conflicts) > 0)) {
-		return reportAdd(problems, conflicts)
+	if !stop() && (len(problems) > 0 || len(failures) > 0 || (!force && len(conflicts) > 0)) {
+		reportBlocked(p.Scope, problems, failures, conflicts)
+		return 2, nil
 	}
-	var added, linked []string
+	var result addResult
 	for _, a := range plans {
 		if stop() {
 			break
 		}
 		changed := a.action != "linked" || p.Storage.Removed(store, a.key) || p.Storage.Detached(a.key)
-		if err = a.apply(p, store, replaced); err != nil {
+		if err := a.apply(p, store, replaced); err != nil {
+			result.failure = pathFailure{a.key, err}
 			break
 		}
 		if changed {
-			added = append(added, a.display)
+			result.added = append(result.added, a.key)
 		} else {
-			linked = append(linked, a.display)
+			result.linked = append(result.linked, a.key)
 		}
 	}
-	if output.Terminal(os.Stdout) {
-		if len(added) > 0 {
-			output.PrintGroup("Added to "+store, added, false)
-			if err == nil && !stop() {
-				command := "stowaway sync"
-				if store != p.Storage.DefaultStore() {
-					command += " -s " + output.Arg(store)
-				}
-				output.Hint("To share edits in another working copy, run\n" + command)
-			}
-		}
-		output.WriteGroup(os.Stdout, "Already linked", linked, output.NeutralMarker)
-	} else {
-		output.Say(fmt.Sprintf("Added: %d", len(added)))
-		for _, s := range added {
-			output.Say("  " + s)
-		}
-		if len(linked) > 0 {
-			output.Say(fmt.Sprintf("Already linked: %d", len(linked)))
-		}
-		for _, s := range linked {
-			output.Say("  " + s)
-		}
-	}
-	if stop() {
-		output.Warn("Interrupted. Repeat the original " + output.ErrorCode("add") + " command to continue.")
-	}
-	if err != nil {
-		return 2, err
+	reportAdded(p.Scope, store, p.Storage.DefaultStore(), result, stop)
+	if result.failure.err != nil {
+		return 2, result.failure.describe(p.Scope)
 	}
 	return 0, nil
 }

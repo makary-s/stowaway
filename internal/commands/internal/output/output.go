@@ -27,14 +27,24 @@ func ScopedPath(scope, key string) string {
 	return display
 }
 
-func Terminal(out *os.File) bool {
+func ScopedPaths(scope string, keys []string) []string {
+	paths := make([]string, len(keys))
+	for i, key := range keys {
+		paths[i] = ScopedPath(scope, key)
+	}
+	return paths
+}
+
+func Interactive() bool { return terminal(os.Stdout) }
+
+func terminal(out *os.File) bool {
 	_, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
 	return err == nil
 }
 
 func colorsEnabled(out *os.File) bool {
 	_, off := os.LookupEnv("NO_COLOR")
-	return !off && os.Getenv("TERM") != "dumb" && Terminal(out)
+	return !off && os.Getenv("TERM") != "dumb" && terminal(out)
 }
 
 func styled(out *os.File, style lipgloss.Style, s string) string {
@@ -152,12 +162,14 @@ func Field(label, value string) {
 	Say(styled(os.Stdout, headingStyle, label+": ") + styled(os.Stdout, codeStyle, value))
 }
 
-func Problem(message string) { fmt.Fprintln(os.Stderr, wrap(os.Stderr, message, 2)) }
+// ErrorLine preserves literal paths and indentation in multi-line reports.
+func ErrorLine(message string) { fmt.Fprintln(os.Stderr, message) }
+func Problem(message string)   { ErrorLine(wrap(os.Stderr, message, 2)) }
 func Warn(message string) {
-	fmt.Fprintln(os.Stderr, styled(os.Stderr, warningStyle, wrap(os.Stderr, message, 2)))
+	ErrorLine(styled(os.Stderr, warningStyle, wrap(os.Stderr, message, 2)))
 }
 func Fail(message string) {
-	if Terminal(os.Stderr) {
+	if terminal(os.Stderr) {
 		message = styled(os.Stderr, failureStyle, "✗ ") + styled(os.Stderr, headingStyle, message)
 	}
 	Problem(message)
@@ -175,20 +187,20 @@ var (
 	failureMarker = GroupMarker{"✗", failureStyle}
 )
 
-func PrintGroup(title string, paths []string, isError bool) {
-	if isError {
-		WriteGroup(os.Stderr, title, paths, failureMarker)
-	} else {
-		WriteGroup(os.Stdout, title, paths, SuccessMarker)
-	}
+func Group(title string, paths []string, marker GroupMarker) {
+	writeGroup(os.Stdout, title, paths, marker)
 }
 
-func WriteGroup(out *os.File, title string, paths []string, marker GroupMarker) {
+func Failures(title string, problems []string) {
+	writeGroup(os.Stderr, title, problems, failureMarker)
+}
+
+func writeGroup(out *os.File, title string, paths []string, marker GroupMarker) {
 	if len(paths) == 0 {
 		return
 	}
 	prefix, indent := "", "  "
-	if Terminal(out) {
+	if terminal(out) {
 		prefix = styled(out, marker.style, marker.symbol) + " "
 		indent = "    "
 	}
@@ -225,17 +237,8 @@ func Heading(s string) { Say(Bold(s)) }
 
 func Result(title string, marker GroupMarker) {
 	prefix := ""
-	if Terminal(os.Stdout) {
+	if terminal(os.Stdout) {
 		prefix = styled(os.Stdout, marker.style, marker.symbol) + " "
 	}
 	Heading(prefix + title)
-}
-
-func DifferentVersions(arg, store string) string {
-	if strings.HasPrefix(store, "-") {
-		return "Local and shared versions differ. Both are safe. Move the local file aside to reconnect with\nstowaway attach " + arg + "\nTo share your edits, first rename the store without a leading dash."
-	}
-	return "Local and shared versions differ. Both are safe.\n" +
-		"To use the shared file, move the local file aside, then run\nstowaway attach " + arg +
-		"\nTo preview replacing the shared file, run\nstowaway add -s " + Arg(store) + " " + arg
 }

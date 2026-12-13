@@ -2,14 +2,11 @@ package sync
 
 import (
 	"errors"
-	"fmt"
 	"os"
-	"strings"
 	"syscall"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
-	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -23,25 +20,59 @@ func run(p *worktree.Tree, _ []string, opts execution.Options, stop func() bool)
 	if err != nil {
 		return 2, err
 	}
-	return batch.Run(p, "sync", keys, false, stop, func(key string) (batch.Result, error) {
+	retryStore := opts.Storage
+	if retryStore == "" && store != p.Storage.DefaultStore() {
+		retryStore = store
+	}
+	return batch.Run(p.Scope, "sync", keys, false, stop, func(key string) (result, error) {
 		return update(p, key, store, opts.Mode == "force")
-	})
+	}, describe, failureText(store, retryStore))
 }
 
-func update(p *worktree.Tree, key, store string, force bool) (batch.Result, error) {
-	var none batch.Result
+type localConflict string
+
+func (snapshot localConflict) Error() string { return "local file conflicts with " + string(snapshot) }
+
+type otherStore string
+
+func (owner otherStore) Error() string { return "already linked to " + string(owner) }
+
+var (
+	errExternalLink = errors.New("external symlink")
+	errBrokenLink   = errors.New("broken symlink")
+)
+
+type action uint8
+
+const (
+	excluded action = iota + 1
+	detached
+	outsideIgnore
+	linked
+	alreadyLinked
+	redirected
+	replaced
+)
+
+type result struct {
+	action action
+	store  string
+}
+
+func update(p *worktree.Tree, key, store string, force bool) (result, error) {
+	var none result
 	if p.Storage.Removed(store, key) {
-		return batch.Result{Title: "Skipped: excluded from sync", Unchanged: true}, nil
+		return result{action: excluded}, nil
 	}
 	if p.Storage.Detached(key) {
-		return batch.Result{Title: "Skipped: detached in this working copy", Hint: "For reconnection options, see\nstowaway attach --help", Unchanged: true}, nil
+		return result{action: detached}, nil
 	}
 	ignored, err := p.Ignored(key)
 	if err != nil {
 		return none, err
 	}
 	if !ignored {
-		return batch.Result{Title: "Skipped: outside ignore rules — check the project’s ignore patterns", Unchanged: true}, nil
+		return result{action: outsideIgnore}, nil
 	}
 
 	snap, err := p.Storage.SnapshotPath(store, key, false)
@@ -60,7 +91,7 @@ func update(p *worktree.Tree, key, store string, force bool) (batch.Result, erro
 		return none, err
 	}
 	if local == nil {
-		return batch.Result{Title: "Linked to " + store}, os.Symlink(snap, work)
+		return result{action: linked, store: store}, os.Symlink(snap, work)
 	}
 	isLink := local.Mode()&os.ModeSymlink != 0
 	if isLink {
@@ -69,14 +100,14 @@ func update(p *worktree.Tree, key, store string, force bool) (batch.Result, erro
 			return none, err
 		}
 		if owner == store {
-			return batch.Result{Title: "Already linked to " + store, Unchanged: true}, nil
+			return result{action: alreadyLinked, store: store}, nil
 		}
 		if owner != "" {
-			return none, fmt.Errorf("Already linked to %s. For switching options, see\nstowaway storage switch --help", owner)
+			return none, otherStore(owner)
 		}
 		target, err := os.Stat(work)
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
-			return none, errors.New("Broken symlink. Repair the target or move the link aside, then retry.")
+			return none, errBrokenLink
 		}
 		if err != nil {
 			return none, err
@@ -85,18 +116,14 @@ func update(p *worktree.Tree, key, store string, force bool) (batch.Result, erro
 			return none, errors.New("Symlink target is not a regular file.")
 		}
 		if !force {
-			return none, fmt.Errorf("External symlink. Check its target first. %s redirects the link to %s and leaves the target intact.", output.ErrorCode("--force"), store)
+			return none, errExternalLink
 		}
 	} else {
 		if !local.Mode().IsRegular() {
 			return none, errors.New("Expected a regular working file or a link to one.")
 		}
 		if !force {
-			command := "stowaway sync"
-			if store != p.Storage.DefaultStore() && !strings.HasPrefix(store, "-") {
-				command += " -s " + output.Arg(store)
-			}
-			return none, fmt.Errorf("Local file kept. Compare it with the shared file in %s:\n%s\nTo restore it, move the local file aside and run\n%s\nWarning: %s can discard local edits throughout this directory.", store, output.ShortPath(snap), command, output.ErrorCode("sync --force"))
+			return none, localConflict(snap)
 		}
 	}
 	err = filesystem.InstallLink(work, snap, func(path string) bool {
@@ -107,7 +134,7 @@ func update(p *worktree.Tree, key, store string, force bool) (batch.Result, erro
 		return none, err
 	}
 	if isLink {
-		return batch.Result{Title: "Redirected external links to " + store}, nil
+		return result{action: redirected, store: store}, nil
 	}
-	return batch.Result{Title: "Replaced local files with links to " + store}, nil
+	return result{action: replaced, store: store}, nil
 }

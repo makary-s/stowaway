@@ -19,7 +19,8 @@ func New(code *int) *cobra.Command {
 		}
 		keys, problems := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), args)
 		if len(keys) == 0 {
-			return reportAdd(problems, nil)
+			reportBlocked(p.Scope, problems, nil, nil)
+			return 2, nil
 		}
 		return execution.Write(p, func(stop func() bool) (int, error) {
 			return run(p, keys, opts.Storage, opts.Mode == "force", problems, stop)

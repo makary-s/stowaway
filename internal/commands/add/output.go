@@ -1,15 +1,31 @@
 package add
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
 )
 
-func reportAdd(problems []string, conflicts []addPlan) (int, error) {
+func (f pathFailure) describe(scope string) error {
+	switch f.err {
+	case errMissingFile:
+		return errors.New("File not found. Check the path or run\n" + hints.Status(output.ScopedPath(scope, f.key)))
+	case errNotIgnored:
+		return errors.New("This file isn't ignored. Check your project's ignore rules before sharing it.")
+	default:
+		return f.err
+	}
+}
+
+func reportBlocked(scope string, problems []string, failures []pathFailure, conflicts []addPlan) {
+	for _, f := range failures {
+		path := output.ErrorCode(output.ScopedPath(scope, f.key))
+		problems = append(problems, path+": "+f.describe(scope).Error())
+	}
 	output.Fail("Nothing added.")
 	if len(problems) > 0 {
 		if len(conflicts) > 0 {
@@ -23,7 +39,7 @@ func reportAdd(problems []string, conflicts []addPlan) (int, error) {
 		}
 	}
 	if len(conflicts) == 0 {
-		return 2, nil
+		return
 	}
 	if len(problems) > 0 {
 		output.Warn("\nAfter resolving the blockers, " + output.ErrorCode("--force") + " would:")
@@ -47,31 +63,62 @@ func reportAdd(problems []string, conflicts []addPlan) (int, error) {
 			overwrite = true
 			output.Warn("  Other linked working copies will see the new contents.")
 		}
-		base := strings.TrimSuffix(items[0].link, items[0].display)
+		base := strings.TrimSuffix(items[0].link, output.ScopedPath(scope, items[0].key))
 		shared := filepath.IsAbs(base) && strings.HasSuffix(base, "/")
 		for _, a := range items {
-			shared = shared && a.link == base+a.display
+			shared = shared && a.link == base+output.ScopedPath(scope, a.key)
 		}
 		for _, a := range items {
-			fmt.Fprintln(os.Stderr, "  "+output.ErrorCode(a.display))
+			output.ErrorLine("  " + output.ErrorCode(output.ScopedPath(scope, a.key)))
 			if a.link != "" {
 				hasLinks = true
 				if !shared {
-					fmt.Fprintln(os.Stderr, "    From  "+output.ShortPath(a.link))
+					output.ErrorLine("    From  " + output.ShortPath(a.link))
 				}
 			}
 		}
 		if shared {
-			fmt.Fprintln(os.Stderr, "  From  "+output.ShortPath(base))
+			output.ErrorLine("  From  " + output.ShortPath(base))
 		}
 	}
 	first := conflicts[0]
-	fmt.Fprintln(os.Stderr, "  To    "+output.ShortPath(strings.TrimSuffix(first.snap, first.display)))
+	output.ErrorLine("  To    " + output.ShortPath(strings.TrimSuffix(first.snap, output.ScopedPath(scope, first.key))))
 	if hasLinks {
 		output.Problem("\nWorking links will point to the snapshots. External source files stay in place.")
 	}
 	if !overwrite && len(problems) == 0 {
 		output.Warn("No snapshots will be overwritten.")
 	}
-	return 2, nil
+}
+
+func reportAdded(scope, store, defaultStore string, result addResult, stop func() bool) {
+	added := output.ScopedPaths(scope, result.added)
+	linked := output.ScopedPaths(scope, result.linked)
+	if output.Interactive() {
+		if len(added) > 0 {
+			output.Group("Added to "+store, added, output.SuccessMarker)
+			if result.failure.err == nil && !stop() {
+				explicitStore := store
+				if store == defaultStore {
+					explicitStore = ""
+				}
+				output.Hint(hints.Sync("To share edits in another working copy, run", explicitStore))
+			}
+		}
+		output.Group("Already linked", linked, output.NeutralMarker)
+	} else {
+		output.Say(fmt.Sprintf("Added: %d", len(added)))
+		for _, s := range added {
+			output.Say("  " + s)
+		}
+		if len(linked) > 0 {
+			output.Say(fmt.Sprintf("Already linked: %d", len(linked)))
+		}
+		for _, s := range linked {
+			output.Say("  " + s)
+		}
+	}
+	if stop() {
+		output.Warn("Interrupted. Repeat the original " + output.ErrorCode("add") + " command to continue.")
+	}
 }

@@ -2,12 +2,10 @@ package attach
 
 import (
 	"errors"
-	"fmt"
 	"os"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
-	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -21,22 +19,42 @@ func run(p *worktree.Tree, args []string, _ execution.Options, stop func() bool)
 			return 2, err
 		}
 	}
-	return batch.Run(p, "attach", keys, len(args) > 0, stop, func(key string) (batch.Result, error) {
+	return batch.Run(p.Scope, "attach", keys, len(args) > 0, stop, func(key string) (result, error) {
 		return update(p, key, len(args) == 0)
-	})
+	}, describe, describeFailure)
 }
 
-func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
-	var none batch.Result
+var (
+	errExcluded      = errors.New("excluded from sync")
+	errNotDetached   = errors.New("file is not detached")
+	errOutsideIgnore = errors.New("outside ignore rules")
+	errOtherLink     = errors.New("link points elsewhere")
+)
+
+type storeError struct {
+	store string
+	cause error
+}
+
+func (e *storeError) Error() string { return e.cause.Error() }
+func (e *storeError) Unwrap() error { return e.cause }
+
+type result struct {
+	reattachedTo  string
+	outsideIgnore bool
+}
+
+func update(p *worktree.Tree, key string, multiple bool) (result, error) {
+	var none result
 	store := p.Storage.DetachedStore(key)
 	if store == "" {
 		if multiple {
 			return none, nil
 		}
-		return none, errors.New("This file is not detached. Inspect it with\nstowaway status " + output.Arg(output.ScopedPath(p.Scope, key)))
+		return none, errNotDetached
 	}
 	if p.Storage.Removed(store, key) {
-		return none, fmt.Errorf("Excluded from sync in %s. Check the local file with\nstowaway status %s", store, output.Arg(output.ScopedPath(p.Scope, key)))
+		return none, &storeError{store, errExcluded}
 	}
 	ignored, err := p.Ignored(key)
 	if err != nil {
@@ -44,9 +62,9 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 	}
 	if !ignored {
 		if multiple {
-			return batch.Result{Title: "Skipped: outside ignore rules", Unchanged: true}, nil
+			return result{outsideIgnore: true}, nil
 		}
-		return none, errors.New("Outside the ignore rules. Check the project’s ignore patterns before reconnecting.")
+		return none, errOutsideIgnore
 	}
 	snap, err := p.Storage.SnapshotPath(store, key, false)
 	if err != nil {
@@ -69,10 +87,7 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 		}
 	case local.Mode().IsRegular():
 		if err := filesystem.ConnectFile(work, snap); err != nil {
-			if errors.Is(err, filesystem.ErrDifferent) {
-				return none, errors.New(output.DifferentVersions(output.Arg(output.ScopedPath(p.Scope, key)), store))
-			}
-			return none, err
+			return none, &storeError{store, err}
 		}
 	case local.Mode()&os.ModeSymlink != 0:
 		owner, err := p.LinkedStore(key)
@@ -80,10 +95,10 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 			return none, err
 		}
 		if owner != store {
-			return none, errors.New("The link points elsewhere. Check its target before moving it aside.")
+			return none, errOtherLink
 		}
 	default:
 		return none, errors.New("A working entry already occupies the destination.")
 	}
-	return batch.Result{Title: "Reattached to " + store}, p.Storage.MarkDetached(key, false, "")
+	return result{reattachedTo: store}, p.Storage.MarkDetached(key, false, "")
 }

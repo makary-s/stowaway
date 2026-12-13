@@ -8,21 +8,25 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
 
-type addPlan struct{ key, display, work, snap, source, link, action string }
+var (
+	errMissingFile = errors.New("file not found")
+	errNotIgnored  = errors.New("file is not ignored")
+)
+
+type addPlan struct{ key, work, snap, source, link, action string }
 
 func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
-	plan := addPlan{key: key, display: output.ScopedPath(p.Scope, key), action: "create"}
+	plan := addPlan{key: key, action: "create"}
 	ok, err := p.Ignored(key)
 	if err != nil {
 		return plan, err
 	}
 	if !ok {
-		return plan, errors.New("This file isn't ignored. Check your project's ignore rules before sharing it.")
+		return plan, errNotIgnored
 	}
 	plan.work, err = filesystem.CheckedPath(p.Root, key, false)
 	if err != nil {
@@ -35,7 +39,7 @@ func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
 	plan.source = plan.work
 	local, err := os.Lstat(plan.work)
 	if errors.Is(err, os.ErrNotExist) {
-		return plan, errors.New("File not found. Check the path or run\nstowaway status " + output.Arg(plan.display))
+		return plan, errMissingFile
 	}
 	if err != nil {
 		return plan, err

@@ -2,12 +2,10 @@ package apply
 
 import (
 	"errors"
-	"fmt"
 	"os"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
-	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -17,13 +15,24 @@ func run(p *worktree.Tree, args []string, opts execution.Options, stop func() bo
 	if err != nil {
 		return 2, err
 	}
-	return batch.Run(p, "apply", args, true, stop, func(key string) (batch.Result, error) {
+	return batch.Run(p.Scope, "apply", args, true, stop, func(key string) (result, error) {
 		return update(p, key, store)
-	})
+	}, describe, failureText(store))
 }
 
-func update(p *worktree.Tree, key, store string) (batch.Result, error) {
-	var none batch.Result
+var (
+	errMissingSnapshot = errors.New("missing snapshot")
+	errLink            = errors.New("working entry is a symlink")
+	errDifferent       = errors.New("working file differs")
+)
+
+type result struct {
+	store     string
+	identical bool
+}
+
+func update(p *worktree.Tree, key, store string) (result, error) {
+	var none result
 	snap, err := p.Storage.SnapshotPath(store, key, false)
 	if err != nil {
 		return none, err
@@ -34,13 +43,13 @@ func update(p *worktree.Tree, key, store string) (batch.Result, error) {
 	}
 	if err := filesystem.RequireFile(snap); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return none, fmt.Errorf("No shared file in %s. Check the path. To find another store, run\nstowaway storage", store)
+			return none, errMissingSnapshot
 		}
 		return none, err
 	}
 	if local != nil {
 		if local.Mode()&os.ModeSymlink != 0 {
-			return none, errors.New("Link kept. Check its target with\nstowaway status " + output.Arg(output.ScopedPath(p.Scope, key)))
+			return none, errLink
 		}
 		if !local.Mode().IsRegular() {
 			return none, errors.New("Expected an ordinary working file.")
@@ -50,12 +59,12 @@ func update(p *worktree.Tree, key, store string) (batch.Result, error) {
 			return none, err
 		}
 		if !same {
-			return none, fmt.Errorf("Working file differs from the snapshot in %s. Move it aside before applying the snapshot.", store)
+			return none, errDifferent
 		}
-		return batch.Result{Title: "Already matches the snapshot in " + store, Unchanged: true}, nil
+		return result{store: store, identical: true}, nil
 	}
 	if _, err := filesystem.CheckedPath(p.Root, key, true); err != nil {
 		return none, err
 	}
-	return batch.Result{Title: "Applied snapshots from " + store + " as local files"}, filesystem.Materialize(snap, work, "")
+	return result{store: store}, filesystem.Materialize(snap, work, "")
 }

@@ -2,20 +2,27 @@ package switchstore
 
 import (
 	"errors"
-	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
-	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
 
+var (
+	errNotIgnored = errors.New("not ignored here")
+	errRemoved    = errors.New("removed from this store")
+	errMissing    = errors.New("missing in this store")
+)
+
+type switchProblem struct {
+	key string
+	err error
+}
+
 type switchPath struct {
-	path, previous, next, display string
+	path, previous, next, key string
 }
 
 func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (switchPath, error) {
@@ -28,17 +35,17 @@ func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (s
 		return switchPath{}, err
 	}
 	if !ignored {
-		return switchPath{}, errors.New("not ignored here. Check the project’s ignore rules")
+		return switchPath{}, errNotIgnored
 	}
 	if p.Storage.Removed(target, key) {
-		return switchPath{}, errors.New("removed from this store. Choose a store that still shares it")
+		return switchPath{}, errRemoved
 	}
 	snapshot, err := filesystem.Entry(next)
 	if err != nil {
 		return switchPath{}, err
 	}
 	if snapshot == nil {
-		return switchPath{}, errors.New("missing in this store. Share it there first or choose another store")
+		return switchPath{}, errMissing
 	}
 	if !snapshot.Mode().IsRegular() {
 		return switchPath{}, errors.New("target snapshot is not a regular file")
@@ -56,7 +63,7 @@ func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (s
 	if owner != current {
 		return switchPath{}, errors.New("working link changed during switch")
 	}
-	return switchPath{path, previous, next, output.ScopedPath(p.Scope, key)}, nil
+	return switchPath{path, previous, next, key}, nil
 }
 
 func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, error) {
@@ -70,10 +77,10 @@ func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, er
 	}
 	stores := map[string]bool{}
 	var updates []switchPath
-	var blockers, paths []string
+	var blockers []switchProblem
 	for _, key := range keys {
 		if stop() {
-			output.Warn("Interrupted before switching links.")
+			reportStopped()
 			return 2, nil
 		}
 		current, err := p.LinkedStore(key)
@@ -89,38 +96,28 @@ func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, er
 			item, err = prepareSwitch(p, key, target, root, current)
 			if err == nil {
 				updates = append(updates, item)
-				paths = append(paths, item.display)
 				continue
 			}
 		}
-		blockers = append(blockers, output.ScopedPath(p.Scope, key)+": "+err.Error())
+		blockers = append(blockers, switchProblem{key, err})
 	}
 	if stop() {
-		output.Warn("Interrupted before switching links.")
+		reportStopped()
 		return 2, nil
 	}
 	if len(blockers) > 0 {
-		output.Warn("Cannot switch to " + target + ". No links changed.")
-		output.PrintGroup("Blocked paths", blockers, true)
+		reportBlocked(p.Scope, target, blockers)
 		return 2, nil
 	}
 	if len(stores) > 1 && !force {
-		output.Warn("Links here use different stores: " + strings.Join(slices.Sorted(maps.Keys(stores)), ", "))
-		output.PrintGroup("Would switch to "+target, paths, true)
-		output.Warn("To redirect all listed links, run\nstowaway storage switch --force " + output.Arg(target))
+		reportMixed(p.Scope, target, stores, updates)
 		return 2, nil
 	}
 	if len(updates) == 0 {
-		if len(stores) > 0 {
-			output.Say("All links already use " + target + ".")
-		} else if target == p.Storage.DefaultStore() {
-			output.Say("No links to switch. Default storage: " + target)
-		} else {
-			if strings.HasPrefix(target, "-") {
-				return 2, errors.New("No links to switch. Rename this store without a leading dash before using it with sync -s.")
-			}
-			return 2, fmt.Errorf("No links to switch. To restore shared files here, run\nstowaway sync -s %s", output.Arg(target))
+		if len(stores) == 0 && target != p.Storage.DefaultStore() {
+			return 2, noLinksError(target)
 		}
+		reportUnchanged(target, len(stores) > 0)
 		return 0, nil
 	}
 
@@ -129,13 +126,13 @@ func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, er
 			return rollbackSwitch(p, updates[:i], nil)
 		}
 		if err := replaceStoreLink(p, item.path, item.previous, item.next); err != nil {
-			return rollbackSwitch(p, updates[:i], fmt.Errorf("%s: %w", item.display, err))
+			return rollbackSwitch(p, updates[:i], pathError(p.Scope, item.key, err))
 		}
 	}
 	if stop() {
 		return rollbackSwitch(p, updates, nil)
 	}
-	output.PrintGroup("Switched to "+target, paths, false)
+	reportSwitched(p.Scope, target, updates)
 	return 0, nil
 }
 
@@ -148,24 +145,15 @@ func replaceStoreLink(p *worktree.Tree, path, previous, next string) error {
 
 func rollbackSwitch(p *worktree.Tree, applied []switchPath, cause error) (int, error) {
 	// Finish rollback after a cooperative stop. Restore only links this run still owns.
-	var failures []string
+	var failures []switchProblem
 	for _, item := range slices.Backward(applied) {
 		if err := replaceStoreLink(p, item.path, item.next, item.previous); err != nil {
-			failures = append(failures, item.display+": "+err.Error())
+			failures = append(failures, switchProblem{item.key, err})
 		}
 	}
+	reportRollback(p.Scope, cause, len(applied), failures)
 	if len(failures) > 0 {
-		if cause != nil {
-			output.Warn("Switch interrupted: " + cause.Error())
-		} else {
-			output.Warn("Switch interrupted.")
-		}
-		output.PrintGroup("Could not restore", failures, true)
-		output.Warn("To inspect these paths, run\nstowaway status")
 		return 2, nil
-	}
-	if cause == nil {
-		output.Warn(fmt.Sprintf("Switch interrupted. Restored %d links.", len(applied)))
 	}
 	return 2, cause
 }

@@ -2,12 +2,10 @@ package remove
 
 import (
 	"errors"
-	"fmt"
 	"os"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
-	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -17,20 +15,35 @@ func run(p *worktree.Tree, args []string, opts execution.Options, stop func() bo
 	if err != nil {
 		return 2, err
 	}
-	return batch.Run(p, "remove", args, true, stop, func(key string) (batch.Result, error) {
+	return batch.Run(p.Scope, "remove", args, true, stop, func(key string) (result, error) {
 		return update(p, key, store)
-	})
+	}, describe, failureText(store))
 }
 
-func update(p *worktree.Tree, key, store string) (batch.Result, error) {
-	var none batch.Result
+var (
+	errMissingSnapshot = errors.New("missing snapshot")
+	errLinkChanged     = errors.New("link changed")
+)
+
+type privateCopyError struct{ cause error }
+
+func (e *privateCopyError) Error() string { return e.cause.Error() }
+func (e *privateCopyError) Unwrap() error { return e.cause }
+
+type result struct {
+	store, owner   string
+	alreadyRemoved bool
+}
+
+func update(p *worktree.Tree, key, store string) (result, error) {
+	var none result
 	snap, err := p.Storage.SnapshotPath(store, key, false)
 	if err != nil {
 		return none, err
 	}
 	if err := filesystem.RequireFile(snap); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return none, fmt.Errorf("No shared file in %s. Check the path and store with\nstowaway status %s", store, output.Arg(output.ScopedPath(p.Scope, key)))
+			return none, errMissingSnapshot
 		}
 		return none, err
 	}
@@ -40,16 +53,7 @@ func update(p *worktree.Tree, key, store string) (batch.Result, error) {
 	}
 	removed := p.Storage.Removed(store, key)
 	if owner != store {
-		title := "Excluded from sync in " + store
-		if removed {
-			title = "Already excluded from sync in " + store
-		}
-		if owner != "" {
-			title += " — edits here still shared with " + owner
-		} else {
-			title += " — local path unchanged"
-		}
-		return batch.Result{Title: title, Unchanged: removed}, p.Storage.MarkRemoved(store, key, true)
+		return result{store: store, owner: owner, alreadyRemoved: removed}, p.Storage.MarkRemoved(store, key, true)
 	}
 
 	work, _, err := p.Inspect(key)
@@ -65,7 +69,7 @@ func update(p *worktree.Tree, key, store string) (batch.Result, error) {
 		return none, err
 	}
 	if owner != store {
-		return none, errors.New("Link changed. Before removing it, run\nstowaway status")
+		return none, errLinkChanged
 	}
 	// Record the store before replacing its last link. After an interruption,
 	// repeating remove must still make a surviving link private.
@@ -76,7 +80,7 @@ func update(p *worktree.Tree, key, store string) (batch.Result, error) {
 		if !removed && filesystem.PointsTo(work, previous) {
 			err = errors.Join(err, p.Storage.MarkRemoved(store, key, false))
 		}
-		return none, fmt.Errorf("Could not make a private copy. %w\nBefore editing, run\nstowaway status", err)
+		return none, &privateCopyError{err}
 	}
-	return batch.Result{Title: "Private here · sync stopped in " + store + " · other links kept"}, nil
+	return result{store: store, owner: owner}, nil
 }
