@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/commands/storage/internal/mutation"
 	"stowaway/internal/worktree"
 )
@@ -14,5 +15,7 @@ func New(code *int) *cobra.Command {
 	})
 	c := execution.Command(code, "switch <name>", "Redirect existing links", cobra.ExactArgs(1), handle)
 	c.Flags().Bool("force", false, "Switch links even when multiple stores are in use")
+	c.Long = `Redirect existing links under this directory to another store. Check the target first. Missing links require a separate ` + output.Code("sync") + `.`
+	c.Example = `stowaway storage switch dev`
 	return c
 }

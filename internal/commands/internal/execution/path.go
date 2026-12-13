@@ -24,7 +24,7 @@ func Path(root, arg string) (string, error) {
 	}
 	local, err := filepath.Rel(cwd, path)
 	if err != nil || local == "." || !filepath.IsLocal(local) {
-		return "", errors.New("Expected a file in the current subtree.")
+		return "", errors.New("Choose a file under the current directory or retry from the file’s directory.")
 	}
 	key, err := filepath.Rel(root, path)
 	if err != nil || key == "." || !filepath.IsLocal(key) {

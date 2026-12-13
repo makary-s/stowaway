@@ -32,7 +32,10 @@ for suite in tests/check-*.py; do python3 "$suite" || exit 1; done
 
 The CLI uses color for interactive output. Set `NO_COLOR=1` for plain text.
 The silent `status --needs-attention` probe returns 0 when a path needs
-attention and 1 when everything is clear.
+attention and 1 when everything is clear. A deliberately detached file
+does not trigger the hint just because you edited it.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for CLI writing and output guidelines.
 
 ## Configure
 
@@ -106,7 +109,7 @@ you ran the command. Use `stowaway status <file>` for one file’s details and
 | `detach [file]` | Replace a managed link with an independent file. With no path, detach all connected files under the current directory. |
 | `attach [file]` | Reconnect a detached file. With no path, reconnect eligible detached files. Differing contents are a conflict. |
 | `apply <file>` | Materialize a snapshot as an ordinary file. Refuse symlinks and differing files. |
-| `remove <file>` | Exclude the path from future syncs. Keep existing links and snapshots. |
+| `remove <file>` | Stop future syncs in the selected store. Replace its link here with a private file, keeping the stored version and links in other copies. Other stores’ links are untouched. |
 | `prune --dry-run` / `prune --dangerous` | Preview or delete removed snapshots unused by this working copy. Other mounts are the developer's responsibility. |
 | `status [file]` | Show effective storage name, path and local file state. |
 
@@ -165,6 +168,8 @@ connects a fresh copy. A store is inferred from connected links; a copy with
 none uses the default. To redirect links in a subtree containing multiple stores, use an explicit forced switch.
 
 ```sh
+stowaway storage             # List stores and the default
+stowaway storage list        # Same listing
 stowaway storage create dev
 stowaway storage clone dev experiment
 stowaway storage rename experiment sandbox

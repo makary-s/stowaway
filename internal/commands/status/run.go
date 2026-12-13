@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
 
@@ -71,9 +71,9 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 		paths = map[string]bool{requested: true}
 	}
 	groups := map[string][]string{}
-	attention := map[string]bool{}
-	markers := map[string]output.GroupMarker{}
-	attentionCount := 0
+	hints := map[string]string{}
+	var issues, neutral, linked []string
+	attentionCount, detachedCount := 0, 0
 	exitCode := 0
 	for _, key := range slices.Sorted(maps.Keys(paths)) {
 		store, err := p.LinkedStore(key)
@@ -83,20 +83,13 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 		path := filepath.Join(p.Root, key)
 		kind, inspectErr := workingKind(p.Root, path, store)
 		if inspectErr != nil {
-			kind = "inaccessible: " + inspectErr.Error()
 			exitCode = 1
 		}
 		ignored, err := p.Ignored(key)
 		if err != nil {
 			return 2, err
 		}
-		needsAttention := detached[key] || (store != "" && !ignored) || (store == "" && (ignored || kind != "missing"))
-		if needsAttention {
-			attentionCount++
-		}
-		if quiet {
-			continue
-		}
+		localOnly := detached[key] && store == "" && inspectErr == nil && (kind == "file" || kind == "missing")
 		display := output.ScopedPath(p.Scope, key)
 		owner := store
 		if owner == "" && detached[key] {
@@ -110,40 +103,140 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 			}
 		}
 		removed := owner != "" && p.Storage.Removed(owner, key)
-		state := kind
-		if kind == "file" && snapshots[owner][key] && ignored && !detached[key] {
-			state = "local file in place of an expected link"
+		stored := snapshots[owner][key]
+		needsAttention := inspectErr != nil || detached[key] && !localOnly ||
+			store != "" && (!ignored || removed) ||
+			!localOnly && stored && (ignored || kind != "missing")
+		if needsAttention {
+			attentionCount++
+		}
+		if quiet {
+			continue
+		}
+		if localOnly {
+			detachedCount++
+		}
+		arg := output.Arg(display)
+		state := "Local only"
+		switch {
+		case inspectErr != nil:
+			state = "Cannot inspect"
+		case store != "":
+			state = "Shared · linked to " + store
+		case kind == "missing":
+			state = "Missing"
+		case kind != "file":
+			state = "Not shared · " + kind
+		case stored && !localOnly:
+			state = "Local file instead of a shared link"
+		}
+		if localOnly {
+			state += " · detached"
+		} else if detached[key] {
+			state += " · detach incomplete"
+		}
+		hint := ""
+		switch {
+		case inspectErr != nil:
+			hint = "Check access to the file and its parent directories."
+		case removed && store != "":
+			hint = "Edits are still shared. Detach before making private changes."
+			if requested != "" {
+				hint = "Edits are still shared. To work privately, run\nstowaway detach " + arg
+			}
+		case removed:
+			hint = "Sync skips this path. The stored version is kept until cleanup."
+		case !ignored && store != "":
+			hint = "Edits are still shared. Check your ignore rules before restoring links."
+		case !ignored:
+			hint = "Only ignored files can be shared. Check the project's ignore rules."
+		case detached[key] && store != "":
+			hint = "Edits are still shared. Check the link before retrying detach."
+		case localOnly:
+			hint = "Sync skips private files. For reconnection options, see\nstowaway attach --help"
+			if requested != "" {
+				hint = "Sync skips this path. To reconnect, run\nstowaway attach " + arg
+				if kind == "file" {
+					snap, err := p.Storage.SnapshotPath(owner, key, false)
+					if err != nil {
+						return 2, err
+					}
+					same, err := filesystem.Identical(path, snap)
+					if err != nil {
+						return 2, err
+					}
+					if !same {
+						hint = output.DifferentVersions(arg, owner)
+					}
+				}
+			}
+		case detached[key]:
+			hint = "Check what occupies this path before reconnecting the file."
+		case store != "":
+			if requested != "" {
+				hint = "Edits are shared. For private changes, run\nstowaway detach " + arg
+			}
+		case kind == "broken symlink":
+			hint = "Repair the link or move it aside. Even " + output.Code("sync --force") + " skips broken links."
+		case kind == "directory" || kind == "special file":
+			hint = "Stowaway needs a regular file. Check what occupies this path."
+		case len(visible) > 1:
+			hint = "In a directory that uses just one store, run\nstowaway status"
+		case kind == "missing" && stored:
+			hint = "To restore missing links under this directory, run\nstowaway sync"
+		case kind == "missing":
+			hint = "No local or shared file here. Check the path and run\nstowaway storage"
+		case stored:
+			hint = "Compare local files with the stored versions before replacing either."
+			if requested != "" {
+				hint = "Compare the file with the stored version below before replacing either."
+			}
+		case kind == "external symlink":
+			hint = "Check the target before sharing. The link points outside this store."
+		default:
+			hint = "To share this file, run\nstowaway add " + arg
 		}
 		if requested != "" {
-			output.Field("File", display)
-			if detached[key] {
-				state += " (detached)"
+			marker := output.NeutralMarker
+			if needsAttention {
+				marker = output.IssueMarker
+			} else if store != "" {
+				marker = output.SuccessMarker
 			}
-			output.Say("  State: " + state)
+			output.Result(output.Code(display)+" · "+state, marker)
+			if inspectErr != nil {
+				output.Say("  " + inspectErr.Error())
+			}
+			if removed {
+				output.Say("  Removed from future syncs")
+			}
+			output.Hint(hint)
+			output.Say("")
 			if kind == "external symlink" || kind == "broken symlink" {
 				target, err := os.Readlink(path)
 				if err != nil {
 					return 2, err
 				}
-				output.Say("  Target: " + output.ShortPath(target))
+				output.Say("  Target: " + output.Code(output.ShortPath(target)))
 			}
 			if ignored {
-				output.Say("  Ignore rules: matched")
+				output.Detail("  Ignore rules: matched")
 			} else {
-				output.Say("  Ignore rules: outside ignore rules")
-			}
-			if removed {
-				output.Say("  Removed from future syncs")
+				output.Detail("  Ignore rules: no match")
 			}
 			if owner != "" {
 				dir, err := p.Storage.StoreDir(owner)
 				if err != nil {
 					return 2, err
 				}
-				output.Field("  Storage", owner)
-				output.Detail("  Directory: " + dir)
+				output.Detail("  Store: " + owner)
+				if stored || store != "" || localOnly || removed {
+					output.Detail("  Shared file: " + filepath.Join(dir, p.Project, key))
+				} else {
+					output.Detail("  Directory: " + dir)
+				}
 			} else {
-				output.Say("  Storage: multiple stores in this subtree")
+				output.Say("  Storage: multiple stores under this directory")
 				for _, name := range visible {
 					dir, err := p.Storage.StoreDir(name)
 					if err != nil {
@@ -154,13 +247,9 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 			}
 			return exitCode, nil
 		}
-		label := strings.ToUpper(state[:1]) + state[1:]
+		label := state
 		if inspectErr != nil {
-			label = "Cannot inspect"
 			display += " — " + inspectErr.Error()
-		}
-		if detached[key] {
-			label = "Detached (" + kind + ")"
 		}
 		if !ignored {
 			label += " — outside ignore rules"
@@ -172,16 +261,24 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 			label += " · " + owner
 		}
 		groups[label] = append(groups[label], display)
-		attention[label] = needsAttention
+		if len(groups[label]) > 1 {
+			hints[label] = hint
+			continue
+		}
+		if ignored && (localOnly || kind == "file" && stored && !detached[key]) {
+			hints[label] = "Inspect this file with\nstowaway status " + arg
+		} else {
+			hints[label] = hint
+		}
 		switch {
-		case detached[key]:
-			markers[label] = output.NeutralMarker
+		case localOnly:
+			neutral = append(neutral, label)
 		case needsAttention:
-			markers[label] = output.IssueMarker
+			issues = append(issues, label)
 		case store != "":
-			markers[label] = output.SuccessMarker
+			linked = append(linked, label)
 		default:
-			markers[label] = output.NeutralMarker
+			neutral = append(neutral, label)
 		}
 	}
 	if quiet {
@@ -190,39 +287,43 @@ func run(p *worktree.Tree, requested string, quiet bool) (int, error) {
 		}
 		return 1, nil
 	}
+	if len(groups) == 0 {
+		output.Heading("No shared files here yet.")
+		output.Hint("To share an existing ignored file\nstowaway add <file>\nExample\nstowaway add .env")
+		output.Say("\n  Already shared it elsewhere? Check the project and store in both copies.")
+	}
+	show := func(labels []string, marker output.GroupMarker) {
+		slices.Sort(labels)
+		for _, label := range labels {
+			output.Say("")
+			output.WriteGroup(os.Stdout, label, groups[label], marker)
+			output.Hint(hints[label])
+		}
+	}
+	show(issues, output.IssueMarker)
+	show(neutral, output.NeutralMarker)
+	show(linked, output.SuccessMarker)
+	if len(paths) > 0 && output.Terminal(os.Stdout) {
+		output.Say("")
+		output.Detail(fmt.Sprintf("Files %d · Need attention %d · Detached %d", len(paths), attentionCount, detachedCount))
+	}
+	output.Say("")
 	for _, store := range visible {
 		dir, err := p.Storage.StoreDir(store)
 		if err != nil {
 			return 2, err
 		}
 		label := store
-		if useDefault {
+		if useDefault && store != "default" {
 			label += " (default)"
 		}
-		output.Field("Storage", label)
-		output.Detail("  Directory: " + dir)
+		output.Detail("Store: " + label + " · " + dir)
 		if len(locations[store]) > 0 {
 			output.Say("  Linked in:")
 			for _, dir := range locations[store] {
-				output.Say("    " + output.ScopedPath(p.Scope, dir))
+				output.Say("    " + output.Code(output.ScopedPath(p.Scope, dir)))
 			}
 		}
-	}
-	if len(groups) == 0 {
-		output.Say("No managed files in this subtree.")
-	}
-	labels := slices.Sorted(maps.Keys(groups))
-	for _, first := range []bool{true, false} {
-		for _, label := range labels {
-			if attention[label] == first {
-				output.Say("")
-				output.WriteGroup(os.Stdout, label, groups[label], markers[label])
-			}
-		}
-	}
-	if len(paths) > 0 && output.Terminal(os.Stdout) {
-		output.Say("")
-		output.Detail(fmt.Sprintf("Files %d · Need attention %d", len(paths), attentionCount))
 	}
 	return exitCode, nil
 }

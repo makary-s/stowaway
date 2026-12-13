@@ -30,7 +30,11 @@ _stowaway_prompt() {
     if [[ -n $branch && $root == "${_STOWAWAY_LAST_ROOT-}" &&
           -n ${_STOWAWAY_LAST_BRANCH-} && $branch != "$_STOWAWAY_LAST_BRANCH" ]]; then
         if command stowaway status --needs-attention >/dev/null 2>&1; then
-            printf '%s\n' 'stowaway status'
+            if [[ -t 1 && ${TERM-} != dumb && -z ${NO_COLOR+x} ]]; then
+                printf '\033[1;36m%s\033[0m\n' 'stowaway status'
+            else
+                printf '%s\n' 'stowaway status'
+            fi
         fi
     fi
     _STOWAWAY_LAST_ROOT=$root

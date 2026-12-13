@@ -2,6 +2,7 @@ package add
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -11,18 +12,24 @@ import (
 func reportAdd(problems []string, conflicts []addPlan) (int, error) {
 	output.Fail("Nothing added.")
 	if len(problems) > 0 {
-		output.Warn("\nBlocked even with --force:")
+		if len(conflicts) > 0 {
+			output.Warn("\nBlocked even with " + output.ErrorCode("--force") + ":")
+		}
 		for _, msg := range problems {
-			output.Warn("  " + msg)
+			output.Problem("  " + msg)
+		}
+		if len(problems) > 1 || len(conflicts) > 0 {
+			output.Problem("\nFix these paths or leave them out, then retry " + output.ErrorCode("add") + ".")
 		}
 	}
 	if len(conflicts) == 0 {
 		return 2, nil
 	}
 	if len(problems) > 0 {
-		output.Warn("\nAfter resolving the blockers, --force would:")
+		output.Warn("\nAfter resolving the blockers, " + output.ErrorCode("--force") + " would:")
 	} else {
-		output.Warn("\nWith --force:")
+		output.Problem("\nReview these changes before sharing your working version.")
+		output.Warn("Running " + output.ErrorCode("add --force") + " would:")
 	}
 	hasLinks, overwrite := false, false
 	for _, group := range []struct{ action, title string }{{"overwrite", "Overwrite existing snapshots"}, {"create", "Create snapshots"}, {"preserve", "Reuse identical snapshots"}} {
@@ -46,22 +53,22 @@ func reportAdd(problems []string, conflicts []addPlan) (int, error) {
 			shared = shared && a.link == base+a.display
 		}
 		for _, a := range items {
-			output.Warn("  " + a.display)
+			fmt.Fprintln(os.Stderr, "  "+output.ErrorCode(a.display))
 			if a.link != "" {
 				hasLinks = true
 				if !shared {
-					output.Warn("    From  " + output.ShortPath(a.link))
+					fmt.Fprintln(os.Stderr, "    From  "+output.ShortPath(a.link))
 				}
 			}
 		}
 		if shared {
-			output.Warn("  From  " + output.ShortPath(base))
+			fmt.Fprintln(os.Stderr, "  From  "+output.ShortPath(base))
 		}
 	}
 	first := conflicts[0]
-	output.Warn("  To    " + output.ShortPath(strings.TrimSuffix(first.snap, first.display)))
+	fmt.Fprintln(os.Stderr, "  To    "+output.ShortPath(strings.TrimSuffix(first.snap, first.display)))
 	if hasLinks {
-		output.Warn("\nWorking links will point to the snapshots. External source files stay in place.")
+		output.Problem("\nWorking links will point to the snapshots. External source files stay in place.")
 	}
 	if !overwrite && len(problems) == 0 {
 		output.Warn("No snapshots will be overwritten.")

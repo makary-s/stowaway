@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 
@@ -17,7 +16,7 @@ func (p *Catalog) MarkRemoved(name, key string, flag bool) error {
 		return err
 	}
 	if p.ids[name] == "" {
-		return fmt.Errorf("Unknown storage: %s", name)
+		return p.unknownStore(name)
 	}
 	if p.Removed(name, key) == flag {
 		return nil
@@ -94,7 +93,7 @@ func (p *Catalog) MarkDetached(key string, flag bool, store string) error {
 		}
 		id := p.ids[store]
 		if id == "" {
-			return fmt.Errorf("Unknown storage: %s", store)
+			return p.unknownStore(store)
 		}
 		p.state.Detached = append(p.state.Detached, marker{p.root, id, p.project, key})
 	} else {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"charm.land/fang/v2"
 	"charm.land/lipgloss/v2"
 	"golang.org/x/sys/unix"
 )
@@ -31,32 +32,136 @@ func Terminal(out *os.File) bool {
 	return err == nil
 }
 
+func colorsEnabled(out *os.File) bool {
+	_, off := os.LookupEnv("NO_COLOR")
+	return !off && os.Getenv("TERM") != "dumb" && Terminal(out)
+}
+
 func styled(out *os.File, style lipgloss.Style, s string) string {
-	if _, off := os.LookupEnv("NO_COLOR"); off || os.Getenv("TERM") == "dumb" || !Terminal(out) {
+	if !colorsEnabled(out) {
 		return s
 	}
 	return style.Render(s)
 }
 
 var (
-	headingStyle = lipgloss.NewStyle().Bold(true)
-	detailStyle  = lipgloss.NewStyle().Faint(true)
-	storeStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Bold(true)
-	successStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
-	warningStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true)
-	failureStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
+	headingStyle  = lipgloss.NewStyle().Bold(true)
+	detailStyle   = lipgloss.NewStyle().Faint(true)
+	codeStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Bold(true)
+	argumentStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	flagStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("5")).Bold(true)
+	successStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
+	warningStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true)
+	failureStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
 )
 
 func Say(message string) { fmt.Fprintln(os.Stdout, message) }
 
 func Detail(message string) { Say(styled(os.Stdout, detailStyle, message)) }
 
-func Field(label, value string) {
-	Say(styled(os.Stdout, headingStyle, label+": ") + styled(os.Stdout, storeStyle, value))
+// Code and ErrorCode use the color policy of the destination stream.
+func Code(s string) string      { return styled(os.Stdout, codeStyle, s) }
+func ErrorCode(s string) string { return styled(os.Stderr, codeStyle, s) }
+
+func Bold(s string) string     { return styled(os.Stdout, headingStyle, s) }
+func Argument(s string) string { return styled(os.Stdout, argumentStyle, s) }
+func Flag(s string) string     { return styled(os.Stdout, flagStyle, s) }
+
+type Example struct {
+	Command, Argument, Note string
 }
 
-func Warn(message string) { fmt.Fprintln(os.Stderr, styled(os.Stderr, warningStyle, message)) }
-func Fail(message string) { fmt.Fprintln(os.Stderr, styled(os.Stderr, failureStyle, message)) }
+func Examples(rows ...Example) {
+	Say(exampleBlock(os.Stdout, rows, 0))
+}
+
+func exampleBlock(out *os.File, rows []Example, indent int) string {
+	// Use a complete palette on the tinted background, without querying the
+	// terminal for its theme on every status or usage error.
+	palette := fang.DefaultColorScheme(lipgloss.LightDark(true))
+	base := lipgloss.NewStyle().Background(palette.Codeblock)
+	command := codeStyle.Background(palette.Codeblock)
+	argument := argumentStyle.Background(palette.Codeblock)
+	note := base.Foreground(lipgloss.Color("#B2B1BD"))
+	width, noteWidth := 0, 0
+	lines := make([]string, len(rows))
+	for i, row := range rows {
+		lines[i] = styled(out, command, row.Command)
+		if row.Argument != "" {
+			lines[i] += styled(out, argument, " "+row.Argument)
+		}
+		width = max(width, lipgloss.Width(lines[i]))
+		noteWidth = max(noteWidth, lipgloss.Width(row.Note))
+	}
+	size, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
+	for i, row := range rows {
+		if row.Note == "" {
+			continue
+		}
+		gap := strings.Repeat(" ", width-lipgloss.Width(lines[i])+3)
+		if err == nil && size.Col > 0 && width+3+noteWidth+6+indent > int(size.Col) {
+			lines[i] += "\n" + styled(out, note, "  "+row.Note)
+			continue
+		}
+		lines[i] += styled(out, note, gap+row.Note)
+	}
+	if !colorsEnabled(out) {
+		return "  " + strings.ReplaceAll(strings.Join(lines, "\n"), "\n", "\n  ")
+	}
+	return base.MarginLeft(2).Padding(1, 2).Render(strings.Join(lines, "\n"))
+}
+
+// Put suggested commands on their own line at the call site. Only wrap prose:
+// inserting a newline into a quoted shell argument would change its value.
+func wrap(out *os.File, message string, indent int) string {
+	lines := strings.Split(message, "\n")
+	size, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
+	for i, line := range lines {
+		if strings.HasPrefix(line, "stowaway ") {
+			if i > 0 && lines[i-1] == "Example" {
+				lines[i] = exampleBlock(out, []Example{{Command: line}}, indent)
+				continue
+			}
+			lines[i] = "  " + styled(out, codeStyle, line)
+			continue
+		}
+		if err != nil || size.Col <= 24 || strings.HasPrefix(line, "/") || strings.HasPrefix(line, "~/") {
+			continue
+		}
+		width := int(size.Col) - indent
+		if lipgloss.Width(line) > width {
+			wrapped := strings.Split(lipgloss.NewStyle().Width(width).Render(line), "\n")
+			for j, part := range wrapped {
+				wrapped[j] = strings.TrimRight(part, " ")
+			}
+			lines[i] = strings.Join(wrapped, "\n")
+		}
+	}
+	return strings.ReplaceAll(strings.Join(lines, "\n"), "\n", "\n"+strings.Repeat(" ", indent))
+}
+
+func Hint(message string) {
+	if message == "" {
+		return
+	}
+	message = wrap(os.Stdout, message, 7)
+	Say("  " + Bold("Tip  ") + message)
+}
+
+func Field(label, value string) {
+	Say(styled(os.Stdout, headingStyle, label+": ") + styled(os.Stdout, codeStyle, value))
+}
+
+func Problem(message string) { fmt.Fprintln(os.Stderr, wrap(os.Stderr, message, 2)) }
+func Warn(message string) {
+	fmt.Fprintln(os.Stderr, styled(os.Stderr, warningStyle, wrap(os.Stderr, message, 2)))
+}
+func Fail(message string) {
+	if Terminal(os.Stderr) {
+		message = styled(os.Stderr, failureStyle, "✗ ") + styled(os.Stderr, headingStyle, message)
+	}
+	Problem(message)
+}
 
 type GroupMarker struct {
 	symbol string
@@ -89,6 +194,48 @@ func WriteGroup(out *os.File, title string, paths []string, marker GroupMarker) 
 	}
 	fmt.Fprintln(out, prefix+styled(out, headingStyle, title), styled(out, detailStyle, fmt.Sprintf("(%d)", len(paths))))
 	for _, path := range paths {
+		if out == os.Stderr {
+			path = wrap(out, path, len(indent)+2)
+		} else {
+			path = Code(path)
+		}
 		fmt.Fprintln(out, indent+path)
 	}
+}
+
+// Arg formats the last positional argument in a shell command.
+func Arg(value string) string {
+	prefix := ""
+	if strings.HasPrefix(value, "-") {
+		prefix = "-- "
+	}
+	if strings.ContainsAny(value, "\n\r") {
+		escaped := strings.NewReplacer("\\", "\\\\", "'", "\\'", "\n", "\\n", "\r", "\\r").Replace(value)
+		return prefix + "$'" + escaped + "'"
+	}
+	if value == "" || strings.IndexFunc(value, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/-", r))
+	}) >= 0 {
+		value = "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+	}
+	return prefix + value
+}
+
+func Heading(s string) { Say(Bold(s)) }
+
+func Result(title string, marker GroupMarker) {
+	prefix := ""
+	if Terminal(os.Stdout) {
+		prefix = styled(os.Stdout, marker.style, marker.symbol) + " "
+	}
+	Heading(prefix + title)
+}
+
+func DifferentVersions(arg, store string) string {
+	if strings.HasPrefix(store, "-") {
+		return "Local and shared versions differ. Both are safe. Move the local file aside to reconnect with\nstowaway attach " + arg + "\nTo share your edits, first rename the store without a leading dash."
+	}
+	return "Local and shared versions differ. Both are safe.\n" +
+		"To use the shared file, move the local file aside, then run\nstowaway attach " + arg +
+		"\nTo preview replacing the shared file, run\nstowaway add -s " + Arg(store) + " " + arg
 }

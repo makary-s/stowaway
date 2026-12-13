@@ -136,7 +136,7 @@ func Load(needRules bool) (*Config, error) {
 		return nil, err
 	}
 	if root == "/" || directory == "/" || root == directory || strings.HasPrefix(root, directory+"/") || strings.HasPrefix(directory, root+"/") {
-		return nil, errors.New("Working tree and storage must be separate trees.")
+		return nil, errors.New("Working tree and storage must be separate trees. Set storage.directory to a path outside your working copies.")
 	}
 	var ignore ignoreConfig
 	if needRules {

@@ -55,8 +55,8 @@ if grep -F 'unexpected.local' <<< "$report"; then exit 1; fi
 grep -A1 -Fx 'Missing · secrets (1)' <<< "$report" | grep -Fx '  crm-api/expected.local'
 grep -A2 -Fx '  Linked in:' <<< "$report" | grep -Fx '    crm-api'
 grep -A2 -Fx '  Linked in:' <<< "$report" | grep -Fx '    crm'
-grep -A1 -Fx 'Linked to secrets (1)' <<< "$report" | grep -Fx '  crm-api/two.local'
-grep -A1 -Fx 'Linked to dev (1)' <<< "$report" | grep -Fx '  crm/one.local'
+grep -A1 -Fx 'Shared · linked to secrets (1)' <<< "$report" | grep -Fx '  crm-api/two.local'
+grep -A1 -Fx 'Shared · linked to dev (1)' <<< "$report" | grep -Fx '  crm/one.local'
 (cd "$scratch/other/data-ui/crm-api" && s remove unexpected.local)
 (cd "$scratch/one/data-ui/crm-api" && s remove expected.local)
 fails s sync
@@ -74,11 +74,11 @@ test -L crm-api/two.local
 # Mark two snapshots in the same store removed. Pruning one subtree must
 # leave the other snapshot and its marker intact, including a sibling with a common prefix.
 cd crm
-printf disposable > old.local; s add old.local; s remove old.local; s detach old.local
+printf disposable > old.local; s add old.local; s remove old.local; test ! -L old.local
 cd ../crm-api
 s storage switch dev >/dev/null 2>&1 && { echo 'unexpected switch' >&2; exit 1; }
 s detach two.local
-printf other > old.local; s add -s dev old.local; s remove old.local; s detach old.local
+printf other > old.local; s add -s dev old.local; s remove old.local; test ! -L old.local
 cd ../crm
 summary=$(s prune --dry-run)
 grep -Fx '  old.local' <<< "$summary"

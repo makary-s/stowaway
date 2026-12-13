@@ -7,6 +7,7 @@ import (
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -35,7 +36,7 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 		if multiple {
 			return none, nil
 		}
-		return none, errors.New("Expected a managed link.")
+		return none, errors.New("This path is not a shared link. Inspect it with\nstowaway status " + output.Arg(output.ScopedPath(p.Scope, key)))
 	}
 	store := owner
 	snap, err := p.Storage.SnapshotPath(store, key, false)

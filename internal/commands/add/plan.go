@@ -22,7 +22,7 @@ func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
 		return plan, err
 	}
 	if !ok {
-		return plan, errors.New("outside the ignore rules")
+		return plan, errors.New("This file isn't ignored. Check your project's ignore rules before sharing it.")
 	}
 	plan.work, err = filesystem.CheckedPath(p.Root, key, false)
 	if err != nil {
@@ -34,6 +34,9 @@ func inspectAdd(p *worktree.Tree, store, key string) (addPlan, error) {
 	}
 	plan.source = plan.work
 	local, err := os.Lstat(plan.work)
+	if errors.Is(err, os.ErrNotExist) {
+		return plan, errors.New("File not found. Check the path or run\nstowaway status " + output.Arg(plan.display))
+	}
 	if err != nil {
 		return plan, err
 	}

@@ -22,7 +22,7 @@ func run(p *worktree.Tree, keys []string, selected string, force bool, problems 
 		}
 		a, err := inspectAdd(p, store, key)
 		if err != nil {
-			problems = append(problems, a.display+": "+err.Error())
+			problems = append(problems, output.ErrorCode(a.display)+": "+err.Error())
 			continue
 		}
 		plans = append(plans, a)
@@ -38,7 +38,7 @@ func run(p *worktree.Tree, keys []string, selected string, force bool, problems 
 			break
 		}
 		if err := a.checkChain(replaced); err != nil {
-			problems = append(problems, a.display+": "+err.Error())
+			problems = append(problems, output.ErrorCode(a.display)+": "+err.Error())
 			continue
 		}
 		if a.link != "" || a.action == "overwrite" {
@@ -64,10 +64,15 @@ func run(p *worktree.Tree, keys []string, selected string, force bool, problems 
 		}
 	}
 	if output.Terminal(os.Stdout) {
-		if len(added) == 0 {
-			output.Say("Added: 0")
-		} else {
+		if len(added) > 0 {
 			output.PrintGroup("Added to "+store, added, false)
+			if err == nil && !stop() {
+				command := "stowaway sync"
+				if store != p.Storage.DefaultStore() {
+					command += " -s " + output.Arg(store)
+				}
+				output.Hint("To share edits in another working copy, run\n" + command)
+			}
 		}
 		output.WriteGroup(os.Stdout, "Already linked", linked, output.NeutralMarker)
 	} else {
@@ -83,7 +88,7 @@ func run(p *worktree.Tree, keys []string, selected string, force bool, problems 
 		}
 	}
 	if stop() {
-		output.Warn("Interrupted. Run add again to continue.")
+		output.Warn("Interrupted. Repeat the original " + output.ErrorCode("add") + " command to continue.")
 	}
 	if err != nil {
 		return 2, err

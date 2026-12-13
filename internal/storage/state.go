@@ -155,12 +155,17 @@ func (p *Catalog) save() error {
 	return os.Rename(f.Name(), filepath.Join(p.meta, "state.json"))
 }
 
-func (p *Catalog) stores() []string     { return slices.Sorted(maps.Keys(p.ids)) }
+func (p *Catalog) StoreNames() []string { return slices.Sorted(maps.Keys(p.ids)) }
 func (p *Catalog) DefaultStore() string { return p.names[p.state.DefaultID] }
+
+func (p *Catalog) unknownStore(name string) error {
+	return fmt.Errorf("Unknown storage: %s. Available stores: %s", name, strings.Join(p.StoreNames(), ", "))
+}
+
 func (p *Catalog) StoreDir(name string) (string, error) {
 	id, ok := p.ids[name]
 	if !ok {
-		return "", fmt.Errorf("Unknown storage: %s", name)
+		return "", p.unknownStore(name)
 	}
 	path := filepath.Join(p.directory, id)
 	return path, filesystem.CheckDirectories(p.directory, path)

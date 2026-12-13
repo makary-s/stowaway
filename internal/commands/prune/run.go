@@ -8,13 +8,14 @@ import (
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
 
 func run(p *worktree.Tree, _ []string, opts execution.Options, stop func() bool) (int, error) {
 	if opts.Mode != "dangerous" && opts.Mode != "dry-run" {
-		return 2, errors.New("Choose exactly one of --dry-run or --dangerous.")
+		return 2, errors.New("Choose exactly one of " + output.ErrorCode("--dry-run") + " or " + output.ErrorCode("--dangerous") + ".")
 	}
 	store, err := batch.Store(p, "", false)
 	if err != nil {
@@ -23,6 +24,9 @@ func run(p *worktree.Tree, _ []string, opts execution.Options, stop func() bool)
 	keys, err := p.Storage.Keys(store)
 	if err != nil {
 		return 2, err
+	}
+	if opts.Mode == "dry-run" && len(keys) > 0 {
+		output.Say("Preview only. Check links in other working copies before deleting snapshots.")
 	}
 	return batch.Run(p, "prune", keys, false, stop, func(key string) (batch.Result, error) {
 		return update(p, key, store, opts.Mode == "dry-run")

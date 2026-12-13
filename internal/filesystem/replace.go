@@ -26,13 +26,15 @@ func InstallLink(work, snap string, matches func(string) bool) error {
 	return install(work, func(path string) error { return os.Symlink(snap, path) }, matches, false)
 }
 
+var ErrDifferent = errors.New("local and shared files differ")
+
 func ConnectFile(work, snap string) error {
 	equal, err := Identical(work, snap)
 	if err != nil {
 		return err
 	}
 	if !equal {
-		return fmt.Errorf("File differs from its snapshot: %s", work)
+		return ErrDifferent
 	}
 	return InstallLink(work, snap, func(path string) bool { ok, _ := Identical(path, snap); return ok })
 }

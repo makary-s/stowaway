@@ -67,7 +67,7 @@ func (p *Catalog) Rename(from, to string) error {
 	}
 	id := p.ids[from]
 	if id == "" {
-		return fmt.Errorf("Unknown storage: %s", from)
+		return p.unknownStore(from)
 	}
 	if from == to {
 		return nil
@@ -86,7 +86,7 @@ func (p *Catalog) Rename(from, to string) error {
 func (p *Catalog) SetDefault(name string) error {
 	id := p.ids[name]
 	if id == "" {
-		return fmt.Errorf("Unknown storage: %s", name)
+		return p.unknownStore(name)
 	}
 	p.state.DefaultID = id
 	return p.save()

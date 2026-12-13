@@ -43,7 +43,7 @@ func expandOne(cwd, arg string) ([]string, error) {
 		}
 	}
 	if !filepath.IsLocal(local) || local == "." || strings.ContainsRune(arg, 0) {
-		return nil, errors.New("expected a file in the current subtree")
+		return nil, errors.New("choose a file under this directory or retry from the file’s directory")
 	}
 	wildcard := strings.ContainsAny(local, "*?[")
 	if wildcard && slices.Contains(strings.Split(arg, "/"), "..") {
@@ -141,7 +141,7 @@ func expandOne(cwd, arg string) ([]string, error) {
 		return nil, err
 	}
 	if len(matches) == 0 {
-		return nil, errors.New("No files match glob")
+		return nil, errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
 	}
 	return matches, nil
 }

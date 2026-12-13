@@ -50,19 +50,20 @@ func run(mode, script string) error {
 	lines := strings.Split(previous, "\n")
 	start, end := slices.Index(lines, hookBegin), slices.Index(lines, hookEnd)
 	if start != end && (start < 0 || end < start || slices.Contains(lines[start+1:], hookBegin) || slices.Contains(lines[end+1:], hookEnd)) {
-		return fmt.Errorf("Incomplete or duplicate stowaway shell-hook markers in %s", output.ShortPath(rc))
+		return fmt.Errorf("Incomplete or duplicate %s markers in %s", output.ErrorCode("stowaway shell-hook"), output.ErrorCode(output.ShortPath(rc)))
 	}
 	state := "disabled"
 	if start >= 0 {
 		state = "enabled"
 	}
 	if mode == "" {
-		output.Say("Bash hook: " + state)
-		output.Say("Startup file: " + output.ShortPath(rc))
-		output.Say("")
-		output.Say("Usage: stowaway shell-hook [--on|--off]")
-		output.Say("  --on   Enable the hook for new interactive Bash sessions.")
-		output.Say("  --off  Remove the managed hook.")
+		output.Field("Bash hook", state)
+		output.Detail("Startup file: " + output.Code(output.ShortPath(rc)))
+		if start >= 0 {
+			output.Hint("To turn off branch reminders, run\nstowaway shell-hook --off")
+		} else {
+			output.Hint("To get reminders after switching branches, run\nstowaway shell-hook --on")
+		}
 		return nil
 	}
 	block := hookBegin + "\nif [[ $- == *i* ]]; then\n" + strings.TrimRight(script, " \r\n\t") + "\nfi\n" + hookEnd
@@ -89,7 +90,7 @@ func run(mode, script string) error {
 	}
 
 	if previous == next {
-		output.Say("Bash hook already " + state + ".")
+		output.Result("Bash hook already "+state+".", output.NeutralMarker)
 		return nil
 	}
 
@@ -108,7 +109,7 @@ func run(mode, script string) error {
 	if err := os.Rename(file, target); err != nil {
 		return err
 	}
-	output.Say("Bash hook " + action + " in " + output.ShortPath(rc) + ".")
+	output.Result("Bash hook "+action+" in "+output.Code(output.ShortPath(rc))+".", output.SuccessMarker)
 	output.Say("Applies to new interactive Bash sessions.")
 	return nil
 }

@@ -28,17 +28,17 @@ func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (s
 		return switchPath{}, err
 	}
 	if !ignored {
-		return switchPath{}, errors.New("outside the current ignore rules")
+		return switchPath{}, errors.New("not ignored here. Check the project’s ignore rules")
 	}
 	if p.Storage.Removed(target, key) {
-		return switchPath{}, errors.New("excluded from the target storage")
+		return switchPath{}, errors.New("removed from this store. Choose a store that still shares it")
 	}
 	snapshot, err := filesystem.Entry(next)
 	if err != nil {
 		return switchPath{}, err
 	}
 	if snapshot == nil {
-		return switchPath{}, errors.New("no snapshot in the target storage")
+		return switchPath{}, errors.New("missing in this store. Share it there first or choose another store")
 	}
 	if !snapshot.Mode().IsRegular() {
 		return switchPath{}, errors.New("target snapshot is not a regular file")
@@ -100,14 +100,14 @@ func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, er
 		return 2, nil
 	}
 	if len(blockers) > 0 {
-		output.Warn("Cannot switch to " + target + ".")
+		output.Warn("Cannot switch to " + target + ". No links changed.")
 		output.PrintGroup("Blocked paths", blockers, true)
 		return 2, nil
 	}
 	if len(stores) > 1 && !force {
-		output.Warn("Links in this directory use multiple storages: " + strings.Join(slices.Sorted(maps.Keys(stores)), ", "))
+		output.Warn("Links here use different stores: " + strings.Join(slices.Sorted(maps.Keys(stores)), ", "))
 		output.PrintGroup("Would switch to "+target, paths, true)
-		output.Warn("Run stowaway storage switch " + target + " --force to switch these links.")
+		output.Warn("To redirect all listed links, run\nstowaway storage switch --force " + output.Arg(target))
 		return 2, nil
 	}
 	if len(updates) == 0 {
@@ -116,7 +116,10 @@ func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, er
 		} else if target == p.Storage.DefaultStore() {
 			output.Say("No links to switch. Default storage: " + target)
 		} else {
-			return 2, fmt.Errorf("No links to switch. To connect this directory, run stowaway sync -s %s", target)
+			if strings.HasPrefix(target, "-") {
+				return 2, errors.New("No links to switch. Rename this store without a leading dash before using it with sync -s.")
+			}
+			return 2, fmt.Errorf("No links to switch. To restore shared files here, run\nstowaway sync -s %s", output.Arg(target))
 		}
 		return 0, nil
 	}
@@ -158,7 +161,7 @@ func rollbackSwitch(p *worktree.Tree, applied []switchPath, cause error) (int, e
 			output.Warn("Switch interrupted.")
 		}
 		output.PrintGroup("Could not restore", failures, true)
-		output.Warn("Run stowaway status to inspect these paths.")
+		output.Warn("To inspect these paths, run\nstowaway status")
 		return 2, nil
 	}
 	if cause == nil {

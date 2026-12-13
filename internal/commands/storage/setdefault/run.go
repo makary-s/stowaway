@@ -13,9 +13,9 @@ func run(stores *storage.Catalog, args []string) (int, error) {
 		return 2, err
 	}
 	if name == previous {
-		output.Say("Default storage is already " + name + ".")
+		output.Result("Default storage is already "+name+".", output.NeutralMarker)
 	} else {
-		output.Say("Default storage: " + name + " (was " + previous + ")")
+		output.Result("Default storage: "+name+" (was "+previous+")", output.SuccessMarker)
 	}
 	return 0, nil
 }

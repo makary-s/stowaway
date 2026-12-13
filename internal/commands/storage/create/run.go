@@ -11,6 +11,6 @@ func run(stores *storage.Catalog, args []string) (int, error) {
 	if err := stores.Create(name, ""); err != nil {
 		return 2, err
 	}
-	output.Say("Created storage " + name + ".")
+	output.Result("Created storage "+name+".", output.SuccessMarker)
 	return 0, nil
 }

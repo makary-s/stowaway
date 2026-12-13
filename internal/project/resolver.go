@@ -46,7 +46,7 @@ func (c *config) resolve(dir, cwd, home string) (repository, bool, error) {
 			return repo, true, err
 		}
 	}
-	return repository{}, false, errors.New("No enabled plugin recognized this directory.")
+	return repository{}, false, errors.New("Couldn't find a project here. Run inside a Git working copy.\n  Using another version control system? Check the plugins in stowaway.yaml.")
 }
 
 func runResolver(argv []string, dir, cwd, home, label string) (repository, bool, error) {

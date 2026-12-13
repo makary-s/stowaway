@@ -16,6 +16,6 @@ func run(stores *storage.Catalog, args []string) (int, error) {
 	if err := stores.Create(args[1], name); err != nil {
 		return 2, err
 	}
-	output.Say("Cloned storage " + name + " to " + args[1] + ".")
+	output.Result("Cloned storage "+name+" to "+args[1]+".", output.SuccessMarker)
 	return 0, nil
 }

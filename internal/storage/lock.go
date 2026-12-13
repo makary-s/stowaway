@@ -34,7 +34,7 @@ func (p *Catalog) Lock() (*os.File, error) {
 	if err != nil {
 		f.Close()
 		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, errors.New("Storage is locked by another writer.")
+			return nil, errors.New("Storage is locked by another writer. Wait for it to finish, then retry. Leave writer.lock in place.")
 		}
 		return nil, err
 	}

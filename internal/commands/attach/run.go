@@ -7,6 +7,7 @@ import (
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -32,10 +33,10 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 		if multiple {
 			return none, nil
 		}
-		return none, errors.New("Expected a detached file.")
+		return none, errors.New("This file is not detached. Inspect it with\nstowaway status " + output.Arg(output.ScopedPath(p.Scope, key)))
 	}
 	if p.Storage.Removed(store, key) {
-		return none, fmt.Errorf("Excluded from sync in %s.", store)
+		return none, fmt.Errorf("Excluded from sync in %s. Check the local file with\nstowaway status %s", store, output.Arg(output.ScopedPath(p.Scope, key)))
 	}
 	ignored, err := p.Ignored(key)
 	if err != nil {
@@ -45,7 +46,7 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 		if multiple {
 			return batch.Result{Title: "Skipped: outside ignore rules", Unchanged: true}, nil
 		}
-		return none, errors.New("Outside the ignore rules.")
+		return none, errors.New("Outside the ignore rules. Check the project’s ignore patterns before reconnecting.")
 	}
 	snap, err := p.Storage.SnapshotPath(store, key, false)
 	if err != nil {
@@ -68,6 +69,9 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 		}
 	case local.Mode().IsRegular():
 		if err := filesystem.ConnectFile(work, snap); err != nil {
+			if errors.Is(err, filesystem.ErrDifferent) {
+				return none, errors.New(output.DifferentVersions(output.Arg(output.ScopedPath(p.Scope, key)), store))
+			}
 			return none, err
 		}
 	case local.Mode()&os.ModeSymlink != 0:
@@ -76,7 +80,7 @@ func update(p *worktree.Tree, key string, multiple bool) (batch.Result, error) {
 			return none, err
 		}
 		if owner != store {
-			return none, errors.New("The existing link points elsewhere.")
+			return none, errors.New("The link points elsewhere. Check its target before moving it aside.")
 		}
 	default:
 		return none, errors.New("A working entry already occupies the destination.")

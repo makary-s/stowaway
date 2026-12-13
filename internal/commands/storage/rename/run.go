@@ -12,9 +12,9 @@ func run(stores *storage.Catalog, args []string) (int, error) {
 		return 2, err
 	}
 	if name == args[1] {
-		output.Say("Storage is already named " + name + ".")
+		output.Result("Storage is already named "+name+".", output.NeutralMarker)
 	} else {
-		output.Say("Renamed storage " + name + " to " + args[1] + ".")
+		output.Result("Renamed storage "+name+" to "+args[1]+".", output.SuccessMarker)
 	}
 	return 0, nil
 }

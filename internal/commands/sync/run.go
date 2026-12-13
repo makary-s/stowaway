@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"syscall"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -32,14 +34,14 @@ func update(p *worktree.Tree, key, store string, force bool) (batch.Result, erro
 		return batch.Result{Title: "Skipped: excluded from sync", Unchanged: true}, nil
 	}
 	if p.Storage.Detached(key) {
-		return batch.Result{Title: "Skipped: detached in this working copy", Unchanged: true}, nil
+		return batch.Result{Title: "Skipped: detached in this working copy", Hint: "For reconnection options, see\nstowaway attach --help", Unchanged: true}, nil
 	}
 	ignored, err := p.Ignored(key)
 	if err != nil {
 		return none, err
 	}
 	if !ignored {
-		return batch.Result{Title: "Skipped: outside ignore rules", Unchanged: true}, nil
+		return batch.Result{Title: "Skipped: outside ignore rules — check the project’s ignore patterns", Unchanged: true}, nil
 	}
 
 	snap, err := p.Storage.SnapshotPath(store, key, false)
@@ -70,11 +72,11 @@ func update(p *worktree.Tree, key, store string, force bool) (batch.Result, erro
 			return batch.Result{Title: "Already linked to " + store, Unchanged: true}, nil
 		}
 		if owner != "" {
-			return none, fmt.Errorf("Already linked to %s. Use stowaway storage switch.", owner)
+			return none, fmt.Errorf("Already linked to %s. For switching options, see\nstowaway storage switch --help", owner)
 		}
 		target, err := os.Stat(work)
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
-			return none, errors.New("Broken symlink.")
+			return none, errors.New("Broken symlink. Repair the target or move the link aside, then retry.")
 		}
 		if err != nil {
 			return none, err
@@ -83,14 +85,18 @@ func update(p *worktree.Tree, key, store string, force bool) (batch.Result, erro
 			return none, errors.New("Symlink target is not a regular file.")
 		}
 		if !force {
-			return none, fmt.Errorf("External symlink. --force will redirect it to %s.", store)
+			return none, fmt.Errorf("External symlink. Check its target first. %s redirects the link to %s and leaves the target intact.", output.ErrorCode("--force"), store)
 		}
 	} else {
 		if !local.Mode().IsRegular() {
 			return none, errors.New("Expected a regular working file or a link to one.")
 		}
 		if !force {
-			return none, fmt.Errorf("Local file. --force will replace it with a link to %s.", store)
+			command := "stowaway sync"
+			if store != p.Storage.DefaultStore() && !strings.HasPrefix(store, "-") {
+				command += " -s " + output.Arg(store)
+			}
+			return none, fmt.Errorf("Local file kept. Compare it with the shared file in %s:\n%s\nTo restore it, move the local file aside and run\n%s\nWarning: %s can discard local edits throughout this directory.", store, output.ShortPath(snap), command, output.ErrorCode("sync --force"))
 		}
 	}
 	err = filesystem.InstallLink(work, snap, func(path string) bool {

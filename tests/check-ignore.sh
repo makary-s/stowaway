@@ -23,8 +23,8 @@ check() {
     local cwd=$1 key=$2 expected=$3 output observed
     output=$(cd "$repo/$cwd" && "$binary" status "$key")
     case "$output" in
-      *'outside ignore rules'*) observed=no ;;
-      *'missing'*) observed=yes ;;
+      *'Ignore rules: no match'*) observed=no ;;
+      *'Ignore rules: matched'*) observed=yes ;;
       *) echo "Unexpected status of $cwd/$key: $output" >&2; exit 1 ;;
     esac
     if [[ $observed != "$expected" ]]; then

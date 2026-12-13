@@ -75,7 +75,7 @@ func (p *Catalog) Keys(name string) ([]string, error) {
 
 func (p *Catalog) AllKeys() ([]string, error) {
 	set := map[string]bool{}
-	for _, name := range p.stores() {
+	for _, name := range p.StoreNames() {
 		keys, err := p.Keys(name)
 		if err != nil {
 			return nil, err

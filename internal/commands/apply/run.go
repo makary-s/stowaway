@@ -7,6 +7,7 @@ import (
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -32,11 +33,14 @@ func update(p *worktree.Tree, key, store string) (batch.Result, error) {
 		return none, err
 	}
 	if err := filesystem.RequireFile(snap); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return none, fmt.Errorf("No shared file in %s. Check the path. To find another store, run\nstowaway storage", store)
+		}
 		return none, err
 	}
 	if local != nil {
 		if local.Mode()&os.ModeSymlink != 0 {
-			return none, errors.New("Cannot apply a snapshot over a symlink.")
+			return none, errors.New("Link kept. Check its target with\nstowaway status " + output.Arg(output.ScopedPath(p.Scope, key)))
 		}
 		if !local.Mode().IsRegular() {
 			return none, errors.New("Expected an ordinary working file.")
@@ -46,7 +50,7 @@ func update(p *worktree.Tree, key, store string) (batch.Result, error) {
 			return none, err
 		}
 		if !same {
-			return none, fmt.Errorf("Working file differs from the snapshot in %s.", store)
+			return none, fmt.Errorf("Working file differs from the snapshot in %s. Move it aside before applying the snapshot.", store)
 		}
 		return batch.Result{Title: "Already matches the snapshot in " + store, Unchanged: true}, nil
 	}

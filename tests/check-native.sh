@@ -93,10 +93,13 @@ s status | grep 'empty (default)'
 s attach
 test -L extra.local
 s remove extra.local
-s prune --dry-run
-s prune --dangerous
-test -f extra.local
-s detach extra.local
+test ! -L extra.local
+test "$(cat extra.local)" = second
+printf private > extra.local
+test "$(cat "$scratch/b/project/src/extra.local")" = second
+# The other copy still has a live link. Pruning from there must keep it.
+(cd "$scratch/b/project/src" && s prune --dangerous)
+test -f "$active_extra"
 s prune --dry-run | grep 'Would delete snapshots'
 test -f "$(readlink "$scratch/b/project/src/extra.local")"
 s prune --dangerous
@@ -125,7 +128,7 @@ s remove edge/key.local
 mkdir "$scratch/c"; cp ../.arcignore "$scratch/c/.arcignore"; cd "$scratch/c"
 s sync -s dev
 test -L src/.env
-s status | grep 'Linked to dev'
+s status | grep 'Shared · linked to dev'
 s storage switch default
 printf 'src/.env\n' > .arcignore
 s detach src/.env

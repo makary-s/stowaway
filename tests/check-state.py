@@ -45,11 +45,15 @@ def exercise(base):
     assert y.stat().st_mode & 0o777 == 0o600
     cli(b, "sync", "--force")
     assert not y.is_symlink()
+    cli(b, "status", "--needs-attention", code=1)
     cli(b, "attach", y.name)
     assert y.is_symlink()
     target = x.resolve()
     cli(a, "storage", "rename", "default", "initial")
     cli(a, "storage", "create", "default")
+    listing = cli(a, "storage")
+    assert listing == cli(a, "storage", "list")
+    assert b"initial (default)" in listing and b"unregistered" not in listing
     assert x.resolve() == target and b"linked to initial" in cli(a, "status", x.name)
     cli(a, "storage", "clone", "initial", "dev")
     cli(b, "storage", "rename", "dev", "renamed")
@@ -59,7 +63,7 @@ def exercise(base):
     assert x.read_bytes() == b"both"
     assert b"linked to renamed" in cli(b, "status", y.name)
     cli(b, "remove", y.name)
-    cli(b, "detach", y.name)
+    assert not y.is_symlink() and y.read_bytes() == b"independent"
     cli(b, "sync", "--force", "-s", "renamed")
     assert not y.is_symlink() and y.read_bytes() == b"independent"
     cli(b, "add", y.name, "--force", "-s", "renamed")
