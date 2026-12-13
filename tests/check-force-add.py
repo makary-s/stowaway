@@ -73,6 +73,15 @@ def scenario(base):
         assert (work / "external-replace.local").resolve() == source
         assert source.read_bytes() == new and same.read_bytes() == old
 
+    # An automatic import must check the whole selection before writing.
+    alias = work / "external-same.local"
+    alias.unlink()
+    alias.symlink_to("regular-replace.local")
+    cli(work, "link", "--use-local", success=False)
+    pristine()
+    alias.unlink()
+    alias.symlink_to(same)
+
     report = cli(work, "link", fresh.name, *resolvable, *blocked, success=False)
     for name in resolvable + blocked:
         assert name in report, (name, report)

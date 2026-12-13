@@ -16,14 +16,14 @@ import (
 
 // Expand evaluates every argument before the writer lock is acquired.
 // Results are project-relative and sorted even for overlapping patterns.
-func Expand(root, cwd, shared string, args []string) (keys, problems []string) {
+func Expand(root, cwd, shared string, args []string, includeStored bool) (keys, problems []string) {
 	prefix, err := filepath.Rel(root, cwd)
 	if err != nil || !filepath.IsLocal(prefix) {
 		return nil, []string{"Current directory is outside the project"}
 	}
 	selected := map[string]bool{}
 	for _, arg := range args {
-		matches, err := expandOne(cwd, shared, arg)
+		matches, err := expandOne(cwd, shared, arg, includeStored)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: %v", arg, err))
 			continue
@@ -35,7 +35,7 @@ func Expand(root, cwd, shared string, args []string) (keys, problems []string) {
 	return slices.Sorted(maps.Keys(selected)), problems
 }
 
-func expandOne(cwd, shared, arg string) ([]string, error) {
+func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
 		var err error
@@ -85,6 +85,24 @@ func expandOne(cwd, shared, arg string) ([]string, error) {
 		}
 	}
 
+	matches, err := glob(cwd, parts)
+	if err != nil {
+		return nil, err
+	}
+	if includeStored && shared != "" {
+		stored, err := glob(shared, parts)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		matches = append(matches, stored...)
+	}
+	if len(matches) == 0 {
+		return nil, errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
+	}
+	return matches, nil
+}
+
+func glob(cwd string, parts []string) ([]string, error) {
 	type state struct {
 		dir   string
 		index int
@@ -152,9 +170,6 @@ func expandOne(cwd, shared, arg string) ([]string, error) {
 	}
 	if err := walk("", 0); err != nil {
 		return nil, err
-	}
-	if len(matches) == 0 {
-		return nil, errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
 	}
 	return matches, nil
 }

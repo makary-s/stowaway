@@ -32,7 +32,7 @@ func (r result) localOutcome() string {
 	return "Removed links"
 }
 
-func describe(r result) batch.Description {
+func describe(r result, _ string) batch.Description {
 	shared := "shared files kept in "
 	if r.forget {
 		shared = "deleted shared files from "

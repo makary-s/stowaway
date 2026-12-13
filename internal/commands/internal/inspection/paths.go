@@ -2,10 +2,13 @@
 package inspection
 
 import (
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/bmatcuk/doublestar/v4"
 
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/worktree"
@@ -33,6 +36,32 @@ func Select(p *worktree.Tree, args []string, known map[string]bool) (keys []stri
 			_, info, err := p.Inspect(key)
 			if err != nil {
 				return nil, nil, err
+			}
+			if info == nil && strings.ContainsAny(arg, "*?[") {
+				pattern, _ := filepath.Rel(p.Scope, key)
+				matched := false
+				for name := range known {
+					path, _ := filepath.Rel(p.Scope, name)
+					// Every hidden component must have an explicit leading dot.
+					if strings.Count("/"+pattern, "/.") != strings.Count("/"+path, "/.") {
+						continue
+					}
+					ok, err := doublestar.Match(pattern, path)
+					if err != nil {
+						return nil, nil, err
+					}
+					if ok {
+						selected[name] = true
+						matched = true
+					}
+				}
+				if matched {
+					continue
+				}
+				// Brackets can be literal parts of a missing path.
+				if strings.ContainsAny(pattern, "*?") {
+					return nil, nil, fmt.Errorf("No known files match %q. Check the pattern and include leading dots explicitly.", arg)
+				}
 			}
 			dir := info != nil && info.IsDir()
 			if dir || info == nil {

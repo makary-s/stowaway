@@ -18,21 +18,18 @@ import (
 func New(code *int) *cobra.Command {
 	c := execution.Command(code, "link [file...]", "Share files or restore missing links", cobra.ArbitraryArgs, handle)
 	execution.StorageFlag(c)
-	c.Flags().Bool("use-local", false, "Replace shared contents with your version")
-	c.Flags().Bool("use-shared", false, "Replace your file with the shared version")
+	c.Flags().Bool("use-local", false, "Replace shared contents in every linked copy")
+	c.Flags().Bool("use-shared", false, "Discard local edits and use the shared version")
 	c.Flags().Bool("prune", false, "Remove broken Stowaway links")
 	c.Flags().Bool("dry-run", false, "Preview changes without writing files")
 	c.Long = `Link ignored files to share edits across working copies. Quote patterns so Stowaway expands them.
 
-With no paths, restore missing links under this directory and keep local files. Choose a version only for explicit paths. Replacing a shared file affects every linked copy.`
-	c.Example = "stowaway link .env\nstowaway link\nstowaway link 'services/*/.env'"
+Without paths, restore missing files and keep local files and external links. Direction flags apply to all ignored files already in the store under this directory. Use --dry-run to preview changes.`
+	c.Example = "stowaway link .env\nstowaway link\nstowaway link --use-shared 'services/*/.env'\nstowaway link --use-local --dry-run"
 	return c
 }
 
 func handle(args []string, opts execution.Options) (int, error) {
-	if opts.Mode != "" && len(args) == 0 {
-		return 2, errors.New("Choose which files to replace. For example, compare versions first with\nstowaway diff .env")
-	}
 	p, err := worktree.Load(true)
 	if err != nil {
 		return 2, err
@@ -60,7 +57,7 @@ func handle(args []string, opts execution.Options) (int, error) {
 			return 2, err
 		}
 	}
-	keys, problems := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), shared, args)
+	keys, problems := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared")
 	if len(problems) > 0 && len(keys) == 0 {
 		output.Failures("Nothing linked", problems)
 		return 2, nil
@@ -76,7 +73,7 @@ func handle(args []string, opts execution.Options) (int, error) {
 		if len(args) == 0 {
 			return restore(p, store, opts, stop)
 		}
-		return selected(p, keys, store, opts, problems, stop)
+		return selected(p, keys, store, opts, problems, stop, nil)
 	}
 	if opts.DryRun {
 		output.Heading("Preview · no files will change")

@@ -8,6 +8,7 @@ import (
 
 	"charm.land/fang/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sys/unix"
 )
 
@@ -178,6 +179,31 @@ func Hint(message string) {
 	Say("  " + Bold("Tip  ") + message)
 }
 
+// Keep paths intact in pipes. In narrow terminals give the path its own
+// line and align all continuations below it.
+func PathField(label, path string) {
+	path = ShortPath(path)
+	prefix := "  " + label + ": "
+	if size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ); err == nil && size.Col > 0 && lipgloss.Width(prefix+path) > int(size.Col) {
+		Say("  " + label + ":")
+		// Prefer a directory boundary over a hyphen inside a name.
+		for width := int(size.Col) - 4; width > 0 && lipgloss.Width(path) > width; {
+			part := ansi.Cut(path, 0, width)
+			if end := strings.LastIndexByte(part, '/'); end > 0 {
+				part = part[:end+1]
+			}
+			if part == "" || !strings.HasPrefix(path, part) {
+				break
+			}
+			Say("    " + Code(part))
+			path = path[len(part):]
+		}
+		Say("    " + Code(path))
+		return
+	}
+	Say(prefix + Code(path))
+}
+
 func Field(label, value string) {
 	Say(styled(os.Stdout, headingStyle, label+": ") + styled(os.Stdout, codeStyle, value))
 }
@@ -206,6 +232,29 @@ var (
 	NeutralMarker = GroupMarker{"○", detailStyle}
 	failureMarker = GroupMarker{"✗", failureStyle}
 )
+
+func (m GroupMarker) Symbol() string { return styled(os.Stdout, m.style, m.symbol) }
+
+// Keep both ends of a link target visible. Pipes retain the full path.
+func LinkTarget(line, target string) string {
+	path := ShortPath(target)
+	if size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ); err == nil {
+		room := int(size.Col) - lipgloss.Width(line) - 3
+		if width := lipgloss.Width(path); width > room && room > 4 {
+			left := (room - 1) / 2
+			head := ansi.Cut(path, 0, left)
+			tail := ansi.Cut(path, width-(room-1-left), width)
+			if i := strings.LastIndexByte(head, '/'); i >= 0 {
+				head = head[:i+1]
+			}
+			if i := strings.IndexByte(tail, '/'); i >= 0 {
+				tail = tail[i:]
+			}
+			path = head + "…" + tail
+		}
+	}
+	return line + styled(os.Stdout, detailStyle, " → "+path)
+}
 
 func Group(title string, paths []string, marker GroupMarker) {
 	writeGroup(os.Stdout, title, paths, marker)

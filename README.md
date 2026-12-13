@@ -38,6 +38,12 @@ for suite in tests/check-*.py; do python3 "$suite" || exit 1; done
 ```
 
 The CLI uses color for interactive output. Set `NO_COLOR=1` for plain text.
+`stowaway status` shows one tree with a legend above it. Working external
+symlinks appear as local files with an arrow to their target. Filter the tree
+with `stowaway status --type local` or `stowaway status services/ --type missing,broken`.
+Types are `linked`, `local`, `missing`, `broken` and `other` (directories, special
+files or inspection errors). Counts and the silent check respect the filter.
+
 The silent `status --needs-attention` probe returns 0 when a path needs
 attention and 1 when everything is clear. A local file kept with
 `unlink --keep` does not trigger a reminder just because you edited it.
@@ -111,7 +117,7 @@ you ran the command. Use `stowaway status <file>` for one file’s details and
 
 | Command | Effect |
 | --- | --- |
-| `link` | Restore missing links recursively in this directory. Leave ordinary files alone, even when identical. |
+| `link` | Restore missing links recursively in this directory. Keep local files and working external links in place. |
 | `link <file-or-glob>...` | Save an ignored file and link it, restore a missing file or reconnect identical contents. |
 | `unlink [file...]` | Remove managed links here. With no paths, unlink all connected files under the current directory. |
 | `unlink --keep [file...]` | Replace each link with an independent file. |
@@ -130,16 +136,30 @@ stowaway link .env --use-local     # Replace the shared file in every linked cop
 stowaway link .env --use-shared    # Discard local edits here instead
 ```
 
-Choose one direction and supply explicit paths. For a symlink to an external
+Omit paths to apply either direction to all ignored files already in the
+selected store under this directory. Both modes restore missing links.
+Only an explicit path or a matching local glob can add a new file to the store.
+Preview the scope before replacing files.
+
+```sh
+stowaway link --use-shared --dry-run
+stowaway link --use-local --dry-run
+stowaway link --use-shared 'services/*/.env' --dry-run
+```
+
+For a symlink to an external
 regular file, `--use-local` imports the target contents and `--use-shared`
 redirects the link to an existing shared file. Both leave the external target
-intact. Add `--dry-run` to link or unlink to preview effects without writing.
+intact. `stowaway diff` follows external links to regular files, so its output
+may include secrets from outside the project. Add `--dry-run` to link or unlink to preview effects without writing.
 
 For example, `stowaway link 'services/*/.env.local' .env` selects matching
 local files and an explicit path. Overlapping inputs count once. Use `*`, `?`
 or bracket classes within a component and `**` to search across directories.
 Match leading dots explicitly. Glob expansion skips directory symlinks.
-Each pattern must match. Explicit selections are checked for conflicts and
+With `--use-shared`, a pattern also finds stored files missing locally.
+`status` and `diff` match quoted patterns against known paths.
+Each link pattern must match. Explicit selections are checked for conflicts and
 ignore rules before linking. Enter a directory to restore its missing links.
 
 ### Forget and clean up

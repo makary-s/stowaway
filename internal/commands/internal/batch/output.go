@@ -16,7 +16,7 @@ type Description struct {
 // An empty string keeps the original error message.
 type FailureText func(path string, err error) string
 
-func (batch results[R]) report(scope, command string, describe func(R) Description, describeFailure FailureText) {
+func (batch results[R]) report(scope, command string, describe func(R, string) Description, describeFailure FailureText) {
 	problems := make([]string, len(batch.failures))
 	for i, f := range batch.failures {
 		path := output.ScopedPath(scope, f.key)
@@ -27,14 +27,18 @@ func (batch results[R]) report(scope, command string, describe func(R) Descripti
 		if message == "" {
 			message = f.err.Error()
 		}
-		problems[i] = output.ErrorCode(path) + ": " + message
+		problems[i] = output.ErrorCode(path) + "\n" + message
 	}
 	output.Failures("Failed to "+command, problems)
 	changed, unchanged := 0, 0
 	preview := false
 	for _, result := range batch.order {
-		d := describe(result)
 		paths := output.ScopedPaths(scope, batch.groups[result])
+		var path string
+		if len(paths) == 1 {
+			path = paths[0]
+		}
+		d := describe(result, path)
 		marker := output.SuccessMarker
 		if d.Unchanged {
 			marker = output.NeutralMarker

@@ -68,7 +68,7 @@ func inspect(p *worktree.Tree, store, key string) (plan, error) {
 		}
 		plan.source, err = filepath.EvalSymlinks(plan.work)
 		if err != nil {
-			return plan, fmt.Errorf("cannot resolve link to %s: %w", plan.link, err)
+			return plan, fmt.Errorf("Cannot resolve the external link. Check its target and permissions: %w", err)
 		}
 	}
 	if err = filesystem.RequireFile(plan.source); err != nil {

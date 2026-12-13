@@ -2,11 +2,13 @@ package status
 
 import (
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
+	"unicode"
 
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
@@ -25,6 +27,23 @@ const (
 	brokenLink
 	externalLink
 )
+
+var statusTypes = []string{"linked", "local", "missing", "broken", "other"}
+
+func (k entryKind) statusType() string {
+	switch k {
+	case linkedFile:
+		return "linked"
+	case regularFile, externalLink:
+		return "local"
+	case missing:
+		return "missing"
+	case brokenLink, obsoleteLink:
+		return "broken"
+	default:
+		return "other"
+	}
+}
 
 func workingKind(root, path, store string) (entryKind, error) {
 	if err := filesystem.CheckDirectories(root, filepath.Dir(path)); err != nil {
@@ -47,11 +66,18 @@ func workingKind(root, path, store string) (entryKind, error) {
 	case info.Mode()&os.ModeSymlink == 0:
 		return specialFile, nil
 	}
-	if _, err := os.Stat(path); err != nil {
+	target, err := os.Stat(path)
+	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return brokenLink, nil
 		}
 		return unknown, err
+	}
+	if target.IsDir() {
+		return directory, nil
+	}
+	if !target.Mode().IsRegular() {
+		return specialFile, nil
 	}
 	return externalLink, nil
 }
@@ -88,7 +114,6 @@ func (sources directoryStores) expected(key string) string {
 type inventory struct {
 	visible    []string
 	useDefault bool
-	locations  map[string][]string
 	sources    directoryStores
 	snapshots  map[string][]string
 	broken     map[string]string
@@ -99,7 +124,7 @@ func discover(p *worktree.Tree) (*inventory, error) {
 	paths := map[string]bool{}
 	sources := directoryStores{}
 	snapshots := map[string][]string{}
-	locations := map[string][]string{}
+	var visible []string
 	for _, store := range p.Storage.StoreNames() {
 		dirs := map[string]bool{}
 		keys, err := p.Storage.Keys(store)
@@ -119,13 +144,13 @@ func discover(p *worktree.Tree) (*inventory, error) {
 			}
 		}
 		if len(dirs) > 0 {
-			locations[store] = slices.Sorted(maps.Keys(dirs))
+			visible = append(visible, store)
 			for dir := range dirs {
 				sources.record(dir, store)
 			}
 		}
 	}
-	visible := slices.Sorted(maps.Keys(locations))
+	slices.Sort(visible)
 	useDefault := len(visible) == 0
 	if useDefault {
 		visible = []string{p.Storage.DefaultStore()}
@@ -142,6 +167,9 @@ func discover(p *worktree.Tree) (*inventory, error) {
 		// After unlink --keep, the last link selecting a non-default store
 		// may be gone. Still report local files, never missing files from it.
 		_, info, err := p.Inspect(key)
+		if err == nil && info != nil && info.Mode()&os.ModeSymlink != 0 {
+			info, err = os.Stat(filepath.Join(p.Root, key))
+		}
 		if err == nil && info != nil && info.Mode().IsRegular() {
 			paths[key] = true
 		}
@@ -155,7 +183,7 @@ func discover(p *worktree.Tree) (*inventory, error) {
 	}
 
 	return &inventory{
-		visible: visible, useDefault: useDefault, locations: locations,
+		visible: visible, useDefault: useDefault,
 		sources: sources, snapshots: snapshots, broken: broken, paths: paths,
 	}, nil
 }
@@ -169,9 +197,9 @@ type fileState struct {
 
 type fileStatus struct {
 	fileState
-	key        string
-	candidates []string
-	inspectErr error
+	key, target string
+	candidates  []string
+	inspectErr  error
 }
 
 type category uint8
@@ -184,7 +212,7 @@ const (
 
 func (s fileStatus) category() category {
 	switch {
-	case s.kind == regularFile:
+	case s.kind == regularFile || s.kind == externalLink:
 		return neutral
 	case s.kind == unknown || s.kind == obsoleteLink || s.kind == brokenLink:
 		return needsAttention
@@ -205,7 +233,17 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 	if err != nil {
 		return fileStatus{}, err
 	}
-	kind, inspectErr := workingKind(p.Root, filepath.Join(p.Root, key), store)
+	path := filepath.Join(p.Root, key)
+	kind, inspectErr := workingKind(p.Root, path, store)
+	var target string
+	if kind == externalLink || kind == brokenLink {
+		target, inspectErr = os.Readlink(path)
+		if inspectErr != nil {
+			kind = unknown
+		} else if strings.IndexFunc(target, unicode.IsControl) >= 0 {
+			target = strconv.Quote(target)
+		}
+	}
 	ignored, err := p.Ignored(key)
 	if err != nil {
 		return fileStatus{}, err
@@ -224,7 +262,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 	stores := inv.snapshots[key]
 	stored := slices.Contains(stores, owner)
 	otherStore := false
-	if kind == regularFile && len(stores) > 0 && (!stored || inv.useDefault && len(stores) > 1) {
+	if (kind == regularFile || kind == externalLink) && len(stores) > 0 && (!stored || inv.useDefault && len(stores) > 1) {
 		owner, stored, otherStore = "", false, true
 		if len(stores) == 1 {
 			owner, stored = stores[0], true
@@ -235,7 +273,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			kind: kind, owner: owner, stored: stored, ignored: ignored,
 			otherStore: otherStore,
 		},
-		key: key, inspectErr: inspectErr, candidates: stores,
+		key: key, target: target, inspectErr: inspectErr, candidates: stores,
 	}, nil
 }
 

@@ -33,6 +33,24 @@ s link -s dev one.local
 cd ../crm-api
 printf right > two.local
 s link -s secrets two.local
+# Bulk replacement must stay under the current directory even in the same store.
+(
+  cd "$scratch/two/data-ui/crm-api"
+  printf sibling > sibling.local
+  s link -s dev sibling.local
+  s unlink sibling.local
+)
+printf private > "$scratch/two/data-ui/crm-api/sibling.local"
+(
+  cd "$scratch/two/data-ui/crm"
+  printf edited > one.local
+  s link -s dev --use-shared
+  test "$(cat one.local)" = left
+  test ! -L ../crm-api/sibling.local
+  test "$(cat ../crm-api/sibling.local)" = private
+)
+(cd "$scratch/two/data-ui/crm-api" && s unlink -s dev --forget sibling.local)
+rm "$scratch/two/data-ui/crm-api/sibling.local"
 cd "$scratch/two/data-ui/crm"
 s link -s dev
 test -L one.local
@@ -52,11 +70,10 @@ cp "$scratch/one/.arcignore" "$scratch/other/.arcignore"
 cd ..
 report=$(s status)
 if grep -F 'unexpected.local' <<< "$report"; then exit 1; fi
-grep -A1 -Fx 'Missing · secrets (1)' <<< "$report" | grep -Fx '  crm-api/expected.local'
-grep -A2 -Fx '  Linked in:' <<< "$report" | grep -Fx '    crm-api'
-grep -A2 -Fx '  Linked in:' <<< "$report" | grep -Fx '    crm'
-grep -A1 -Fx 'Linked · secrets (1)' <<< "$report" | grep -Fx '  crm-api/two.local'
-grep -A1 -Fx 'Linked · dev (1)' <<< "$report" | grep -Fx '  crm/one.local'
+grep -F '✓ Linked 2   ! Missing 1' <<< "$report"
+grep -F '✓ crm/one.local · dev' <<< "$report"
+grep -A2 -F '── crm-api' <<< "$report" | grep -F '! expected.local · Missing · secrets'
+grep -A2 -F '── crm-api' <<< "$report" | grep -F '✓ two.local · secrets'
 (cd "$scratch/other/data-ui/crm-api" && s unlink --forget unexpected.local)
 (cd "$scratch/one/data-ui/crm-api" && s unlink --forget expected.local)
 fails s link

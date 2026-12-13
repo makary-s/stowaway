@@ -1,14 +1,12 @@
 package status
 
 import (
-	"os"
-	"path/filepath"
-
 	"stowaway/internal/commands/internal/inspection"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/worktree"
 )
 
-func run(p *worktree.Tree, args []string, quiet bool) (int, error) {
+func run(p *worktree.Tree, args []string, filter map[string]bool, quiet bool) (int, error) {
 	inv, err := discover(p)
 	if err != nil {
 		return 2, err
@@ -23,6 +21,9 @@ func run(p *worktree.Tree, args []string, quiet bool) (int, error) {
 		s, err := inv.inspect(p, key)
 		if err != nil {
 			return 2, err
+		}
+		if len(filter) > 0 && !filter[s.kind.statusType()] {
+			continue
 		}
 		if s.inspectErr != nil {
 			exitCode = 1
@@ -47,17 +48,14 @@ func run(p *worktree.Tree, args []string, quiet bool) (int, error) {
 		}
 		return 1, nil
 	}
-	printSummary(p, files, attention, len(inv.visible) > 1)
-	printProject(p)
+	printSummary(p, files, attention, inv, len(filter) > 0)
+	printProject(p, "")
 	for _, store := range inv.visible {
 		dir, err := p.Storage.StoreDir(store)
 		if err != nil {
 			return 2, err
 		}
 		printStore(store, dir, inv.useDefault)
-		if len(inv.visible) > 1 {
-			printLocations(p.Scope, inv.locations[store])
-		}
 	}
 	return exitCode, nil
 }
@@ -68,38 +66,37 @@ func showFile(p *worktree.Tree, inv *inventory, s fileStatus) error {
 	if err != nil {
 		return err
 	}
-	printFile(p, s, hintContext{
+	printFile(p, s)
+	context := hintContext{
 		detail: true, onePath: true, differentVersions: different,
 		multipleStores: len(inv.visible) > 1, connected: !inv.useDefault,
-	})
-	target := ""
-	if s.kind == externalLink || s.kind == brokenLink || s.kind == obsoleteLink {
-		target, err = os.Readlink(filepath.Join(p.Root, s.key))
-		if err != nil {
-			return err
-		}
 	}
-	printDetails(target, s.ignored)
-	printProject(p)
+	printDetails(s.target, s.ignored)
+	printProject(p, "  ")
 	if s.owner != "" {
 		dir, err := p.Storage.StoreDir(s.owner)
 		if err != nil {
 			return err
 		}
 		printOwner(s, dir, p.Project)
-		return nil
-	}
-	visible := inv.visible
-	if s.otherStore {
-		visible = s.candidates
-	}
-	printMultipleStores()
-	for _, name := range visible {
-		dir, err := p.Storage.StoreDir(name)
-		if err != nil {
-			return err
+	} else {
+		visible := inv.visible
+		if s.otherStore {
+			visible = s.candidates
 		}
-		printStoreOption(name, dir)
+		printMultipleStores()
+		for _, name := range visible {
+			dir, err := p.Storage.StoreDir(name)
+			if err != nil {
+				return err
+			}
+			printStoreOption(name, dir)
+		}
 	}
+	output.Say("")
+	if s.kind == externalLink {
+		output.Indented("Edits go to the external target. Relinking leaves that file in place.")
+	}
+	output.Hint(s.hint(output.ScopedPath(p.Scope, s.key), context, p.IgnoreFiles))
 	return nil
 }

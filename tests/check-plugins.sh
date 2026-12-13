@@ -45,9 +45,9 @@ cmp "$a/shared.private" "$b/shared.private"
 git -C "$b" remote set-url origin ssh://git@example.test:22/org/project.git
 in_repo "$b" status shared.private | grep -q 'Linked · default'
 git -C "$b" remote set-url origin git@example.test:/org/project.git
-in_repo "$b" status shared.private | grep -q 'external symlink'
+in_repo "$b" status shared.private | grep -q 'shared.private · Local'
 git -C "$b" remote set-url origin git@example.test:fork/project
-in_repo "$b" status shared.private | grep -q 'external symlink'
+in_repo "$b" status shared.private | grep -q 'shared.private · Local'
 
 mkdir "$scratch/a/local-remote"
 git -C "$a" remote set-url origin ../local-remote

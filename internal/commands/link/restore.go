@@ -5,11 +5,11 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"syscall"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
-	"stowaway/internal/commands/internal/output"
-	"stowaway/internal/filesystem"
+	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/worktree"
 )
 
@@ -29,76 +29,99 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 	}
 	keys = append(keys, slices.Collect(maps.Keys(broken))...)
 	slices.Sort(keys)
-	return batch.Run(p.Scope, "link", slices.Compact(keys), false, stop, func(key string) (string, error) {
-		if broken[key] != "" {
-			if !opts.Prune {
-				return "broken", nil
-			}
-			c, err := prepare(p, key, store, opts)
-			if err != nil {
+	keys = slices.Compact(keys)
+	if opts.Mode != "" {
+		return selected(p, keys, store, opts, nil, stop, broken)
+	}
+	return batch.Run(p.Scope, "link", keys, false, stop, func(key string) (string, error) {
+		c, err := automatic(p, key, store, opts, broken[key])
+		if err != nil {
+			return "", err
+		}
+		if !opts.DryRun && c.work != "" {
+			if err := c.applyTo(p, store, nil); err != nil {
 				return "", err
 			}
-			if c.actionName != "prune" {
-				return "", errors.New("Link changed. Check it with stowaway status.")
-			}
-			if !opts.DryRun {
-				err = c.applyTo(p, store, nil)
-			}
-			return "prune", err
 		}
-		ignored, err := p.Ignored(key)
-		if err != nil {
-			return "", err
-		}
-		if !ignored {
-			return "ignored", nil
-		}
-		work, local, err := p.Inspect(key)
-		if err != nil {
-			return "", err
-		}
-		if local != nil {
-			if local.Mode().IsRegular() {
-				return "local", nil
-			}
-			if owner, err := p.LinkedStore(key); err != nil {
-				return "", err
-			} else if owner == store {
-				return "linked", nil
-			}
-			return "", errors.New("Another entry occupies this path. Inspect it with stowaway status.")
-		}
-		snap, err := p.Storage.SnapshotPath(store, key, false)
-		if err != nil {
-			return "", err
-		}
-		if err = filesystem.RequireFile(snap); err != nil {
-			return "", err
-		}
-		if !opts.DryRun {
-			if _, err = filesystem.CheckedPath(p.Root, key, true); err == nil {
-				err = os.Symlink(snap, work)
-			}
-		}
-		return "restore", err
+		return c.actionName, nil
 	}, describe(store, opts), nil)
 }
 
-func describe(store string, opts execution.Options) func(string) batch.Description {
-	selector := ""
-	if opts.Storage != "" {
-		selector = " -s " + output.Arg(store)
+// Automatic linking only visits stored paths and confirmed broken links.
+// A result without a work path reports an unchanged entry.
+func automatic(p *worktree.Tree, key, store string, opts execution.Options, broken string) (change, error) {
+	if broken != "" {
+		if !opts.Prune {
+			return change{actionName: "broken"}, nil
+		}
+		c, err := prepare(p, key, store, opts)
+		if err == nil && c.actionName != "prune" {
+			return change{}, errors.New("Link changed. Check it with stowaway status.")
+		}
+		return c, err
 	}
-	return func(action string) batch.Description {
+	ignored, err := p.Ignored(key)
+	if err != nil {
+		return change{}, err
+	}
+	if !ignored {
+		return change{actionName: "ignored"}, nil
+	}
+	work, local, err := p.Inspect(key)
+	if err != nil {
+		return change{}, err
+	}
+	if local != nil {
+		if local.Mode()&os.ModeSymlink != 0 {
+			owner, err := p.LinkedStore(key)
+			if err != nil {
+				return change{}, err
+			}
+			if owner == store {
+				return change{actionName: "linked"}, nil
+			}
+			if owner != "" {
+				return change{}, errors.New("This link belongs to another store. Check stowaway status.")
+			}
+			local, err = os.Stat(work)
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+				return change{actionName: "external-broken"}, nil
+			}
+			if err != nil {
+				return change{}, err
+			}
+		}
+		if !local.Mode().IsRegular() {
+			return change{}, errors.New("A directory or special file occupies this path. Move it before linking.")
+		}
+		if opts.Mode == "" {
+			return change{actionName: "local"}, nil
+		}
+	}
+	// A missing file has no local edits to publish. Restore it in either mode.
+	if local == nil {
+		opts.Mode = ""
+	}
+	c, err := prepare(p, key, store, opts)
+	if err == nil && (c.actionName == "create" || local == nil && c.actionName != "restore") {
+		return change{}, errors.New("File changed during selection. Check stowaway status.")
+	}
+	return c, err
+}
+
+func describe(store string, opts execution.Options) func(string, string) batch.Description {
+	return func(action, path string) batch.Description {
 		switch action {
 		case "ignored":
-			return batch.Description{Title: "Outside ignore rules", Unchanged: true, Hint: "Check your project's ignore rules before linking."}
+			return batch.Description{Title: "Outside ignore rules", Unchanged: true, Hint: hints.OutsideRules}
 		case "local":
-			return batch.Description{Title: "Local files kept", Unchanged: true, Hint: "To compare versions, run\nstowaway diff" + selector}
+			return batch.Description{Title: "Local files kept", Unchanged: true, Hint: hints.Local(path, opts.Storage)}
 		case "linked":
 			return batch.Description{Title: "Already linked to " + store, Unchanged: true}
 		case "broken":
-			return batch.Description{Title: "Broken links", Unchanged: true, Issue: true, Hint: "Shared files no longer exist. To remove these links, run\nstowaway link --prune" + selector}
+			return batch.Description{Title: "Broken links", Unchanged: true, Issue: true, Hint: hints.Broken(path, opts.Storage)}
+		case "external-broken":
+			return batch.Description{Title: "Broken external links", Unchanged: true, Issue: true, Hint: hints.BrokenExternal}
 		}
 		title, future := "Linked to "+store, "link to "+store
 		switch action {

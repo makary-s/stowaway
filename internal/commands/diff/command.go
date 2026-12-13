@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -22,9 +23,9 @@ func New(code *int) *cobra.Command {
 	execution.StorageFlag(c)
 	c.Long = `Show differences from the shared file to your local file. Without paths, compare all local copies under this directory.
 
-The output may show secrets. Nothing is changed.`
+External links are followed to regular files. The output may show secrets. Nothing is changed.`
 	c.Example = `stowaway diff .env
-stowaway diff services/api/
+stowaway diff 'services/*/.env'
 stowaway diff`
 	return c
 }
@@ -68,6 +69,16 @@ func run(args []string, opts execution.Options) (int, error) {
 			if owner == store {
 				compared++
 				continue
+			}
+			if owner == "" && known[key] {
+				local, err = filepath.EvalSymlinks(local)
+				if err == nil {
+					info, err = os.Lstat(local)
+				}
+				if err != nil {
+					problems = append(problems, path+"\nCannot read the link target. Check the link and its permissions.")
+					continue
+				}
 			}
 		}
 		if !known[key] || info == nil || !info.Mode().IsRegular() {

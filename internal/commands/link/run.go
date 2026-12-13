@@ -34,7 +34,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 			return change{}, fmt.Errorf("Broken link belongs to %s. Check it with\n%s", owner, hints.Status(path))
 		}
 		if !opts.Prune {
-			return change{}, fmt.Errorf("The shared file is gone. To remove the broken link, run\nstowaway link --prune %s", arg)
+			return change{}, errors.New(hints.Broken(path, opts.Storage))
 		}
 		work := filepath.Join(p.Root, key)
 		target, err := os.Readlink(work)
@@ -55,11 +55,11 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 	}
 	c := change{plan: a, actionName: a.action}
 	if a.link != "" && opts.Mode == "" {
-		message := fmt.Sprintf("External link to %s kept. To import its contents and redirect this link, preview with\nstowaway link --use-local --dry-run %s", a.link, arg)
-		if a.action != "create" {
-			message += "\nTo redirect this link to the shared version instead, preview with\nstowaway link --use-shared --dry-run " + arg
+		message := hints.Local(path, opts.Storage)
+		if a.action == "create" {
+			message = "Preview importing its contents with\nstowaway link --use-local --dry-run " + arg
 		}
-		return change{}, errors.New(message + "\nThe external target stays in place.")
+		return change{}, errors.New("External link kept. The original target stays in place.\n" + message)
 	}
 	if a.action == "overwrite" && opts.Mode == "" {
 		return change{}, errors.New(hints.Conflict(path, opts.Storage))
@@ -108,22 +108,28 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 	}
 }
 
-// Validate the complete explicit selection, including external link chains,
+// Validate the complete selection, including external link chains,
 // before publishing any file. Automatic restoration handles paths independently.
-func selected(p *worktree.Tree, keys []string, store string, opts execution.Options, problems []string, stop func() bool) (int, error) {
+func selected(p *worktree.Tree, keys []string, store string, opts execution.Options, problems []string, stop func() bool, broken map[string]string) (int, error) {
 	plans := map[string]change{}
 	replaced := map[string]bool{}
 	for _, key := range keys {
 		if stop() {
 			return 2, errors.New("Interrupted before linking files.")
 		}
-		c, err := prepare(p, key, store, opts)
+		var c change
+		var err error
+		if broken != nil {
+			c, err = automatic(p, key, store, opts, broken[key])
+		} else {
+			c, err = prepare(p, key, store, opts)
+		}
 		if err != nil {
-			problems = append(problems, output.ScopedPath(p.Scope, key)+": "+err.Error())
+			problems = append(problems, output.ScopedPath(p.Scope, key)+"\n"+err.Error())
 			continue
 		}
 		plans[key] = c
-		if c.actionName != "linked" {
+		if c.work != "" && c.actionName != "linked" {
 			replaced[c.work] = true
 		}
 		if c.actionName == "overwrite" {
@@ -132,11 +138,11 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 	}
 	for _, key := range keys {
 		c, ok := plans[key]
-		if !ok || c.actionName == "prune" || c.actionName == "replace" {
+		if !ok || c.actionName == "prune" {
 			continue
 		}
 		if err := c.checkChain(replaced); err != nil {
-			problems = append(problems, output.ScopedPath(p.Scope, key)+": "+err.Error())
+			problems = append(problems, output.ScopedPath(p.Scope, key)+"\n"+err.Error())
 		}
 	}
 	if len(problems) > 0 {
@@ -145,7 +151,7 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 	}
 	code, err := batch.Run(p.Scope, "link", keys, true, stop, func(key string) (string, error) {
 		c := plans[key]
-		if !opts.DryRun {
+		if !opts.DryRun && c.work != "" {
 			if err := c.applyTo(p, store, replaced); err != nil {
 				return "", err
 			}

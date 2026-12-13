@@ -76,6 +76,8 @@ func commandHelp(c *cobra.Command) {
 		name = output.Flag(name)
 		if f.Name == "storage" {
 			name += " " + output.Argument("<name>")
+		} else if f.Name == "type" {
+			name += " " + output.Argument("<type>")
 		}
 		row := output.Row{Name: name, Description: f.Usage}
 		if f.Name == "use-local" || f.Name == "use-shared" {

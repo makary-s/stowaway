@@ -27,6 +27,62 @@ def exercise(base):
             assert not result.stdout and not result.stderr
         return result.stdout
 
+    # Mixed states share one tree. Only broken or missing files need attention.
+    for work in (a, b):
+        (work / "services/api").mkdir(parents=True)
+    names = ["services/api/" + name + ".local" for name in ("config", "key", "secret")]
+    for name in names:
+        (a / name).write_text("shared")
+    cli(a, "link", *names)
+    cli(b, "link", names[0])
+    target = base / "external"
+    target.write_text("local")
+    (b / names[1]).symlink_to(target)
+    report = cli(b, "status").decode()
+    assert "Files 3 · Need attention 1" in report, report
+    assert report.index("✓ Linked 1   ○ Local 1   ! Missing 1") < report.index("── services/api")
+    assert "├── ○ key.local → ~/external" in report and "└── ! secret.local · Missing" in report
+    assert b"secret.local" in cli(b, "status", "services/**/*.local", "--type", "missing")
+    assert b"Target: ~/external" in cli(b, "status", names[1])
+    local = cli(b, "status", "services/", "--type=local")
+    assert b"services/api/key.local" in local and b"secret.local" not in local
+    assert b"Need attention 0" in local and b"--use-shared services/api/key.local" in local
+    cli(b, "status", "--type", "local", "--needs-attention", code=1)
+    assert b"No files match" in cli(b, "status", "--type", "broken")
+    cli(b, "status", "--type", "typo", code=2)
+    preview = cli(b, "link", "--dry-run")
+    assert b"--use-local services/api/key.local" in preview
+    assert b"+local" in cli(b, "diff", "services/*/key.local")
+    assert b"+local" in cli(b, "diff")
+    target.unlink()
+    cli(b, "status", "--type", "broken", "--needs-attention")
+    issues = cli(b, "status", "--type", "missing,broken")
+    assert b"Need attention 2" in issues and b"config.local" not in issues
+    assert issues == cli(b, "status", "--type", "missing", "--type", "broken")
+    cli(b, "link", "--prune")
+    assert (b / names[1]).is_symlink()
+    target.write_text("external")
+    cli(b, "unlink", names[2])
+    unknown = b / "new.local"
+    unknown.write_text("private")
+    cli(b, "link", "--use-local", "--dry-run")
+    assert (a / names[1]).read_text() == "shared" and not (b / names[2]).exists()
+    cli(b, "link", "--use-local")
+    assert (a / names[1]).read_text() == "external" and (b / names[2]).is_symlink()
+    assert not unknown.is_symlink() and b"new.local" not in cli(a, "status")
+    cli(b, "unlink", names[1], names[2])
+    (b / names[1]).symlink_to(target)
+    target.write_text("different")
+    cli(b, "link", "--use-shared", "services/**/secret.local")
+    assert (b / names[2]).is_symlink() and (b / names[1]).resolve() == target
+    cli(b, "link", "--use-shared", "--dry-run")
+    assert (b / names[1]).resolve() == target
+    cli(b, "link", "--use-shared")
+    assert (b / names[1]).resolve() == (a / names[1]).resolve()
+    assert target.read_text() == "different" and unknown.read_text() == "private"
+    cli(b, "unlink", *names)
+    cli(a, "unlink", "--forget", *names)
+
     # An unrelated directory is never a store. Renaming the initial store
     # preserves its physical path and frees the name for a new store.
     unrelated = base / "data/stowaway/unregistered"

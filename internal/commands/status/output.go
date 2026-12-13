@@ -1,11 +1,8 @@
 package status
 
 import (
-	"cmp"
-	"fmt"
 	"net/url"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"stowaway/internal/commands/internal/hints"
@@ -19,7 +16,7 @@ func (s fileState) title() string {
 		return "Linked · " + s.owner
 	case missing:
 		return "Missing"
-	case regularFile:
+	case regularFile, externalLink:
 		return "Local"
 	case directory:
 		return "Not shared · directory"
@@ -27,8 +24,6 @@ func (s fileState) title() string {
 		return "Not shared · special file"
 	case brokenLink:
 		return "Not shared · broken symlink"
-	case externalLink:
-		return "Not shared · external symlink"
 	case obsoleteLink:
 		return "Broken link"
 	default:
@@ -51,14 +46,12 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		if ctx.multipleStores {
 			return "Run stowaway link --prune inside a directory that uses just one store."
 		}
-		if ctx.onePath {
-			return "The shared file is gone. To remove the broken link, run\nstowaway link --prune " + arg
+		if !ctx.onePath {
+			path = ""
 		}
-		return "To remove broken Stowaway links and restore missing files, run\nstowaway link --prune"
+		return hints.Broken(path, "")
 	case s.kind == brokenLink:
-		return "Check the link target. Stowaway cannot verify ownership and will leave it alone."
-	case s.kind == externalLink:
-		return "Check the target before sharing. The link points outside this store."
+		return hints.BrokenExternal
 	case s.kind == directory || s.kind == specialFile:
 		return "Stowaway needs a regular file. Check what occupies this path."
 	case s.kind == linkedFile:
@@ -70,6 +63,9 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		}
 		return ""
 	case !s.ignored:
+		if !ctx.detail {
+			return hints.OutsideRules
+		}
 		rules := "the project's ignore rules"
 		if len(ignoreFiles) > 0 {
 			rules = strings.Join(ignoreFiles, ", ")
@@ -89,7 +85,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			}
 		}
 		return message
-	case s.kind == regularFile && s.stored:
+	case (s.kind == regularFile || s.kind == externalLink) && s.stored:
 		selector := ""
 		if s.otherStore || ctx.multipleStores {
 			if strings.HasPrefix(s.owner, "-") {
@@ -97,21 +93,26 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			}
 			selector = " -s " + output.Arg(s.owner)
 		}
-		if !ctx.detail || ctx.multipleStores || (s.otherStore && ctx.connected) {
+		if ctx.multipleStores || (s.otherStore && ctx.connected) {
 			command := "stowaway diff" + selector
 			if ctx.onePath {
 				command += " " + arg
 			}
 			return "Compare local and shared versions with\n" + command
 		}
-		if ctx.differentVersions {
+		if !ctx.detail || ctx.differentVersions || s.kind == externalLink {
 			store := ""
 			if s.otherStore {
 				store = s.owner
 			}
-			return "Edits stay here. " + hints.Conflict(path, store)
+			if !ctx.onePath {
+				path = ""
+			}
+			return hints.Local(path, store)
 		}
 		return "Contents match. Edits stay here until you reconnect with\nstowaway link" + selector + " " + arg
+	case s.kind == externalLink:
+		return "The target stays in place. Preview importing its contents with\nstowaway link --use-local --dry-run " + arg
 	case ctx.multipleStores:
 		return "Run this command inside a directory that uses just one store.\nstowaway status"
 	case s.kind == missing && s.stored:
@@ -137,19 +138,18 @@ func (c category) marker() output.GroupMarker {
 	}
 }
 
-func printFile(p *worktree.Tree, s fileStatus, context hintContext) {
+func printFile(p *worktree.Tree, s fileStatus) {
 	display := output.ScopedPath(p.Scope, s.key)
 	output.Result(output.Code(display)+" · "+s.title(), s.category().marker())
 	if s.inspectErr != nil {
 		output.Say("  " + s.inspectErr.Error())
 	}
-	output.Hint(s.hint(display, context, p.IgnoreFiles))
 	output.Say("")
 }
 
 func printDetails(target string, ignored bool) {
 	if target != "" {
-		output.Prose("  Target: " + output.Code(output.ShortPath(target)))
+		output.PathField("Target", target)
 	}
 	if ignored {
 		output.Detail("  Ignore rules: matched")
@@ -158,7 +158,7 @@ func printDetails(target string, ignored bool) {
 	}
 }
 
-func printProject(p *worktree.Tree) {
+func printProject(p *worktree.Tree, indent string) {
 	id, err := url.PathUnescape(p.Project)
 	if err != nil || strings.ContainsAny(id, "\r\n\x1b") {
 		id = p.Project
@@ -166,69 +166,20 @@ func printProject(p *worktree.Tree) {
 	if digest := filepath.Base(id); strings.HasPrefix(id, "git/") && len(digest) == 64 {
 		id = strings.TrimSuffix(id, digest) + digest[:12]
 	}
-	output.Detail("Project: " + id + " · " + filepath.Clean(p.Scope))
+	output.Detail(indent + "Project: " + id + " · " + filepath.Clean(p.Scope))
 }
 
 func printOwner(s fileStatus, dir, project string) {
-	output.Detail("Store: " + s.owner)
+	output.Detail("  Store: " + s.owner)
 	if s.stored || s.kind == linkedFile {
-		output.Detail("Shared file: " + output.ShortPath(filepath.Join(dir, project, s.key)))
+		output.PathField("Shared file", filepath.Join(dir, project, s.key))
 	} else {
-		output.Detail("Directory: " + output.ShortPath(dir))
+		output.PathField("Directory", dir)
 	}
 }
 
 func printMultipleStores()              { output.Say("  Stores available for this path") }
 func printStoreOption(name, dir string) { output.Prose("    " + name + "  " + output.ShortPath(dir)) }
-
-type group struct {
-	title, hint string
-	paths       []string
-}
-
-func printSummary(p *worktree.Tree, files []fileStatus, attention int, multiple bool) {
-	groups := map[fileState]*group{}
-	byCategory := make(map[category][]*group)
-	for _, s := range files {
-		path := output.ScopedPath(p.Scope, s.key)
-		g := groups[s.fileState]
-		if g == nil {
-			g = &group{title: s.title()}
-			if !s.ignored {
-				g.title += " — outside ignore rules"
-			}
-			if (multiple || s.kind == obsoleteLink || s.otherStore) && s.owner != "" && s.kind != linkedFile {
-				g.title += " · " + s.owner
-			}
-			groups[s.fileState] = g
-			c := s.category()
-			byCategory[c] = append(byCategory[c], g)
-		}
-		display := path
-		if s.inspectErr != nil {
-			display += " — " + s.inspectErr.Error()
-		}
-		g.paths = append(g.paths, display)
-		g.hint = s.hint(path, hintContext{onePath: len(g.paths) == 1, multipleStores: multiple}, p.IgnoreFiles)
-	}
-	if len(groups) == 0 {
-		output.Heading("No shared files here yet.")
-		output.Hint("Start with an existing ignored file.\nExample\nstowaway link .env")
-		output.Hint("Already shared it elsewhere? Compare the project and directory in both copies, then check stores.\nstowaway storage")
-	} else {
-		output.Heading(fmt.Sprintf("Files %d · Need attention %d", len(files), attention))
-	}
-	for _, c := range []category{needsAttention, neutral, shared} {
-		items := byCategory[c]
-		slices.SortFunc(items, func(a, b *group) int { return cmp.Compare(a.title, b.title) })
-		for _, g := range items {
-			output.Say("")
-			output.Group(g.title, g.paths, c.marker())
-			output.Hint(g.hint)
-		}
-	}
-	output.Say("")
-}
 
 func printStore(store, dir string, useDefault bool) {
 	label := store
@@ -236,13 +187,4 @@ func printStore(store, dir string, useDefault bool) {
 		label += " (default)"
 	}
 	output.Detail("Store: " + label + " · " + output.ShortPath(dir))
-}
-
-func printLocations(scope string, locations []string) {
-	if len(locations) > 0 {
-		output.Say("  Linked in:")
-		for _, dir := range locations {
-			output.Prose("    " + output.Code(output.ScopedPath(scope, dir)))
-		}
-	}
 }

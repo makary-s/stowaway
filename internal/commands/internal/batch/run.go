@@ -44,7 +44,7 @@ type failure struct {
 // The zero result skips a path. Group by the operation's outcome, keeping
 // first-seen order and any successes before a failure or interruption.
 func Run[R comparable](scope, command string, keys []string, single bool, stop func() bool,
-	update func(string) (R, error), describe func(R) Description, describeFailure FailureText,
+	update func(string) (R, error), describe func(R, string) Description, describeFailure FailureText,
 ) (int, error) {
 	batch := results[R]{groups: make(map[R][]string)}
 	var zero R

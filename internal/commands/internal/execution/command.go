@@ -80,7 +80,7 @@ func options(c *cobra.Command) (Options, error) {
 			break
 		}
 		flag, _, value := strings.Cut(strings.TrimPrefix(arg, "--"), "=")
-		if !strings.HasPrefix(arg, "--") || !f.Changed(flag) || flag == "storage" {
+		if !strings.HasPrefix(arg, "--") || !f.Changed(flag) || f.Lookup(flag).NoOptDefVal == "" {
 			continue
 		}
 		if value || seen[flag] {

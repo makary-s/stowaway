@@ -156,7 +156,7 @@ s unlink --forget edge/key.local
 mkdir "$scratch/c"; cp ../.arcignore "$scratch/c/.arcignore"; cd "$scratch/c"
 s link -s dev
 test -L src/.env
-s status | grep 'Linked · dev'
+s status src/.env | grep 'Linked · dev'
 s storage switch default
 printf 'src/.env\n' > .arcignore
 s unlink src/.env
