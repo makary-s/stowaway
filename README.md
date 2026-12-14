@@ -153,6 +153,8 @@ WARN [stowaway] 1 missing file · stowaway status --type missing
 
 VS Code offers to restore missing files when you open a working copy.
 Review them with **Stowaway: Show Status** or compare versions from Explorer.
+The installer uses `gh` and `code` to fetch the latest stable extension
+from GitHub Releases. To install from a checkout, run `./editors/vscode/install-dev.sh`.
 
 ## Project plugins
 

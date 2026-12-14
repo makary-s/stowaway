@@ -54,9 +54,11 @@ in the checkout intact.
 
 ## Optional VS Code extension
 
-Run `stowaway integrations install vscode` to install the version bundled with the
-CLI. Repeat after upgrading the CLI to refresh the extension. Installing
-Stowaway alone leaves your editor unchanged. See the [extension guide](../editors/vscode/README.md).
+With `code` and GitHub CLI on PATH, run `gh auth login` if needed. Your account
+must have access to `makary-s/stowaway`. Run `stowaway integrations install vscode`
+to download the most recently published stable extension, verify its SHA-256
+checksum and install it. Repeat to update independently of the Stowaway CLI.
+For local builds, see the [extension guide](../editors/vscode/README.md#local-development).
 
 ## Uninstall
 

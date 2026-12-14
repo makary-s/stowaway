@@ -1,6 +1,5 @@
-// Package editors bundles the extension sources in the CLI. Building from
-// a checkout needs neither Node.js nor a separately generated VSIX.
-package editors
+// Command editors writes the checkout’s VS Code extension to stdout as a VSIX.
+package main
 
 import (
 	"archive/zip"
@@ -11,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
+	"os"
 	"strings"
 )
 
@@ -22,6 +23,20 @@ type Extension struct {
 	Engines                                            struct{ VSCode string }
 }
 
+func main() {
+	log.SetFlags(0)
+	ext, err := VSCode()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(os.Args) > 1 && os.Args[1] != "vscode-v"+ext.Version {
+		log.Fatalf("Expected tag vscode-v%s to match editors/vscode/package.json", ext.Version)
+	}
+	if err := ext.WriteVSIX(os.Stdout); err != nil {
+		log.Fatal(err)
+	}
+}
+
 func VSCode() (Extension, error) {
 	var ext Extension
 	data, err := vscode.ReadFile("vscode/package.json")
@@ -31,13 +46,11 @@ func VSCode() (Extension, error) {
 	if err = json.Unmarshal(data, &ext); err != nil {
 		return ext, err
 	}
-	if ext.Name == "" || ext.Publisher == "" || ext.Version == "" || ext.Engines.VSCode == "" {
-		return ext, errors.New("Incomplete bundled VS Code extension manifest. Reinstall Stowaway.")
+	if ext.Name != "stowaway" || ext.Publisher != "makary-s" || ext.Version == "" || ext.Engines.VSCode == "" {
+		return ext, errors.New("Check the extension ID, version and VS Code engine in editors/vscode/package.json.")
 	}
 	return ext, nil
 }
-
-func (e Extension) ID() string { return e.Publisher + "." + e.Name }
 
 func escape(s string) string {
 	var b strings.Builder

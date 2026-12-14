@@ -16,8 +16,9 @@ path in your user settings. Only trusted, filesystem-backed folders are supporte
 stowaway integrations install vscode
 ```
 
-This installs the version bundled with your Stowaway CLI, replacing any
-existing version. It uses the `code` command on PATH. If needed, run
+This installs the latest stable extension from GitHub Releases. It requires
+GitHub CLI (`gh auth login`) with access to `makary-s/stowaway` and the
+`code` command on PATH. If needed, run
 **Shell Command: Install 'code' command in PATH** in the Command Palette
 and reopen the terminal. Reload any open VS Code window after installation.
 
@@ -46,9 +47,15 @@ the CLI. **Stowaway: Open Configuration** opens your existing YAML file.
 
 ## Local development
 
-Run `./install-dev.sh` from the repository root after changing extension files,
-then repeat `stowaway integrations install vscode`. Go embeds the extension sources
-and packages them at installation time. To try the sources directly, run
+From the repository root, run
+
+```sh
+./editors/vscode/install-dev.sh
+```
+
+This uses Go to package the local sources and installs the VSIX with `code`.
+It works before the first release and needs no CLI rebuild or GitHub login.
+To try the sources directly, run
 this command from the extension directory.
 `code --extensionDevelopmentPath="$PWD" /path/to/working-copy`.
 The extension runs directly from JavaScript with no runtime npm dependencies.

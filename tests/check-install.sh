@@ -8,7 +8,7 @@ scratch=$(cd "$scratch" && pwd -P)
 repo="$scratch/source tree"
 mkdir -p "$repo" "$scratch/bin" "$scratch/assets"
 cd "$root"
-cp -R main.go go.mod go.sum internal shell editors install.sh install-dev.sh "$repo/"
+cp -R main.go go.mod go.sum internal shell install.sh install-dev.sh "$repo/"
 go_root=$(go env GOROOT)
 cache=$(go env GOCACHE)
 modules=$(go env GOMODCACHE)
@@ -80,19 +80,44 @@ test "$(cat "$HOME/.local/share/stowaway/file")" = data
 test "$(cat "$HOME/.bashrc")" = startup
 test -z "$(find "$HOME/.local/bin" -name '.stowaway-install.*')"
 
-# A successful subprocess exit alone does not confirm installation. Exercise
-# the packaged release from outside a project with an otherwise empty PATH.
+# Install from a private release without a checkout, network or real VS Code.
 cd "$scratch"
 if PATH="$scratch/bin" "$ASSETS/$asset" integrations install vscode; then exit 1; fi
 cat > "$scratch/bin/code" <<'CODE'
 #!/bin/bash
 case "$1" in
-    --install-extension) test -s "$2" && printf '%s' "$2" > "$ASSETS/temp-vsix" ;;
-    --list-extensions) echo 'another.stowaway@1.2.3' ;;
+    --install-extension) [[ -s $2 && $3 == --force ]] && printf '%s' "$2" > "$ASSETS/temp-vsix" ;;
+    --list-extensions) echo "${INSTALLED-another.stowaway@1.2.3}" ;;
     *) exit 1 ;;
 esac
 CODE
+cat > "$scratch/bin/gh" <<'GH'
+#!/bin/bash
+set -eu
+if [[ $1 == api ]]; then
+    printf '2026-04-04T00:00:00Z\tv1.2.3\n'
+    [[ -z ${NO_EXTENSION-} ]] || exit 0
+    printf '2026-02-02T00:00:00Z\tvscode-v0.1.0\n2026-03-03T00:00:00Z\tvscode-v0.2.0\n2026-01-01T00:00:00Z\tvscode-v0.0.1\n'
+    exit 0
+fi
+[[ $1 == release && $2 == download && $3 == vscode-v0.2.0 ]]
+while [[ $1 != --dir ]]; do shift; done
+/bin/cp "$ASSETS"/{stowaway.vsix,checksums.txt} "$2/"
+GH
 chmod +x "$scratch/bin/code"
-if PATH="$scratch/bin" "$ASSETS/$asset" integrations install vscode; then exit 1; fi
+echo vsix > "$ASSETS/stowaway.vsix"
+(cd "$ASSETS" && (if command -v sha256sum >/dev/null; then sha256sum stowaway.vsix; else shasum -a 256 stowaway.vsix; fi) > checksums.txt)
+install_vscode() {
+    PATH="$scratch/bin" "$ASSETS/$asset" integrations install vscode
+}
+if NO_EXTENSION=yes install_vscode; then exit 1; fi
+test ! -e "$ASSETS/temp-vsix"
+# A successful subprocess exit alone does not confirm installation.
+if install_vscode; then exit 1; fi
 test -s "$ASSETS/temp-vsix"
 test ! -e "$(cat "$ASSETS/temp-vsix")"
+INSTALLED=makary-s.stowaway@0.2.0 install_vscode
+rm "$ASSETS/temp-vsix"
+echo corrupt >> "$ASSETS/stowaway.vsix"
+if install_vscode; then exit 1; fi
+test ! -e "$ASSETS/temp-vsix"
