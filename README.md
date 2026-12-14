@@ -18,12 +18,13 @@ in each new working copy. Git support is built in. You can use
 control. If a local file differs from the shared version, Stowaway keeps both
 until you decide which one to use.
 
-[Install](#install) · [Common tasks](#common-tasks) · [FAQ](#faq) · [Integrations](#integrations) · [Guides](#guides)
+[Install](#install) · [Common tasks](#common-tasks) · [Stores](#stores) · [FAQ](#faq) · [Integrations](#integrations) · [Guides](#guides)
 
 ## Quick start
 
-**In your existing worktree**, share ignored files and folders matching
-your [configured patterns](docs/configuration.md#choose-files-by-pattern).
+**In your existing worktree**, share common ignored files and folders
+such as `.env`, `.vscode/` and Claude Code settings.
+Stowaway comes with [default patterns](docs/configuration.md#choose-files-by-pattern) you can customize.
 
 > [!TIP]
 > Matches can include **secrets and entire folders**. Run
@@ -44,7 +45,7 @@ stowaway
 This restores missing links and leaves existing local files alone.
 Run `stowaway link` again when you want to share new matches.
 
-Stowaway keeps one copy of each file in a local [store](docs/storage.md)
+Stowaway keeps one copy of each file in a local [store](#stores)
 and creates symbolic links to it in your worktrees.
 
 ## Install
@@ -63,7 +64,9 @@ Make sure `~/.local/bin` is on your `PATH`, then run `stowaway --version` to che
 
 ### Share and restore files
 
-Run Stowaway inside a service to limit changes to that part of a monorepo.
+By default, Stowaway looks for files in the current directory and its
+subdirectories. For example, if you work in a monorepo and only want to
+share files for one service, run `stowaway link` from that service's directory.
 Add `--dry-run` to preview changes.
 
 - `stowaway` restores missing links and leaves local files alone.
@@ -82,8 +85,12 @@ stowaway link .env.local .claude/commands/ 'services/*/.env'
 Run `stowaway status` to see what's linked, local or missing. Use `--issues`
 for paths that need attention or `--type missing,broken` to filter by state.
 
-If your local `.env` differs, compare both versions with `stowaway diff .env`.
-**The output can reveal secrets.** Keep them separate or choose one version.
+Suppose you already share `.env`, but a new worktree has its own `.env`.
+When you run `stowaway`, it leaves the local file untouched. You now have
+two versions — one local and one shared.
+
+Run `stowaway diff .env` to compare them. **The output can reveal secrets.**
+You can keep both versions separate or choose which one to use.
 
 - `stowaway link .env --use-shared` discards local edits and reconnects this worktree.
 - `stowaway link .env --use-local` replaces the shared file with your copy in **every linked worktree**.
@@ -91,28 +98,28 @@ If your local `.env` differs, compare both versions with `stowaway diff .env`.
 For [folders](docs/files.md#choosing-a-version), either choice replaces the entire
 destination folder without merging.
 
-### Keep changes local
+### Stop sharing a file
 
-**For one file**, run `stowaway unlink --keep .env` before editing. You can
-now change the port here without affecting other worktrees. Reconnect with
-`stowaway link .env`.
+**Keep a private copy.** Suppose you need a different port in just
+this worktree. Run `stowaway unlink --keep .env` before editing it.
+Your changes will stay local. Run `stowaway link .env` to reconnect.
 
-**For a whole setup**, run these commands from the worktree root to clone
-the `default` [store](docs/storage.md) and redirect this worktree's links to the copy.
+**Remove the file from this worktree.** Run `stowaway unlink .env`.
+Other worktrees keep using the shared file. Run `stowaway` to restore it.
 
-```sh
-stowaway storage clone default experiment
-stowaway storage switch experiment
-```
+**Stop sharing this copy across worktrees.** Run `stowaway unlink .env --keep --forget`
+to keep a local copy and **delete the shared version**. Links to the deleted
+file in other worktrees will break. Run `stowaway link .env --prune` in each
+affected worktree to [remove the broken link](docs/recovery.md).
 
-Switch back with `stowaway storage switch default`. In a fresh worktree,
-`stowaway link -s experiment` restores files from the experimental store.
+## Stores
 
-### Remove files and clean up links
+A store is where Stowaway keeps your shared files. By default, all
+worktrees of the same project use the same store.
 
-- `stowaway unlink .env` removes only this worktree's link. Run `stowaway` to restore it.
-- `stowaway unlink .env --keep --forget` keeps a local copy and **deletes the shared version**, breaking links elsewhere.
-- In each affected worktree, run `stowaway link .env --prune` to remove the [broken link](docs/recovery.md).
+Suppose two worktrees need a different `.env` for testing. You can
+give them a [separate store](docs/storage.md) so they share changes
+with each other without affecting your other worktrees.
 
 ## FAQ
 
