@@ -77,7 +77,7 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 			return "reported-by-status", nil
 		}
 		return c.actionName, nil
-	}, describe(store, opts), nil)
+	}, describe(store, opts), nil, opts)
 }
 
 // Automatic linking only visits stored paths and confirmed broken links.
@@ -125,7 +125,7 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 			}
 		}
 		if !local.Mode().IsRegular() {
-			return change{}, errors.New("A directory or special file occupies this path. Move it before linking.")
+			return change{}, execution.Problem{Code: "path_occupied", Message: "A directory or special file occupies this path. Move it before linking."}
 		}
 		if opts.Mode == "" {
 			return change{actionName: "local"}, nil
@@ -146,40 +146,48 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 	return func(action, path string) batch.Description {
 		switch action {
 		case "reported-by-status":
-			return batch.Description{Unchanged: true}
+			return batch.Description{Action: action, Unchanged: true}
 		case "ignored":
-			return batch.Description{Title: "Outside ignore rules", Unchanged: true, Hint: hints.OutsideRules}
+			return batch.Description{Action: action, Title: "Outside ignore rules", Unchanged: true, Hint: hints.OutsideRules}
 		case "local":
-			return batch.Description{Title: "Local files kept", Unchanged: true, Hint: hints.Local(path, opts.Storage)}
+			return batch.Description{Action: action, Title: "Local files kept", Unchanged: true, Hint: hints.Local(path, opts.Storage)}
 		case "linked":
-			return batch.Description{CountOnly: func(n int) string {
+			return batch.Description{Action: action, CountOnly: func(n int) string {
 				if n == 1 {
 					return "1 file is already linked"
 				}
 				return fmt.Sprintf("All %d files are already linked", n)
 			}}
 		case "broken":
-			return batch.Description{Title: "Broken links", Unchanged: true, Issue: true, Hint: hints.Broken(path, opts.Storage)}
+			return batch.Description{Action: action, Title: "Broken links", Unchanged: true, Issue: true, Hint: hints.Broken(path, opts.Storage)}
 		case "external-broken":
-			return batch.Description{Title: "Broken external links", Unchanged: true, Issue: true, Hint: hints.BrokenExternal}
+			return batch.Description{Action: action, Title: "Broken external links", Unchanged: true, Issue: true, Hint: hints.BrokenExternal}
 		}
+		result := "linked"
 		title, future := "Linked to "+store, "link to "+store
 		switch action {
+		case "restore":
+			result = "restored"
 		case "auto-share":
+			result = "auto_shared"
 			title, future = "Auto-shared in "+store, "auto-share in "+store
 		case "create":
+			result = "shared"
 			title, future = "Shared in "+store, "share in "+store
 		case "replace":
+			result = "used_shared"
 			title, future = "Replaced local files with shared links", "replace local files with shared links"
 		case "overwrite":
+			result = "used_local"
 			title, future = "Replaced shared files in all linked copies", "replace shared files in all linked copies"
 		case "prune":
+			result = "pruned"
 			title, future = "Removed broken links", "remove broken links"
 		}
 		if opts.DryRun {
 			title = "Would " + future
 		}
-		return batch.Description{Title: title, Preview: opts.DryRun}
+		return batch.Description{Action: result, Title: title, Preview: opts.DryRun}
 	}
 }
 

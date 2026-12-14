@@ -3,6 +3,7 @@ package link
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,11 +17,15 @@ import (
 )
 
 func New(code *int) *cobra.Command {
-	c := execution.Command(code, "link [file...]", "Share files or restore missing links", cobra.ArbitraryArgs, handle)
+	c := execution.Command(code, "link [file...]", "Share files or restore missing links", cobra.ArbitraryArgs, execution.Mutation(handle))
 	execution.StorageFlag(c)
+	execution.JSONFlag(c)
 	c.Flags().Bool("use-local", false, "Replace shared contents in every linked copy")
 	c.Flags().Bool("use-shared", false, "Discard local edits and use the shared version")
 	c.Flags().Bool("prune", false, "Remove broken Stowaway links")
+	c.Flags().Bool("literal", false, "Treat file names literally, without expanding globs")
+	c.Flags().Bool("restore-only", false, "Restore only the named missing files, leaving existing files alone")
+	c.Flags().StringArray("expect", nil, "Require a version from show --shared --json or absent for a new file")
 	DefaultFlags(c)
 	c.Long = `Link ignored files to share edits across working copies. Quote patterns so Stowaway expands them.
 
@@ -43,38 +48,34 @@ func handle(args []string, opts execution.Options) (int, error) {
 }
 
 func Run(p *worktree.Tree, args []string, opts execution.Options, setup bool) (int, error) {
+	if opts.RestoreOnly {
+		if opts.Mode != "" || opts.Prune || opts.Expect != "" {
+			return 2, errors.New("--restore-only cannot replace versions or remove links.")
+		}
+		opts.Literal = true
+	}
+	if opts.Expect != "" {
+		if len(args) != 1 || opts.Prune || (opts.Expect == "absent" && opts.Mode == "use-shared") || (opts.Expect != "absent" && opts.Mode == "") {
+			return 2, errors.New("Use --expect with one file and --use-local or --use-shared. For a new file use --expect absent.")
+		}
+		opts.Literal = true
+	}
+	if opts.Literal && len(args) == 0 {
+		return 2, errors.New("Choose at least one file to link by name.")
+	}
 	if !opts.DryRun {
 		if err := p.EnsureConfig(); err != nil {
 			return 2, err
 		}
 	}
-	// A stored literal such as foo[1].env takes precedence over a glob even
-	// when it has not yet been restored in this working copy.
-	var source string
-	var err error
-	for _, arg := range args {
-		if strings.ContainsAny(arg, "*?[") {
-			source, err = batch.Store(p, opts.Storage, true)
-			if err != nil {
-				return 2, err
-			}
-			break
-		}
+	keys, problems, source, err := selectPaths(p, args, opts)
+	if err != nil {
+		return 2, err
 	}
-	var shared string
-	if source != "" {
-		dir, err := p.Storage.StoreDir(source)
-		if err != nil {
-			return 2, err
-		}
-		shared = filepath.Join(dir, p.Project, p.Scope)
-		if err := filesystem.CheckDirectories(dir, shared); err != nil {
-			return 2, err
-		}
-	}
-	keys, problems := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared")
 	if len(problems) > 0 && len(keys) == 0 {
-		output.Failures("Nothing linked", problems)
+		if !opts.JSON {
+			output.Failures("Nothing linked", problems)
+		}
 		return 2, nil
 	}
 	run := func(stop func() bool) (int, error) {
@@ -88,11 +89,75 @@ func Run(p *worktree.Tree, args []string, opts execution.Options, setup bool) (i
 		if len(args) == 0 {
 			return restore(p, store, opts, stop, setup && !opts.DryRun)
 		}
+		if opts.RestoreOnly {
+			code, err := restoreOnly(p, keys, store, opts, stop)
+			if len(problems) > 0 {
+				if !opts.JSON {
+					output.Failures("Failed to restore", problems)
+				}
+				code = max(code, 1)
+			}
+			return code, err
+		}
 		return selected(p, keys, store, opts, problems, stop, nil)
 	}
 	if opts.DryRun {
-		output.Heading("Preview · no files will change")
+		if !opts.JSON {
+			output.Heading("Preview · no files will change")
+		}
 		return run(func() bool { return false })
 	}
 	return execution.Write(p, run)
+}
+
+func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]string, []string, string, error) {
+	if opts.Literal {
+		var keys, problems []string
+		for _, arg := range args {
+			key, err := execution.Path(p.Root, arg)
+			if err != nil {
+				if opts.JSON {
+					opts.Report.Failure(arg, err)
+				}
+				problems = append(problems, arg+": "+err.Error())
+				continue
+			}
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		return slices.Compact(keys), problems, "", nil
+	}
+	// A stored literal such as foo[1].env takes precedence over a glob even
+	// when it has not yet been restored in this working copy.
+	var source string
+	var err error
+	for _, arg := range args {
+		if strings.ContainsAny(arg, "*?[") {
+			source, err = batch.Store(p, opts.Storage, true)
+			if err != nil {
+				return nil, nil, "", err
+			}
+			break
+		}
+	}
+	var shared string
+	if source != "" {
+		dir, err := p.Storage.StoreDir(source)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		shared = filepath.Join(dir, p.Project, p.Scope)
+		if err := filesystem.CheckDirectories(dir, shared); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	keys, failures := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared")
+	problems := make([]string, 0, len(failures))
+	for _, failure := range failures {
+		problems = append(problems, failure.Argument+": "+failure.Err.Error())
+		if opts.JSON {
+			opts.Report.Failure(failure.Argument, failure.Err)
+		}
+	}
+	return keys, problems, source, nil
 }

@@ -1,6 +1,10 @@
 package batch
 
 import (
+	"errors"
+
+	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/worktree"
 )
 
@@ -44,7 +48,7 @@ type failure struct {
 // The zero result skips a path. Group by the operation's outcome, keeping
 // first-seen order and any successes before a failure or interruption.
 func Run[R comparable](scope, command string, keys []string, single bool, stop func() bool,
-	update func(string) (R, error), describe func(R, string) Description, describeFailure FailureText,
+	update func(string) (R, error), describe func(R, string) Description, describeFailure FailureText, opts execution.Options,
 ) (int, error) {
 	batch := results[R]{groups: make(map[R][]string)}
 	var zero R
@@ -54,10 +58,24 @@ func Run[R comparable](scope, command string, keys []string, single bool, stop f
 		}
 		result, err := update(key)
 		if err != nil {
+			if opts.JSON {
+				path := output.ScopedPath(scope, key)
+				if describeFailure != nil {
+					if message := describeFailure(path, err); message != "" {
+						err = errors.New(message)
+					}
+				}
+				opts.Report.Failure(path, err)
+			}
 			batch.failures = append(batch.failures, failure{key, err})
 			continue
 		}
 		if result == zero {
+			continue
+		}
+		if opts.JSON {
+			d := describe(result, "")
+			opts.Report.Success(output.ScopedPath(scope, key), d.Action, d.Unchanged || d.CountOnly != nil)
 			continue
 		}
 		if _, ok := batch.groups[result]; !ok {
@@ -66,9 +84,13 @@ func Run[R comparable](scope, command string, keys []string, single bool, stop f
 		batch.groups[result] = append(batch.groups[result], key)
 	}
 
-	batch.report(scope, command, len(keys), describe, describeFailure)
+	if !opts.JSON {
+		batch.report(scope, command, len(keys), describe, describeFailure)
+	}
 	if stop() {
-		interrupted(command)
+		if !opts.JSON {
+			interrupted(command)
+		}
 		return 0, nil
 	}
 	if len(batch.failures) > 0 {
@@ -77,7 +99,7 @@ func Run[R comparable](scope, command string, keys []string, single bool, stop f
 		}
 		return 1, nil
 	}
-	if len(batch.groups) == 0 {
+	if !opts.JSON && len(batch.groups) == 0 {
 		empty(command)
 	}
 	return 0, nil

@@ -32,12 +32,20 @@ func overview(root *cobra.Command, sections []section) {
 }
 
 func configCommand() *cobra.Command {
-	var printDefaults bool
+	var printDefaults, printPath bool
 	c := &cobra.Command{
 		Use:   "config",
 		Short: "Find the config file and see available settings",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
+			if printPath {
+				path, err := project.ConfigPath()
+				if err != nil {
+					return err
+				}
+				_, err = io.WriteString(c.OutOrStdout(), path+"\n")
+				return err
+			}
 			if !printDefaults {
 				return c.Help()
 			}
@@ -46,6 +54,8 @@ func configCommand() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&printDefaults, "print-defaults", false, "Print the default config as YAML")
+	c.Flags().BoolVar(&printPath, "path", false, "Print the absolute config path")
+	c.MarkFlagsMutuallyExclusive("path", "print-defaults")
 	c.SetHelpFunc(func(_ *cobra.Command, _ []string) {
 		if path, err := project.ConfigPath(); err == nil {
 			output.Field("Config", output.ShortPath(path))
@@ -120,6 +130,8 @@ func commandHelp(c *cobra.Command) {
 		name = output.Flag(name)
 		if f.Name == "storage" {
 			name += " " + output.Argument("<name>")
+		} else if f.Name == "expect" {
+			name += " " + output.Argument("<version>")
 		} else if f.Name == "type" {
 			name += " " + output.Argument("<type>")
 		}

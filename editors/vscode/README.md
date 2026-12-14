@@ -1,0 +1,56 @@
+# Stowaway for Visual Studio Code
+
+Open a working copy and choose **Restore All** to reconnect missing shared
+files. **Show Files** lets you review them first. Restoring leaves local
+files alone and skips automatic sharing.
+
+Install the [Stowaway CLI](https://github.com/makary-s/stowaway/blob/main/docs/installation.md)
+with JSON schema 1 support on the machine where the workspace runs. For
+Remote SSH and Dev Containers, install it in that environment. If VS Code
+cannot find the command, set **Stowaway: Executable Path** to its absolute
+path in your user settings. Only trusted, filesystem-backed folders are supported.
+
+## Install or update
+
+```sh
+stowaway integrations install vscode
+```
+
+This installs the version bundled with your Stowaway CLI, replacing any
+existing version. It uses the `code` command on PATH. If needed, run
+**Shell Command: Install 'code' command in PATH** in the Command Palette
+and reopen the terminal. Reload any open VS Code window after installation.
+
+Run `stowaway integrations` to check the installed version. To uninstall the
+extension without changing shared files, run `stowaway integrations remove vscode`.
+
+## Daily use
+
+- Open **Stowaway: Show Status** from the Command Palette or click the
+  status bar item. Search by file name or directory.
+- Right-click an ignored file in Explorer and select **Stowaway → Manage File**.
+  Choose **Link File** to share a new file. **Unlink and Keep Local Copy**
+  makes future edits independent. **Unlink File** removes the local link.
+- In a comparison, the shared file is read-only on the left. Save or revert
+  local edits and compare again before choosing **Use Local Version** or
+  **Use Shared Version** in the editor toolbar. Review the confirmation carefully.
+  A comparison can expose secrets, including the contents of external symlinks.
+- **Stowaway: Refresh** checks for changes made in another program. Returning
+  to the editor also refreshes the state. Each open folder has its own scope.
+
+Explorer shows 🎟 for linked files and ! for issues. Customize this with
+`stowaway.fileDecorations`. Set `stowaway.statusBar` to `issues` (default),
+`always` or `never`. Disable missing-file reminders with
+`stowaway.notifications.missingFiles`. Project rules and stores come from
+the CLI. **Stowaway: Open Configuration** opens your existing YAML file.
+
+## Local development
+
+Run `./install-dev.sh` from the repository root after changing extension files,
+then repeat `stowaway integrations install vscode`. Go embeds the extension sources
+and packages them at installation time. To try the sources directly, run
+this command from the extension directory.
+`code --extensionDevelopmentPath="$PWD" /path/to/working-copy`.
+The extension runs directly from JavaScript with no runtime npm dependencies.
+Use UTF-8 text files for comparisons. The CLI client limits each response
+to 16 MiB including base64 overhead.

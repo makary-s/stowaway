@@ -123,7 +123,7 @@ stowaway_install() (
     if [[ $(type -P stowaway || :) != "$target" ]]; then
         printf '\nTo use this installation first, run\n  export PATH="$HOME/.local/bin:$PATH"\n'
     fi
-    printf '\nPreview changes in a project\n  stowaway --dry-run\n\nEnable Bash reminders\n  stowaway shell-hook --on\n'
+    printf '\nPreview changes in a project\n  stowaway --dry-run\n\nEnable Bash reminders\n  stowaway integrations install bash\n'
 )
 
 if [[ -z ${BASH_SOURCE[0]-} || ${BASH_SOURCE[0]} == "$0" ]]; then

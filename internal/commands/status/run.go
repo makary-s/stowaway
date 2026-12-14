@@ -1,14 +1,18 @@
 package status
 
 import (
+	"strconv"
+	"strings"
+	"unicode"
+
 	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/worktree"
 )
 
 type statusFilter struct {
-	types                    map[string]bool
-	issues, quiet, omitEmpty bool
+	types                                   map[string]bool
+	issues, quiet, omitEmpty, json, literal bool
 }
 
 // Remaining reports issues after linking without a second success message.
@@ -21,7 +25,7 @@ func run(p *worktree.Tree, args []string, filter statusFilter) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	keys, explicit, err := inspection.Select(p, args, inv.Paths)
+	keys, explicit, err := inspection.Select(p, args, inv.Paths, filter.literal)
 	if err != nil {
 		return 2, err
 	}
@@ -46,13 +50,19 @@ func run(p *worktree.Tree, args []string, filter statusFilter) (int, error) {
 		if filter.quiet {
 			continue
 		}
-		if len(keys) == 1 && explicit[key] {
+		if !filter.json && strings.IndexFunc(s.target, unicode.IsControl) >= 0 {
+			s.target = strconv.Quote(s.target)
+		}
+		if !filter.json && len(keys) == 1 && explicit[key] {
 			if err := showFile(p, inv, s); err != nil {
 				return 2, err
 			}
 			return exitCode, nil
 		}
 		files = append(files, s)
+	}
+	if filter.json {
+		return exitCode, writeJSON(p, inv, files)
 	}
 	if filter.quiet {
 		if attention > 0 {

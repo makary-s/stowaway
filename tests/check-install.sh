@@ -8,7 +8,7 @@ scratch=$(cd "$scratch" && pwd -P)
 repo="$scratch/source tree"
 mkdir -p "$repo" "$scratch/bin" "$scratch/assets"
 cd "$root"
-cp -R main.go go.mod go.sum internal shell install.sh install-dev.sh "$repo/"
+cp -R main.go go.mod go.sum internal shell editors install.sh install-dev.sh "$repo/"
 go_root=$(go env GOROOT)
 cache=$(go env GOCACHE)
 modules=$(go env GOMODCACHE)
@@ -79,3 +79,20 @@ test "$(cat "$HOME/.config/stowaway/stowaway.yaml")" = config
 test "$(cat "$HOME/.local/share/stowaway/file")" = data
 test "$(cat "$HOME/.bashrc")" = startup
 test -z "$(find "$HOME/.local/bin" -name '.stowaway-install.*')"
+
+# A successful subprocess exit alone does not confirm installation. Exercise
+# the packaged release from outside a project with an otherwise empty PATH.
+cd "$scratch"
+if PATH="$scratch/bin" "$ASSETS/$asset" integrations install vscode; then exit 1; fi
+cat > "$scratch/bin/code" <<'CODE'
+#!/bin/bash
+case "$1" in
+    --install-extension) test -s "$2" && printf '%s' "$2" > "$ASSETS/temp-vsix" ;;
+    --list-extensions) echo 'another.stowaway@1.2.3' ;;
+    *) exit 1 ;;
+esac
+CODE
+chmod +x "$scratch/bin/code"
+if PATH="$scratch/bin" "$ASSETS/$asset" integrations install vscode; then exit 1; fi
+test -s "$ASSETS/temp-vsix"
+test ! -e "$(cat "$ASSETS/temp-vsix")"

@@ -5,10 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"syscall"
-	"unicode"
 
 	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/filesystem"
@@ -155,8 +152,6 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 		target, inspectErr = os.Readlink(path)
 		if inspectErr != nil {
 			kind = unknown
-		} else if strings.IndexFunc(target, unicode.IsControl) >= 0 {
-			target = strconv.Quote(target)
 		}
 	}
 	ignored, err := p.Ignored(key)

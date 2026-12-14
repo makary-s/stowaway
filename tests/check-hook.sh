@@ -30,9 +30,11 @@ captured_prompt=${PROMPT_COMMAND-}
 # <<< stowaway shell-hook <<<
 RC
 ln -s rc "$HOME/.bashrc"
-"$binary" shell-hook --on
-"$binary" shell-hook --on
+"$binary" integrations | grep 'bash .*Update available'
+"$binary" integrations install bash
+"$binary" integrations install bash
 test -L "$HOME/.bashrc"
+"$binary" integrations | grep 'bash .*Installed'
 cd ../b
 cat > "$HOME/scenario" <<'SCENARIO'
 set -eu
@@ -100,5 +102,5 @@ builtin cd app
 prompt '2 missing files'
 SCENARIO
 /bin/bash --noprofile --norc -ic 'source "$HOME/scenario"'
-"$binary" shell-hook --off
+"$binary" integrations remove bash
 test "$(cat "$HOME/rc")" = 'captured_prompt=${PROMPT_COMMAND-}'

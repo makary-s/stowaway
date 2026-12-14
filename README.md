@@ -1,4 +1,4 @@
-# Stowaway
+# <img src="editors/vscode/media/stowaway.svg" width="36" height="36" align="absmiddle" alt=""> Stowaway
 
 **Share ignored files across Git worktrees on the same machine.**
 
@@ -107,9 +107,7 @@ while keeping your patterns.
 | Share or restore one file | `stowaway link .env` |
 | Inspect one file and see next steps | `stowaway status .env` |
 | Show only paths that need attention | `stowaway status --issues` |
-| List and manage [project plugins](docs/plugins.md) | `stowaway plugin` |
 | Find the config file and see available settings | `stowaway config` |
-| Check whether Bash reminders are enabled | `stowaway shell-hook` |
 | List stores and their locations | `stowaway storage` |
 
 ## Choose between two versions
@@ -136,23 +134,38 @@ Add `--dry-run` to preview either choice.
 **`--forget` can delete the last copy and break links in other worktrees.**
 A retained local copy can be shared again if it still matches your rules.
 
-## Shell reminders
+## Integrations
 
-Run `stowaway shell-hook --on` and open a new interactive Bash session.
-When shared files are missing, the hook suggests a command to inspect them.
+Run `stowaway integrations` to see what’s installed. Repeat an install command
+to update that integration.
+
+| Integration | Install or update | Remove |
+| --- | --- | --- |
+| [Bash reminders](shell/README.md) | `stowaway integrations install bash` | `stowaway integrations remove bash` |
+| [VS Code extension](editors/vscode/README.md) | `stowaway integrations install vscode` | `stowaway integrations remove vscode` |
+
+Open a new Bash session to get reminders at startup, on directory changes
+and after detected branch switches. The hook never restores files.
 
 ```text
 WARN [stowaway] 1 missing file · stowaway status --type missing
 ```
 
-The [Bash hook](shell/README.md) checks at startup, on directory changes and
-after detected branch switches. It never restores files. Disable it with
-`stowaway shell-hook --off`.
+VS Code offers to restore missing files when you open a working copy.
+Review them with **Stowaway: Show Status** or compare versions from Explorer.
+
+## Project plugins
+
+Git support is built in. Run `stowaway plugin` to see which plugins are
+enabled and in what order. To add support for another version control
+system, install a [trusted local plugin](docs/plugins.md) with
+`stowaway plugin add <directory>`.
 
 ## Guides
 
 - [Configuration and automatic sharing](docs/configuration.md)
 - [Status filters, scripts, globs and conflicts](docs/files.md)
+- [JSON output and editor commands](docs/json.md)
 - [Custom plugins and ignore rules](docs/plugins.md)
 - [Named stores and working in subdirectories](docs/storage.md)
 - [Broken links and interrupted commands](docs/recovery.md)

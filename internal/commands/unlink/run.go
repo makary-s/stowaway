@@ -34,15 +34,15 @@ func run(p *worktree.Tree, args []string, opts execution.Options, stop func() bo
 		slices.Sort(keys)
 		keys = slices.Compact(keys)
 	}
-	if opts.DryRun {
+	if opts.DryRun && !opts.JSON {
 		output.Heading("Preview · no files will change")
 	}
-	if opts.Forget {
+	if opts.Forget && !opts.JSON {
 		output.Warn("Warning: --forget can delete the last copy and break links in other working copies.")
 	}
 	return batch.Run(p.Scope, "unlink", keys, len(keys) == 1 && len(args) > 0, stop, func(key string) (result, error) {
 		return update(p, key, opts, len(args) == 0)
-	}, describe, failureText)
+	}, describe, failureText, opts)
 }
 
 var (

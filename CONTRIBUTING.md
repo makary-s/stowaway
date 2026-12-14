@@ -16,7 +16,8 @@ stowaway --version
 This builds `dist/stowaway` and points `~/.local/bin/stowaway` at it.
 The expected output is `stowaway dev`. Use `./install-dev.sh --force` to
 replace an installed release or a link to another checkout.
-Rebuild after editing Go code, the embedded Bash hook or the default YAML.
+Rebuild after editing Go code, the embedded Bash hook, the default YAML or
+files in `editors/vscode`.
 
 To build without installing, run these commands from the repository root.
 
@@ -91,6 +92,16 @@ go test ./...
 for suite in tests/check-*.sh; do bash "$suite" || exit 1; done
 for suite in tests/check-*.py; do python3 "$suite" || exit 1; done
 ```
+
+## Checking the VS Code extension
+
+With VS Code installed and the CLI built, run `bash tests/vscode/run.sh` from
+the repository root. It opens a temporary extension development window and
+checks linking, restoring a literal path, keeping a copy and opening a native
+diff. Workspace Trust is disabled only for that disposable test profile.
+Run `bash tests/vscode/install.sh` to also verify that the real `code` CLI
+can install and remove the bundled VSIX in a disposable profile. This runs
+the editor checks on the contents of the actual package.
 
 ## Checking the experience
 

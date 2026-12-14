@@ -47,7 +47,7 @@ func run(args []string, opts execution.Options) (int, error) {
 	for _, key := range stored {
 		known[key] = true
 	}
-	keys, explicit, err := inspection.Select(p, args, known)
+	keys, explicit, err := inspection.Select(p, args, known, false)
 	if err != nil {
 		return 2, err
 	}

@@ -52,10 +52,19 @@ run `./install-dev.sh` in the checkout. Switching between a release binary
 and a development link requires `--force`. Replacing a link leaves its target
 in the checkout intact.
 
+## Optional VS Code extension
+
+Run `stowaway integrations install vscode` to install the version bundled with the
+CLI. Repeat after upgrading the CLI to refresh the extension. Installing
+Stowaway alone leaves your editor unchanged. See the [extension guide](../editors/vscode/README.md).
+
 ## Uninstall
 
+If you installed the VS Code extension, run `stowaway integrations remove vscode`
+before uninstalling the CLI.
+
 If you enabled [Bash reminders](../shell/README.md), run
-`stowaway shell-hook --off` first to remove the managed block.
+`stowaway integrations remove bash` first to remove the managed block.
 Then run `bash install.sh --uninstall` to remove the binary or symlink.
 The shared files and links in your working copies stay in place.
 

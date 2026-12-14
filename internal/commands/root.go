@@ -3,12 +3,14 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"stowaway/internal/commands/diff"
 	"stowaway/internal/commands/hook"
+	"stowaway/internal/commands/integrations"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/commands/link"
@@ -21,15 +23,26 @@ import (
 )
 
 func Run(script, version string) int {
+	// Managed Bash blocks invoke this private protocol on the prompt path.
+	// Keep it independent of the public integration management commands.
+	if len(os.Args) == 3 && os.Args[1] == "shell-hook" && os.Args[2] == "--check" {
+		if err := hook.Check(); err != nil {
+			output.Fail("stowaway: " + err.Error())
+			return 2
+		}
+		return 0
+	}
 	code := 0
 	stores := storage.New(&code)
 	stores.Args = checkCommand
 	plugins := plugin.New(&code)
 	plugins.Args = checkCommand
+	integrationsCmd := integrations.New(&code, script)
+	integrationsCmd.Args = checkCommand
 	sections := []section{
 		{"Files", []*cobra.Command{link.New(&code), unlink.New(&code)}},
-		{"Inspect", []*cobra.Command{status.New(&code), diff.New(&code)}},
-		{"More", []*cobra.Command{stores, plugins, configCommand(), hook.New(&code, script)}},
+		{"Inspect", []*cobra.Command{status.New(&code), diff.New(&code), link.NewShow(&code)}},
+		{"More", []*cobra.Command{stores, plugins, integrationsCmd, configCommand()}},
 	}
 	var root *cobra.Command
 	root = execution.Command(&code, "stowaway", "Share ignored files on this machine", checkCommand, func(_ []string, opts execution.Options) (int, error) {
@@ -78,7 +91,18 @@ func Run(script, version string) int {
 		},
 	})
 	root.SetFlagErrorFunc(execution.UsageError)
-	if err := root.Execute(); err != nil {
+	if cmd, err := root.ExecuteC(); err != nil {
+		if cmd != nil && cmd.Flags().Lookup("json") != nil && wantsJSON(os.Args[1:]) {
+			problem := execution.ProblemFor(err)
+			if code == 0 {
+				problem.Code = "invalid_arguments"
+				code = 2
+			}
+			if execution.WriteJSON(map[string]any{"schemaVersion": 1, "error": problem}) != nil {
+				return 2
+			}
+			return code
+		}
 		summary, details, _ := strings.Cut(err.Error(), "\n")
 		output.Fail("stowaway: " + summary)
 		if details != "" {
@@ -89,6 +113,19 @@ func Run(script, version string) int {
 		}
 	}
 	return code
+}
+
+// Flag parsing can fail before Cobra reaches --json.
+func wantsJSON(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--json" {
+			return true
+		}
+	}
+	return false
 }
 
 // Cobra leaves unmatched names as arguments when the parent is itself runnable.

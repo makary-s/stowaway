@@ -40,5 +40,15 @@ func describe(r result, _ string) batch.Description {
 			shared = "would delete shared files from "
 		}
 	}
-	return batch.Description{Title: r.localOutcome() + " · " + shared + r.store, Preview: r.preview}
+	action := "unlinked"
+	if r.keep {
+		action = "kept"
+	}
+	if r.forget {
+		action = "forgotten"
+		if r.keep {
+			action = "kept_and_forgotten"
+		}
+	}
+	return batch.Description{Action: action, Title: r.localOutcome() + " · " + shared + r.store, Preview: r.preview}
 }

@@ -14,18 +14,23 @@ import (
 	"stowaway/internal/filesystem"
 )
 
+type ExpansionError struct {
+	Argument string
+	Err      error
+}
+
 // Expand evaluates every argument before the writer lock is acquired.
 // Results are project-relative and sorted even for overlapping patterns.
-func Expand(root, cwd, shared string, args []string, includeStored bool) (keys, problems []string) {
+func Expand(root, cwd, shared string, args []string, includeStored bool) (keys []string, problems []ExpansionError) {
 	prefix, err := filepath.Rel(root, cwd)
 	if err != nil || !filepath.IsLocal(prefix) {
-		return nil, []string{"Current directory is outside the project"}
+		return nil, []ExpansionError{{cwd, errors.New("Current directory is outside the project")}}
 	}
 	selected := map[string]bool{}
 	for _, arg := range args {
 		matches, err := expandOne(cwd, shared, arg, includeStored)
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: %v", arg, err))
+			problems = append(problems, ExpansionError{arg, err})
 			continue
 		}
 		for _, local := range matches {

@@ -9,7 +9,7 @@ import (
 )
 
 func New(code *int) *cobra.Command {
-	c := execution.Command(code, "unlink [file...]", "Remove links, keeping files in storage", cobra.ArbitraryArgs, execution.Files(false, run))
+	c := execution.Command(code, "unlink [file...]", "Remove links, keeping files in storage", cobra.ArbitraryArgs, execution.Mutation(execution.Files(false, run)))
 	c.Args = func(cmd *cobra.Command, args []string) error {
 		if len(args) == 0 && cmd.Flags().Changed("forget") {
 			return errors.New("Choose specific files for --forget. It can delete the last copy.\n  Example\nstowaway unlink .env --keep --forget --dry-run")
@@ -23,6 +23,7 @@ func New(code *int) *cobra.Command {
 stowaway unlink .env --keep
 stowaway unlink --keep
 stowaway unlink .env --keep --forget --dry-run`
+	execution.JSONFlag(c)
 	c.Flags().Bool("keep", false, "Replace links with independent local files")
 	c.Flags().Bool("forget", false, "Delete the shared versions in storage")
 	c.Flags().Bool("dry-run", false, "Preview changes without applying them")

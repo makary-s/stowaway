@@ -12,6 +12,9 @@ import (
 )
 
 type Options struct {
+	JSON, Literal, RestoreOnly  bool
+	Expect                      string
+	Report                      *Report
 	Mode, Storage               string
 	DryRun, Keep, Forget, Prune bool
 	Quiet, NoAutoShare          bool
@@ -43,6 +46,30 @@ func Command(code *int, use, short string, check cobra.PositionalArgs, handle Ha
 		return err
 	}
 	return c
+}
+
+// Mutation collects per-file outcomes through the entire operation, including
+// partial failures, and prints one response after the writer lock is released.
+func Mutation(handle Handler) Handler {
+	return func(args []string, opts Options) (int, error) {
+		if !opts.JSON {
+			return handle(args, opts)
+		}
+		opts.Report = &Report{SchemaVersion: 1, DryRun: opts.DryRun, Results: []Result{}}
+		code, err := handle(args, opts)
+		opts.Report.Error = ProblemFor(err)
+		if code >= 128 && err == nil {
+			opts.Report.Error = &Problem{"interrupted", "Interrupted. Check status before retrying."}
+		}
+		if err := WriteJSON(opts.Report); err != nil {
+			return 2, err
+		}
+		return code, nil
+	}
+}
+
+func JSONFlag(c *cobra.Command) {
+	c.Flags().Bool("json", false, "Print a machine-readable JSON result")
 }
 
 func Usage(c *cobra.Command) string {
@@ -89,6 +116,12 @@ func options(c *cobra.Command) (Options, error) {
 		}
 		seen[flag] = true
 		switch flag {
+		case "json":
+			opts.JSON = true
+		case "literal":
+			opts.Literal = true
+		case "restore-only":
+			opts.RestoreOnly = true
 		case "no-auto-share":
 			opts.NoAutoShare = true
 		case "quiet":
@@ -107,6 +140,13 @@ func options(c *cobra.Command) (Options, error) {
 			}
 			opts.Mode = flag
 		}
+	}
+	if f.Changed("expect") {
+		tokens, _ := f.GetStringArray("expect")
+		if len(tokens) != 1 || tokens[0] == "" {
+			return Options{}, fmt.Errorf("expected a single non-empty version after --expect")
+		}
+		opts.Expect = tokens[0]
 	}
 	selected := ""
 	if f.Changed("storage") {

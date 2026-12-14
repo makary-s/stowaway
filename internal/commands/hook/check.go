@@ -20,7 +20,7 @@ type session struct {
 
 // Bash supplies the previous session as data on stdin. The first two output
 // lines are session data and a watch path. Any remaining lines are for display.
-func check() error {
+func Check() error {
 	var previous session
 	if err := json.NewDecoder(os.Stdin).Decode(&previous); err != nil {
 		previous = session{}

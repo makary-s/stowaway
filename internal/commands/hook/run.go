@@ -14,10 +14,17 @@ import (
 const hookBegin = "# >>> stowaway shell-hook >>>"
 const hookEnd = "# <<< stowaway shell-hook <<<"
 
-func run(mode, script string) error {
+type startup struct {
+	rc, target, previous string
+	permissions          os.FileMode
+	lines                []string
+	start, end           int
+}
+
+func readStartup() (startup, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return err
+		return startup{}, err
 	}
 	rc := filepath.Join(home, ".bashrc")
 	target := rc
@@ -25,24 +32,24 @@ func run(mode, script string) error {
 	previous := ""
 	info, err := filesystem.Entry(rc)
 	if err != nil {
-		return err
+		return startup{}, err
 	}
 	if info != nil {
 		target, err = filepath.EvalSymlinks(rc)
 		if err != nil {
-			return err
+			return startup{}, err
 		}
 		info, err = os.Stat(target)
 		if err != nil {
-			return err
+			return startup{}, err
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("Expected a regular Bash startup file: %s", output.ShortPath(rc))
+			return startup{}, fmt.Errorf("Expected a regular Bash startup file: %s", output.ShortPath(rc))
 		}
 		permissions = info.Mode().Perm()
 		data, err := os.ReadFile(target)
 		if err != nil {
-			return err
+			return startup{}, err
 		}
 		previous = string(data)
 	}
@@ -50,65 +57,70 @@ func run(mode, script string) error {
 	lines := strings.Split(previous, "\n")
 	start, end := slices.Index(lines, hookBegin), slices.Index(lines, hookEnd)
 	if start != end && (start < 0 || end < start || slices.Contains(lines[start+1:], hookBegin) || slices.Contains(lines[end+1:], hookEnd)) {
-		return fmt.Errorf("Incomplete or duplicate %s markers in %s", output.ErrorCode("stowaway shell-hook"), output.ErrorCode(output.ShortPath(rc)))
+		return startup{}, fmt.Errorf("Incomplete or duplicate %s markers in %s", output.ErrorCode("stowaway shell-hook"), output.ErrorCode(output.ShortPath(rc)))
 	}
-	state := "disabled"
-	if start >= 0 {
-		state = "enabled"
+	return startup{rc, target, previous, permissions, lines, start, end}, nil
+}
+
+func blockFor(script string) string {
+	return hookBegin + "\nif [[ $- == *i* ]]; then\n" + strings.TrimRight(script, " \r\n\t") + "\nfi\n" + hookEnd
+}
+
+func Status(script string) (string, output.GroupMarker, error) {
+	file, err := readStartup()
+	if err != nil {
+		return "", output.IssueMarker, err
 	}
-	if mode == "" {
-		output.Field("Bash hook", state)
-		output.Detail("Startup file: " + output.Code(output.ShortPath(rc)))
-		if start >= 0 {
-			output.Hint("To turn off missing file reminders, run\nstowaway shell-hook --off")
-		} else {
-			output.Hint("To get missing file reminders, run\nstowaway shell-hook --on")
-		}
+	if file.start < 0 {
+		return "Available", output.NeutralMarker, nil
+	}
+	if file.start != 0 || strings.Join(file.lines[file.start:file.end+1], "\n") != blockFor(script) {
+		return "Update available", output.NeutralMarker, nil
+	}
+	return "Installed", output.SuccessMarker, nil
+}
+
+func Change(script string, install bool) error {
+	file, err := readStartup()
+	if err != nil {
+		return err
+	}
+	next := file.previous
+	action := "removed"
+	if file.start >= 0 {
+		next = strings.Join(slices.Delete(file.lines, file.start, file.end+1), "\n")
+	} else if !install {
+		output.Result("Bash reminders are not installed", output.NeutralMarker)
 		return nil
 	}
-	block := hookBegin + "\nif [[ $- == *i* ]]; then\n" + strings.TrimRight(script, " \r\n\t") + "\nfi\n" + hookEnd
-	next := previous
-	action := "disabled"
-	switch mode {
-	case "--on":
-		// Editors such as ble.sh capture PROMPT_COMMAND and draw the first
-		// prompt during startup. Register before they take over the terminal.
-		if start >= 0 {
-			next = strings.Join(slices.Delete(lines, start, end+1), "\n")
+	if install {
+		// Register before ble.sh captures PROMPT_COMMAND during startup.
+		next = blockFor(script) + "\n" + next
+		action = "installed"
+		if file.start >= 0 {
 			action = "updated"
-		} else {
-			action = "enabled"
 		}
-		next = block + "\n" + next
-	case "--off":
-		if start >= 0 {
-			next = strings.Join(slices.Delete(lines, start, end+1), "\n")
-		}
-	default:
-		return fmt.Errorf("Unknown shell-hook option: %s", mode)
 	}
-
-	if previous == next {
-		output.Result("Bash hook already "+state+".", output.NeutralMarker)
+	if file.previous == next {
+		output.Result("Bash reminders are already installed", output.NeutralMarker)
 		return nil
 	}
-
-	tmp, err := os.MkdirTemp(filepath.Dir(target), ".stowaway-hook-")
+	tmp, err := os.MkdirTemp(filepath.Dir(file.target), ".stowaway-hook-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	file := filepath.Join(tmp, "bashrc")
-	if err := os.WriteFile(file, []byte(next), 0600); err != nil {
+	staged := filepath.Join(tmp, "bashrc")
+	if err := os.WriteFile(staged, []byte(next), 0600); err != nil {
 		return err
 	}
-	if err := os.Chmod(file, permissions); err != nil {
+	if err := os.Chmod(staged, file.permissions); err != nil {
 		return err
 	}
-	if err := os.Rename(file, target); err != nil {
+	if err := os.Rename(staged, file.target); err != nil {
 		return err
 	}
-	output.Result("Bash hook "+action+" in "+output.Code(output.ShortPath(rc))+".", output.SuccessMarker)
+	output.Result("Bash hook "+action+" in "+output.Code(output.ShortPath(file.rc))+".", output.SuccessMarker)
 	output.Say("Applies to new interactive Bash sessions.")
 	return nil
 }

@@ -1,11 +1,11 @@
 # Missing file reminders in Bash
 
-Run `stowaway shell-hook --on` to install or refresh the managed block in
+Run `stowaway integrations install bash` to install or refresh the managed block in
 `~/.bashrc`. The block runs first so line editors such as ble.sh can capture
 the hook before drawing the first prompt. Later startup code should preserve
 `PROMPT_COMMAND`. Open a new interactive Bash session. A login shell needs a Bash
-profile that sources this file. Run `stowaway shell-hook` to check installation
-and `stowaway shell-hook --off` to remove the block. Manage any separate manual
+profile that sources this file. Run `stowaway integrations` to check installation
+and `stowaway integrations remove bash` to remove the block. Manage any separate manual
 `source` lines yourself.
 
 On the first prompt, after changing directory and after a detected branch

@@ -17,14 +17,14 @@ import (
 // Select expands directories against the inventory, including subtrees that
 // have not yet been restored. Explicit files outside the inventory still need
 // an explanation, even when there is no version on either side.
-func Select(p *worktree.Tree, args []string, known map[string]bool) (keys []string, explicit map[string]bool, err error) {
+func Select(p *worktree.Tree, args []string, known map[string]bool, literal bool) (keys []string, explicit map[string]bool, err error) {
 	if len(args) == 0 {
 		return slices.Sorted(maps.Keys(known)), nil, nil
 	}
 	selected := map[string]bool{}
 	explicit = map[string]bool{}
 	for _, arg := range args {
-		if arg != "" && filepath.Clean(arg) == "." {
+		if !literal && arg != "" && filepath.Clean(arg) == "." {
 			maps.Copy(selected, known)
 			continue
 		}
@@ -32,7 +32,7 @@ func Select(p *worktree.Tree, args []string, known map[string]bool) (keys []stri
 		if err != nil {
 			return nil, nil, err
 		}
-		if !known[key] {
+		if !literal && !known[key] {
 			_, info, err := p.Inspect(key)
 			if err != nil {
 				return nil, nil, err

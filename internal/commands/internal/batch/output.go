@@ -8,6 +8,7 @@ import (
 )
 
 type Description struct {
+	Action                    string
 	Title, Hint               string
 	Unchanged, Issue, Preview bool
 	// CountOnly replaces routine unchanged paths with a single message

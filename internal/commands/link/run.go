@@ -19,6 +19,7 @@ type change struct {
 	plan
 	previous   os.FileInfo
 	actionName string
+	expected   string
 }
 
 func prepare(p *worktree.Tree, key, store string, opts execution.Options) (change, error) {
@@ -40,6 +41,9 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		target, err := os.Readlink(work)
 		return change{plan: plan{key: key, work: work, link: target}, actionName: "prune"}, err
 	}
+	if opts.Literal && opts.Prune {
+		return change{}, errors.New("Not a broken Stowaway link. Check stowaway status.")
+	}
 	a, err := inspect(p, store, key)
 	switch {
 	case errors.Is(err, errNotIgnored):
@@ -47,13 +51,32 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		if len(p.IgnoreFiles) > 0 {
 			rules = strings.Join(p.IgnoreFiles, " or ")
 		}
-		return change{}, fmt.Errorf("Only ignored files can be shared. Add a matching rule for %s to %s, then run\nstowaway link %s", path, rules, arg)
+		return change{}, execution.Problem{Code: "not_ignored", Message: fmt.Sprintf("Only ignored files can be shared. Add a matching rule for %s to %s, then run\nstowaway link %s", path, rules, arg)}
 	case errors.Is(err, errMissingFile):
 		return change{}, fmt.Errorf("No local or shared file found. Check the path and store with\n%s", hints.Status(path))
 	case err != nil:
 		return change{}, err
 	}
-	c := change{plan: a, actionName: a.action}
+	c := change{plan: a, actionName: a.action, expected: opts.Expect}
+	if strings.HasPrefix(opts.Expect, "import:") {
+		if opts.Mode != "use-local" || a.action != "create" || a.link == "" || execution.ImportVersion(a.link, a.source) != opts.Expect {
+			return change{}, execution.ErrStale
+		}
+		c.expected = ""
+	} else if opts.Expect == "absent" {
+		if a.action != "create" || a.link != "" {
+			return change{}, execution.ErrStale
+		}
+		// Publishing a new snapshot already uses a create-only filesystem operation.
+		c.expected = ""
+	} else if opts.Expect != "" {
+		if a.action != "overwrite" && a.action != "preserve" {
+			return change{}, execution.ErrStale
+		}
+		if err := a.checkVersion(opts.Expect, a.source, a.snap); err != nil {
+			return change{}, err
+		}
+	}
 	if a.link != "" && opts.Mode == "" {
 		message := hints.Local(path, opts.Storage)
 		if a.action == "create" {
@@ -62,7 +85,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		return change{}, errors.New("External link kept. The original target stays in place.\n" + message)
 	}
 	if a.action == "overwrite" && opts.Mode == "" {
-		return change{}, errors.New(hints.Conflict(path, opts.Storage))
+		return change{}, execution.Problem{Code: "conflict", Message: hints.Conflict(path, opts.Storage)}
 	}
 	if opts.Mode == "use-shared" && a.action == "create" {
 		return change{}, errors.New("No shared version exists. Omit --use-shared to share the local file.")
@@ -99,18 +122,58 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 		if err := filesystem.RequireFile(c.snap); err != nil {
 			return err
 		}
+		if err := c.checkVersion(c.expected, c.source, c.snap); err != nil {
+			return err
+		}
 		return filesystem.InstallLink(c.work, c.snap, func(path string) bool {
+			source := path
+			if c.link != "" {
+				source = c.source
+			}
+			if c.checkVersion(c.expected, source, c.snap) != nil {
+				return false
+			}
 			old, err := os.Lstat(path)
 			return err == nil && os.SameFile(old, c.previous) && old.Mode() == c.previous.Mode() && old.Size() == c.previous.Size() && old.ModTime().Equal(c.previous.ModTime())
 		})
 	default:
-		return c.apply(p, store, replaced)
+		return c.apply(p, store, replaced, c.expected)
 	}
+}
+
+// An editor may still be showing an older inventory. Recheck each path
+// separately and use only the create-new-link operation, even if a local
+// version has appeared and happens to match the snapshot.
+func restoreOnly(p *worktree.Tree, keys []string, store string, opts execution.Options, stop func() bool) (int, error) {
+	return batch.Run(p.Scope, "link", keys, len(keys) == 1, stop, func(key string) (string, error) {
+		c, err := automatic(p, key, store, opts, "")
+		if err != nil {
+			return "", err
+		}
+		if c.work != "" {
+			if c.actionName != "restore" {
+				return "", execution.ErrStale
+			}
+			if !opts.DryRun {
+				if err := c.applyTo(p, store, nil); err != nil {
+					return "", err
+				}
+			}
+		}
+		return c.actionName, nil
+	}, describe(store, opts), nil, opts)
 }
 
 // Validate the complete selection, including external link chains,
 // before publishing any file. Automatic restoration handles paths independently.
 func selected(p *worktree.Tree, keys []string, store string, opts execution.Options, problems []string, stop func() bool, automaticPlan func(string) (change, error)) (int, error) {
+	failed := func(key string, err error) {
+		path := output.ScopedPath(p.Scope, key)
+		if opts.JSON {
+			opts.Report.Failure(path, err)
+		}
+		problems = append(problems, path+"\n"+err.Error())
+	}
 	plans := map[string]change{}
 	replaced := map[string]bool{}
 	for _, key := range keys {
@@ -125,7 +188,7 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			c, err = prepare(p, key, store, opts)
 		}
 		if err != nil {
-			problems = append(problems, output.ScopedPath(p.Scope, key)+"\n"+err.Error())
+			failed(key, err)
 			continue
 		}
 		plans[key] = c
@@ -142,11 +205,13 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			continue
 		}
 		if err := c.checkChain(replaced); err != nil {
-			problems = append(problems, output.ScopedPath(p.Scope, key)+"\n"+err.Error())
+			failed(key, err)
 		}
 	}
 	if len(problems) > 0 {
-		output.Failures("Nothing linked", problems)
+		if !opts.JSON {
+			output.Failures("Nothing linked", problems)
+		}
 		return 2, nil
 	}
 	code, err := batch.Run(p.Scope, "link", keys, true, stop, func(key string) (string, error) {
@@ -157,8 +222,8 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			}
 		}
 		return c.actionName, nil
-	}, describe(store, opts), nil)
-	if code == 0 && !opts.DryRun && !stop() {
+	}, describe(store, opts), nil, opts)
+	if code == 0 && !opts.JSON && !opts.DryRun && !stop() {
 		for _, c := range plans {
 			if c.actionName == "create" || c.actionName == "overwrite" {
 				target := store

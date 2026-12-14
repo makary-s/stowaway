@@ -10,7 +10,7 @@ import (
 	"stowaway/internal/worktree"
 )
 
-func (a plan) publish(p *worktree.Tree, store string) error {
+func (a plan) publish(p *worktree.Tree, store, expected string) error {
 	if _, err := p.Storage.SnapshotPath(store, a.key, true); err != nil {
 		return err
 	}
@@ -44,6 +44,10 @@ func (a plan) publish(p *worktree.Tree, store string) error {
 		if err = os.Link(a.snap, backup); err != nil {
 			return err
 		}
+		if err = a.checkVersion(expected, staged, backup); err != nil {
+			os.Remove(backup)
+			return err
+		}
 		if err = os.Rename(staged, a.snap); err != nil {
 			os.Remove(backup)
 			return err
@@ -71,7 +75,7 @@ func (a plan) publish(p *worktree.Tree, store string) error {
 	return err
 }
 
-func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool) error {
+func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool, expected string) error {
 	current, err := inspect(p, store, a.key)
 	if err != nil {
 		return err
@@ -89,9 +93,11 @@ func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool) er
 		}
 	case "linked":
 	case "preserve":
-		err = a.connect()
+		if err = a.checkVersion(expected, a.source, a.snap); err == nil {
+			err = a.connect()
+		}
 	default:
-		err = a.publish(p, store)
+		err = a.publish(p, store, expected)
 	}
 	return err
 }
