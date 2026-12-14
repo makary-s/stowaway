@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      CGO_ENABLED: '0'
+    steps:
+      - name: Check release tag
+        run: '[[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check Stowaway
+        run: |
+          go test ./...
+          go build -o dist/stowaway .
+          for suite in tests/check-*.sh; do bash "$suite"; done
+          for suite in tests/check-*.py; do python3 "$suite"; done
+      - name: Build release binaries
+        run: |
+          mkdir release
+          for os in darwin linux; do
+            for arch in amd64 arm64; do
+              GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$TAG" \
+                -o "release/stowaway-$os-$arch" .
+            done
+          done
+          cd release
+          test "$(./stowaway-linux-amd64 --version)" = "stowaway $TAG"
+          sha256sum stowaway-* > checksums.txt
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --verify-tag --generate-notes release/stowaway-* release/checksums.txt

@@ -35,14 +35,13 @@ builtins. No background service, native VCS hooks or mise integration is
 required. Stowaway runs only on an event. Checks in the same working copy
 reuse the project identity while reading the current store inventory.
 
-Git resolves its own HEAD path for each worktree. For Arc, refresh the
-[shipped plugin](../plugins/arc.yaml) if you installed an older version.
-Plugins may add this optional section alongside `resolver` and `ignore`.
+Git resolves its own HEAD path for each worktree. [Custom plugins](../docs/plugins.md)
+may add this optional section alongside `resolver` and `ignore`.
 
 ```yaml
 hook:
-  marker: .arc
-  watch: .arc/HEAD
+  marker: .workspace
+  watch: .workspace/branch
 ```
 
 The marker must exist at every working root handled by the plugin. Only

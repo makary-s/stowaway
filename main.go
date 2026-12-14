@@ -10,4 +10,7 @@ import (
 //go:embed shell/stowaway.bash
 var hook string
 
-func main() { os.Exit(commands.Run(hook)) }
+// Release builds set this to the Git tag with -ldflags.
+var version = "dev"
+
+func main() { os.Exit(commands.Run(hook, version)) }

@@ -13,16 +13,16 @@ func TestIgnoreScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		".arcignore":     "\ufeffbom\r\n*.env\nblocked/\nsub/**/foo\nraw/**\n!raw/keep\n*.{a,b}\nreadme  \nspace\\ \nabc**xyz\n",
-		"sub/.arcignore": "!allow.env\n/only\n\\!special\n",
-		"sub/custom":     "allow.env\n",
+		".localignore":     "\ufeffbom\r\n*.env\nblocked/\nsub/**/foo\nraw/**\n!raw/keep\n*.{a,b}\nreadme  \nspace\\ \nabc**xyz\n",
+		"sub/.localignore": "!allow.env\n/only\n\\!special\n",
+		"sub/custom":       "allow.env\n",
 	}
 	for k, v := range files {
 		if err := os.WriteFile(filepath.Join(root, k), []byte(v), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	check, err := New(root, []string{".arcignore", "custom"}, nil, false)
+	check, err := New(root, []string{".localignore", "custom"}, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

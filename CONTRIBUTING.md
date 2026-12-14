@@ -4,6 +4,36 @@ A new user should be able to share an ignored file across two working copies
 without opening the README. Start with what the user wants to do and what
 happens to their files.
 
+## Development installation
+
+From a checkout on macOS or Linux with Go 1.26.1 or later, run
+
+```sh
+./install-dev.sh
+stowaway --version
+```
+
+This builds `dist/stowaway` and points `~/.local/bin/stowaway` at it.
+The expected output is `stowaway dev`. Use `./install-dev.sh --force` to
+replace an installed release or a link to another checkout.
+Rebuild after editing Go code, the embedded Bash hook or the default YAML.
+
+To build without installing, run these commands from the repository root.
+
+```sh
+CGO_ENABLED=0 go build -o dist/stowaway .
+./dist/stowaway --version
+```
+
+## Release builds
+
+Pushing a stable tag such as `v1.2.3` triggers the
+[release workflow](.github/workflows/release.yml). It runs the checks,
+builds Darwin and Linux executables for amd64 and arm64, checks the Linux
+amd64 version, then publishes the four binaries and `checksums.txt` to the
+tagged GitHub release. The tag is embedded via `-X main.version`.
+Keep the asset names in sync with [install.sh](install.sh).
+
 ## Writing a command
 
 1. **Lead with the result.** Say what changed, what stayed safe and which
@@ -12,7 +42,7 @@ happens to their files.
    shared. “Regular file” only describes the filesystem entry.
 3. **Reveal detail as needed.** Keep the first screen short. Show how to
    start with `.env`, restore it elsewhere and check the result. Put examples,
-   scope and overwrite warnings in command help. Keep internals in the README.
+   scope and overwrite warnings in command help. Keep technical details in the [guides](README.md#guides).
 4. **Give a way forward.** Explain the cause and the next safe step. If two
    versions differ, explain how to keep either one. Never suggest a blind
    retry or present `--force` as a general fix.
@@ -51,6 +81,16 @@ When the user supplied a path, show the actual command without an example.
 Style filenames, flags and command names mentioned in prose as inline code.
 Keep shell quoting separate from styling. Use the same conventions in help,
 tips, warnings and errors.
+
+## Run the checks
+
+[Build Stowaway](#development-installation) first. Run the checks on disposable data from the repository root.
+
+```sh
+go test ./...
+for suite in tests/check-*.sh; do bash "$suite" || exit 1; done
+for suite in tests/check-*.py; do python3 "$suite" || exit 1; done
+```
 
 ## Checking the experience
 

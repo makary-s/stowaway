@@ -7,24 +7,25 @@ trap 'rm -rf "$scratch"' EXIT
 export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
 export PATH=/bin:/usr/bin
 config="$XDG_CONFIG_HOME/stowaway"
-mkdir -p "$config/plugins" "$scratch/a/project/src" "$scratch/b/project/src"
-cat > "$config/plugins/resolve" <<'RESOLVER'
+mkdir -p "$config/plugins/fixture" "$scratch/a/project/src" "$scratch/b/project/src"
+cat > "$config/plugins/fixture/resolve" <<'RESOLVER'
 #!/bin/sh
 root=$1
-while [ ! -f "$root/.arcignore" ] && [ "$root" != / ]; do root=$(dirname "$root"); done
+while [ ! -f "$root/.localignore" ] && [ "$root" != / ]; do root=$(dirname "$root"); done
 [ "$root" != / ] || exit 1
 printf '{"id":"team/demo","root":"%s"}\n' "$root"
 RESOLVER
-chmod +x "$config/plugins/resolve"
+chmod +x "$config/plugins/fixture/resolve"
 echo 'plugins: [fixture]' > "$config/stowaway.yaml"
-cat > "$config/plugins/fixture.yaml" <<'YAML'
+cat > "$config/plugins/fixture/plugin.yaml" <<'YAML'
+name: fixture
 resolver: ["./resolve"]
 ignore:
-  files: [".arcignore"]
+  files: [".localignore"]
 YAML
 s() { "$binary" "$@"; }
 fails() { if "$@"; then echo "unexpected success: $*" >&2; exit 1; fi; }
-for root in "$scratch"/{a,b}/project; do printf '.env\n*.local\n' > "$root/.arcignore"; done
+for root in "$scratch"/{a,b}/project; do printf '.env\n*.local\n' > "$root/.localignore"; done
 cd "$scratch/a/project/src"
 printf 'one\000two' > .env
 cp .env "$scratch/baseline"
@@ -153,12 +154,12 @@ test ! -e outside/key.local
 rm edge
 mv edge-original edge
 s unlink --forget edge/key.local
-mkdir "$scratch/c"; cp ../.arcignore "$scratch/c/.arcignore"; cd "$scratch/c"
+mkdir "$scratch/c"; cp ../.localignore "$scratch/c/.localignore"; cd "$scratch/c"
 s link -s dev
 test -L src/.env
 s status src/.env | grep 'Linked · dev'
 s storage switch default
-printf 'src/.env\n' > .arcignore
+printf 'src/.env\n' > .localignore
 s unlink src/.env
 s link src/.env -s dev
 s unlink --keep src/.env

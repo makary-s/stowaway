@@ -7,10 +7,11 @@ import sys
 
 def environment(base, project_id="fixture", ignore=None):
     config = base / "config/stowaway"
-    plugins = config / "plugins"
+    plugins = config / "plugins" / "fixture"
     plugins.mkdir(parents=True)
     (config / "stowaway.yaml").write_text("plugins: [fixture]\n")
-    (plugins / "fixture.yaml").write_text(json.dumps({
+    (plugins / "plugin.yaml").write_text(json.dumps({
+        "name": "fixture",
         "resolver": [sys.executable, str(Path(__file__).resolve()), project_id],
         "ignore": ignore or {"files": [".gitignore"]},
     }))

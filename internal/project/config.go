@@ -19,7 +19,7 @@ type Config struct {
 	IgnoreFiles                     []string
 	AutoShare                       []string
 	Ignored                         func(string) (bool, error)
-	newConfig                       string
+	newConfig, pluginDir            string
 	rules                           yaml.Node
 	git                             bool
 }
@@ -45,6 +45,7 @@ func (list *stringList) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type config struct {
+	pluginDir string
 	AutoShare struct {
 		Enabled  bool
 		Patterns stringList
@@ -53,11 +54,6 @@ type config struct {
 	Plugins              stringList
 	EnableBuiltinPlugins *bool `yaml:"enableBuiltinPlugins"`
 	Ignore               yaml.Node
-}
-
-type plugin struct {
-	Resolver stringList
-	Ignore   yaml.Node
 }
 
 type ignoreConfig struct {
@@ -117,18 +113,9 @@ func Resolve(lookup Lookup) (*Config, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	var cfg config
-	if len(strings.TrimSpace(string(data))) > 0 {
-		var parsed *config
-		decoder := yaml.NewDecoder(bytes.NewReader(data))
-		decoder.KnownFields(true)
-		if err := decoder.Decode(&parsed); err != nil {
-			return nil, err
-		}
-		if parsed == nil {
-			return nil, errors.New("Expected a YAML mapping.")
-		}
-		cfg = *parsed
+	cfg, err := parseConfig(data)
+	if err != nil {
+		return nil, err
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -138,7 +125,7 @@ func Resolve(lookup Lookup) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	repo, git, err := cfg.resolve(configDir, cwd, home, lookup)
+	repo, git, err := cfg.resolve(configDir, cwd, lookup)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +164,7 @@ func Resolve(lookup Lookup) (*Config, error) {
 	if cfg.AutoShare.Enabled {
 		patterns = cfg.AutoShare.Patterns
 	}
-	return &Config{newConfig: newConfig, AutoShare: patterns, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, git: git}, nil
+	return &Config{newConfig: newConfig, AutoShare: patterns, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, pluginDir: cfg.pluginDir, git: git}, nil
 }
 
 func (c *Config) LoadRules() error {
@@ -191,6 +178,13 @@ func (c *Config) LoadRules() error {
 		}
 	} else if c.git {
 		ignore.Files = []string{".gitignore"}
+	}
+	if c.pluginDir != "" && len(ignore.Command) > 0 {
+		path, err := pluginExecutable(c.pluginDir, ignore.Command[0])
+		if err != nil {
+			return err
+		}
+		ignore.Command[0] = path
 	}
 	ignored, err := selection.New(c.Root, ignore.Files, ignore.Command, c.git)
 	if err != nil {
@@ -215,4 +209,28 @@ func projectComponent(id string) string {
 		b.WriteByte(hex[c&15])
 	}
 	return b.String()
+}
+
+func parseConfig(data []byte) (config, error) {
+	var cfg config
+	if len(strings.TrimSpace(string(data))) > 0 {
+		var parsed *config
+		decoder := yaml.NewDecoder(bytes.NewReader(data))
+		decoder.KnownFields(true)
+		if err := decoder.Decode(&parsed); err != nil {
+			return cfg, err
+		}
+		if parsed == nil {
+			return cfg, errors.New("Expected a YAML mapping.")
+		}
+		cfg = *parsed
+	}
+	seen := map[string]bool{}
+	for _, name := range cfg.Plugins {
+		if !validPluginName(name) || seen[name] {
+			return cfg, fmt.Errorf("invalid or duplicate plugin name %q in stowaway.yaml", name)
+		}
+		seen[name] = true
+	}
+	return cfg, nil
 }

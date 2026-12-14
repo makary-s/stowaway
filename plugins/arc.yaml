@@ -1,6 +1,0 @@
-resolver: ["./arc-resolve"]
-ignore:
-  files: [".arcignore"]
-hook:
-  marker: .arc
-  watch: .arc/HEAD

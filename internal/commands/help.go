@@ -28,6 +28,7 @@ func overview(root *cobra.Command, sections []section) {
 	}
 	output.Say("")
 	output.Prose("Run " + output.Code("stowaway") + " " + output.Argument("<command>") + " " + output.Flag("--help") + " for examples and options.")
+	output.Prose("Check the installed version with " + output.Code("stowaway --version") + ".")
 }
 
 func configCommand() *cobra.Command {
@@ -61,7 +62,7 @@ func configCommand() *cobra.Command {
 		})
 		output.Rows("Other settings", []output.Row{
 			{Name: "storage.directory", Description: "Absolute path to the stores, outside working copies"},
-			{Name: "plugins", Description: "Installed plugins in lookup order, e.g. [arc]"},
+			{Name: "plugins", Description: "Enabled plugins in lookup order, e.g. [workspace]"},
 			{Name: "enableBuiltinPlugins", Description: "Set to false to disable built-in Git support"},
 			{Name: "ignore.files", Description: "Ignore filenames for Git, e.g. [.gitignore]"},
 			{Name: "ignore.command", Description: "Command and arguments to print rules instead of ignore.files"},

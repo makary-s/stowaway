@@ -10,14 +10,14 @@ mkdir -p "$repo/services/api/deep" "$repo/blocked" "$repo/libs/[app]/deep" "$XDG
 git -C "$repo" init -q
 cat > "$XDG_CONFIG_HOME/stowaway/stowaway.yaml" <<'YAML'
 ignore:
-  files: [".gitignore", ".arcignore"]
+  files: [".gitignore", ".localignore"]
 YAML
 printf '%s\n' '*.env' 'blocked/' 'services/*/deep/' > "$repo/.gitignore"
 printf '%s\n' '!deep/' '!allow.env' '/direct' 'build/' '\!literal' '\#literal' 'skip' > "$repo/services/api/.gitignore"
 printf '%s\n' '!ignored-child' > "$repo/blocked/.gitignore"
 printf '%s\n' 'found.env' '!allow.env' '/direct' > "$repo/libs/[app]/.gitignore"
 # Add a lower-priority source first; a later per-directory file wins.
-printf '%s\n' 'allow.env' '!skip' > "$repo/services/api/.arcignore"
+printf '%s\n' 'allow.env' '!skip' > "$repo/services/api/.localignore"
 
 check() {
     local cwd=$1 key=$2 expected=$3 output observed
@@ -42,7 +42,7 @@ check . services/api/allow.env yes
 check services/api allow.env yes
 check services/api deep/allow.env yes
 check . services/api/skip no
-rm "$repo/services/api/.arcignore"
+rm "$repo/services/api/.localignore"
 for key in 'services/api/allow.env' 'services/api/deep/readme' 'services/api/deep/plain.env' \
         'services/api/direct' 'services/api/deep/direct' 'services/api/deep/build/file' \
         'services/api/deep/!literal' 'services/api/#literal' 'services/api/skip' \

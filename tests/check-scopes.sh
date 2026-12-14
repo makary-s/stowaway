@@ -7,87 +7,88 @@ trap 'rm -rf "$scratch"' EXIT
 export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
 export PATH=/bin:/usr/bin
 config="$XDG_CONFIG_HOME/stowaway"
-mkdir -p "$config/plugins" "$scratch"/{one,two}/data-ui/{crm,crm-api}
-cat > "$config/plugins/resolve" <<'RESOLVER'
+mkdir -p "$config/plugins/fixture" "$scratch"/{one,two}/apps/{shop,shop-api}
+cat > "$config/plugins/fixture/resolve" <<'RESOLVER'
 #!/bin/sh
 root=$1
 while [ ! -f "$root/.repo" ] && [ "$root" != / ]; do root=$(dirname "$root"); done
 [ "$root" != / ] || exit 1
 printf '{"id":"demo","root":"%s"}\n' "$root"
 RESOLVER
-chmod +x "$config/plugins/resolve"
+chmod +x "$config/plugins/fixture/resolve"
 echo 'plugins: [fixture]' > "$config/stowaway.yaml"
-cat > "$config/plugins/fixture.yaml" <<'YAML'
+cat > "$config/plugins/fixture/plugin.yaml" <<'YAML'
+name: fixture
 resolver: ["./resolve"]
 ignore:
-  files: [".arcignore"]
+  files: [".localignore"]
 YAML
 s() { "$binary" "$@"; }
 fails() { if "$@"; then echo "unexpected success: $*" >&2; exit 1; fi; }
-for root in "$scratch"/{one,two}; do touch "$root/.repo"; echo '*.local' > "$root/.arcignore"; done
-cd "$scratch/one/data-ui/crm"
+for root in "$scratch"/{one,two}; do touch "$root/.repo"; echo '*.local' > "$root/.localignore"; done
+cd "$scratch/one/apps/shop"
 s storage create dev
 s storage create secrets
 printf left > one.local
 s link -s dev one.local
-cd ../crm-api
+cd ../shop-api
 printf right > two.local
 s link -s secrets two.local
 # Bulk replacement must stay under the current directory even in the same store.
 (
-  cd "$scratch/two/data-ui/crm-api"
+  cd "$scratch/two/apps/shop-api"
   printf sibling > sibling.local
   s link -s dev sibling.local
   s unlink sibling.local
 )
-printf private > "$scratch/two/data-ui/crm-api/sibling.local"
+printf private > "$scratch/two/apps/shop-api/sibling.local"
 (
-  cd "$scratch/two/data-ui/crm"
+  cd "$scratch/two/apps/shop"
   printf edited > one.local
   s link -s dev --use-shared
   test "$(cat one.local)" = left
-  test ! -L ../crm-api/sibling.local
-  test "$(cat ../crm-api/sibling.local)" = private
+  test ! -L ../shop-api/sibling.local
+  test "$(cat ../shop-api/sibling.local)" = private
 )
-(cd "$scratch/two/data-ui/crm-api" && s unlink -s dev --forget sibling.local)
-rm "$scratch/two/data-ui/crm-api/sibling.local"
-cd "$scratch/two/data-ui/crm"
+(cd "$scratch/two/apps/shop-api" && s unlink -s dev --forget sibling.local)
+rm "$scratch/two/apps/shop-api/sibling.local"
+cd "$scratch/two/apps/shop"
 s link -s dev
 test -L one.local
-test ! -e ../crm-api/two.local
-cd ../crm-api
+test ! -e ../shop-api/two.local
+cd ../shop-api
 s link -s secrets
 test -L two.local
-fails s unlink --forget ../crm/one.local -s dev
+fails s unlink --forget ../shop/one.local -s dev
 # A snapshot from dev in the secrets-connected subtree is not a missing file there.
 # Model a snapshot added in a separate worktree after these links were connected.
-mkdir -p "$scratch/other/data-ui/crm-api"
+mkdir -p "$scratch/other/apps/shop-api"
 cp "$scratch/one/.repo" "$scratch/other/.repo"
-cp "$scratch/one/.arcignore" "$scratch/other/.arcignore"
-(cd "$scratch/other/data-ui/crm-api" && printf extra > unexpected.local && s link -s dev unexpected.local)
+cp "$scratch/one/.localignore" "$scratch/other/.localignore"
+(cd "$scratch/other/apps/shop-api" && printf extra > unexpected.local && s link -s dev unexpected.local)
 # A missing snapshot from the area's own store must still be reported.
-(cd "$scratch/one/data-ui/crm-api" && printf expected > expected.local && s link expected.local)
+(cd "$scratch/one/apps/shop-api" && printf expected > expected.local && s link expected.local)
 cd ..
 report=$(s status)
 if grep -F 'unexpected.local' <<< "$report"; then exit 1; fi
 grep -F '✓ Linked 2   ! Missing 1' <<< "$report"
-grep -F '✓ crm/one.local · dev' <<< "$report"
-grep -A2 -F '── crm-api' <<< "$report" | grep -F '! expected.local · Missing · secrets'
-grep -A2 -F '── crm-api' <<< "$report" | grep -F '✓ two.local · secrets'
-(cd "$scratch/other/data-ui/crm-api" && s unlink --forget unexpected.local)
-(cd "$scratch/one/data-ui/crm-api" && s unlink --forget expected.local)
+grep -F '✓ shop/one.local · dev' <<< "$report"
+grep -A2 -F '── shop-api' <<< "$report" | grep -F '! expected.local · Missing · secrets'
+grep -A2 -F '── shop-api' <<< "$report" | grep -F '✓ two.local · secrets'
+(cd "$scratch/other/apps/shop-api" && s unlink --forget unexpected.local)
+(cd "$scratch/one/apps/shop-api" && s unlink --forget expected.local)
 fails s link
 fails s link -s dev
-test "$(cat crm/one.local)" = left
-test "$(cat crm-api/two.local)" = right
+test "$(cat shop/one.local)" = left
+test "$(cat shop-api/two.local)" = right
 s unlink --keep
-test ! -L crm/one.local
-test ! -L crm-api/two.local
-cd crm
+test ! -L shop/one.local
+test ! -L shop-api/two.local
+cd shop
 s link -s dev one.local
 test -L one.local
-test ! -L ../crm-api/two.local
-cd ../crm-api
+test ! -L ../shop-api/two.local
+cd ../shop-api
 s link -s secrets two.local
 test -L two.local
 fails s storage switch dev
@@ -96,21 +97,21 @@ fails s storage switch dev
 s unlink --keep two.local
 printf other > old.local
 s link -s dev old.local
-cd ../crm
+cd ../shop
 printf disposable > old.local
 s link old.local
 (
-  cd "$scratch/other/data-ui"
-  s link -s dev crm/old.local crm-api/old.local
-  s unlink --forget crm/old.local crm-api/old.local
+  cd "$scratch/other/apps"
+  s link -s dev shop/old.local shop-api/old.local
+  s unlink --forget shop/old.local shop-api/old.local
 )
 summary=$(s link --prune --dry-run)
 grep -Fx '  old.local' <<< "$summary"
-if grep -F 'crm-api/' <<< "$summary"; then exit 1; fi
+if grep -F 'shop-api/' <<< "$summary"; then exit 1; fi
 test -L old.local
 s link --prune
 test ! -L old.local
-cd ../crm-api
+cd ../shop-api
 test -L old.local
 test ! -e old.local
 # With no active link to select dev, an explicit store can limit cleanup.
@@ -123,19 +124,19 @@ test ! -L old.local
 # can both succeed without creating new working paths.
 s link -s secrets two.local
 s storage create combined
-mkdir -p "$scratch/builder/data-ui"/{crm,crm-api}
+mkdir -p "$scratch/builder/apps"/{shop,shop-api}
 touch "$scratch/builder/.repo"
-printf '*.local\n' > "$scratch/builder/.arcignore"
-cd "$scratch/builder/data-ui/crm"
+printf '*.local\n' > "$scratch/builder/.localignore"
+cd "$scratch/builder/apps/shop"
 printf replacement-left > one.local; s link -s combined one.local
-cd ../crm-api
+cd ../shop-api
 printf replacement-right > two.local; s link -s combined two.local
-cd "$scratch/two/data-ui/crm"
+cd "$scratch/two/apps/shop"
 s storage switch combined
 test "$(cat one.local)" = replacement-left
-test "$(cat ../crm-api/two.local)" = right
+test "$(cat ../shop-api/two.local)" = right
 cd ..
 fails s storage switch combined
 s storage switch combined --force
-test "$(cat crm-api/two.local)" = replacement-right
+test "$(cat shop-api/two.local)" = replacement-right
 echo 'subtree scenarios passed'

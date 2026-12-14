@@ -12,6 +12,7 @@ import (
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/commands/link"
+	"stowaway/internal/commands/plugin"
 	"stowaway/internal/commands/status"
 	"stowaway/internal/commands/storage"
 	"stowaway/internal/commands/unlink"
@@ -19,14 +20,16 @@ import (
 	"stowaway/internal/worktree"
 )
 
-func Run(script string) int {
+func Run(script, version string) int {
 	code := 0
 	stores := storage.New(&code)
 	stores.Args = checkCommand
+	plugins := plugin.New(&code)
+	plugins.Args = checkCommand
 	sections := []section{
 		{"Files", []*cobra.Command{link.New(&code), unlink.New(&code)}},
 		{"Inspect", []*cobra.Command{status.New(&code), diff.New(&code)}},
-		{"More", []*cobra.Command{stores, configCommand(), hook.New(&code, script)}},
+		{"More", []*cobra.Command{stores, plugins, configCommand(), hook.New(&code, script)}},
 	}
 	var root *cobra.Command
 	root = execution.Command(&code, "stowaway", "Share ignored files on this machine", checkCommand, func(_ []string, opts execution.Options) (int, error) {
@@ -45,6 +48,8 @@ func Run(script string) int {
 		return max(result, issues), err
 	})
 	link.DefaultFlags(root)
+	root.Version = version
+	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 	root.SilenceUsage, root.SilenceErrors = true, true
 	root.CompletionOptions.DisableDefaultCmd = true
 	for _, s := range sections {

@@ -1,0 +1,51 @@
+# Broken links and interrupted commands
+
+## Forget a shared file
+
+`stowaway unlink .env` leaves the shared version available for a later `link`.
+`stowaway unlink .env --forget` deletes it immediately, possibly removing the
+last copy. Preview with `stowaway unlink .env --keep --forget --dry-run`.
+Forgetting requires explicit files and can address a stored file even when
+its local link is absent. Ordinary local files are preserved. A later run can [automatically share](configuration.md#automatic-sharing)
+a retained copy again if it matches your rules.
+
+Other working copies can have broken links until you visit them. Creating
+the shared file again at the same path reconnects surviving links. Writing
+through a broken link can also recreate the shared file.
+
+Run `stowaway status --type broken` to inspect broken links. Preview cleanup
+with `stowaway link --prune --no-auto-share --dry-run`. Removing `--dry-run`
+also restores missing files. Limit cleanup to
+one path with `stowaway link .env --prune`. Stowaway checks the store, project,
+relative path and target before cleanup. Forget leaves parent directories
+in storage so only corresponding working directories need inspection. If a
+storage directory disappears, restore access before cleaning up links.
+
+## Interruptions and recovery
+
+Stowaway expands explicit `link` globs before taking the writer lock.
+It searches for `auto_share` matches under the lock during a write.
+Interrupting selection before the first write leaves working files untouched. During a batch
+write, SIGINT or SIGTERM finishes the current file, prints the completed paths
+and stops. Repeat the command to continue. Exit codes are 130 for SIGINT and
+143 for SIGTERM.
+
+Concurrent writers use a nonblocking OS lock on the persistent regular file
+`.stowaway/writer.lock` in the storage directory. The kernel releases the lock
+when the process exits, including after SIGKILL. Leave that file in place.
+
+A forced kill cannot print a summary or finish cleanup. The CLI stages a
+complete entry before replacing an existing file or link via atomic exchange.
+If the filesystem refuses exchange, the command reports the error and keeps
+the working entry. A private staging directory can remain after a forced kill.
+
+After interruption, inspect `status` and repeat the original operation for
+unfinished paths. An interrupted storage switch attempts rollback on
+SIGINT or SIGTERM. After a forced kill, use `storage switch <name> --force`
+to finish redirecting mixed links. Check the target store first.
+Never use `link --use-local` to repair an unknown local file automatically.
+It overwrites the shared snapshot. When another program changes a path
+during replacement and rollback cannot safely complete, the error identifies
+the retained entry. Preserve it until you have compared the versions.
+
+[Back to Stowaway](../README.md)

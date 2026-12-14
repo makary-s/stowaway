@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Exercise the packaged plugins through the native binary, without network.
+# Exercise built-in Git and an external plugin through the native binary, without network.
 set -eu
 binary=${STOWAWAY_BINARY:-"$(cd "$(dirname "$0")/.." && pwd)/dist/stowaway"}
-plugin_dir=$(cd "$(dirname "$0")/../plugins" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
@@ -59,50 +58,71 @@ git -C "$b" remote set-url origin "file://$scratch/a/local-remote"
 in_repo "$b" link
 cmp "$a/local.private" "$b/local.private"
 
-mkdir "$scratch/tools"
-cat > "$scratch/tools/arc" <<'ARC'
-#!/bin/sh
-echo invoked >> "$MOCK_ARC_ROOT/calls"
-case "$*" in
-    root) printf '%s\n' "$MOCK_ARC_ROOT" ;;
-    'info --json --mount') printf '{"repository":"%s"}\n' "$MOCK_ARC_REPOSITORY" ;;
-    *) exit 2 ;;
-esac
-ARC
-chmod +x "$scratch/tools/arc"
-export PATH="$scratch/tools:$PATH"
-mkdir -p "$(dirname "$cfg")/plugins"
-cp "$plugin_dir/arc.yaml" "$plugin_dir/arc-resolve" "$(dirname "$cfg")/plugins/"
-printf 'plugins: [arc]\n' > "$cfg"
-for mount in first second cloudia another; do
-    mkdir -p "$scratch/$mount/any/nesting"
-    printf '*.private\n' > "$scratch/$mount/.arcignore"
+# An external resolver identifies copies by a marker, independent of Git.
+plugins="$scratch/source"
+mkdir -p "$plugins"
+cat > "$plugins/plugin.yaml" <<'YAML'
+name: workspace
+resolver: ["./resolve-workspace"]
+ignore:
+  files: [".localignore"]
+hook:
+  marker: .workspace
+  watch: .workspace/branch
+YAML
+cat > "$plugins/resolve-workspace" <<'RESOLVER'
+#!/usr/bin/env python3
+import json
+from pathlib import Path
+import sys
+
+here = Path(sys.argv[1])
+for root in (here, *here.parents):
+    marker = root / ".workspace"
+    if marker.is_dir():
+        with (marker / "calls").open("a") as log:
+            print("called", file=log)
+        project = (marker / "id").read_text().splitlines()[0]
+        print(json.dumps({"id": project, "root": str(root)}))
+        sys.exit(0)
+sys.exit(1)
+RESOLVER
+chmod +x "$plugins/resolve-workspace"
+"$binary" plugin add "$plugins"
+for project in alpha beta; do
+    for copy in first second; do
+        dir="$scratch/$project/$copy"
+        mkdir -p "$dir/.workspace" "$dir/any/nesting"
+        echo "$project" > "$dir/.workspace/id"
+        echo main > "$dir/.workspace/branch"
+        echo '*.private' > "$dir/.localignore"
+    done
+    first="$scratch/$project/first"
+    second="$scratch/$project/second"
+    file=any/nesting/service.private
+    in_repo "$first" link
+    test ! -e "$first/$file"
+    echo "$project" > "$first/$file"
+    in_repo "$first/any/nesting" link service.private
+    (
+        cd "$second"
+        state=$("$binary" shell-hook --check </dev/null)
+        grep -Fx '1 missing file · stowaway status --type missing' <<< "$state"
+        grep -Fx "$(pwd -P)/.workspace/branch" <<< "$state"
+        cd any
+        result=$("$binary" shell-hook --check <<< "${state%%$'\n'*}")
+        if grep -F 'stowaway status' <<< "$result"; then exit 1; fi
+        test "$(wc -l < "$second/.workspace/calls")" -eq 1
+    )
+    in_repo "$second/any/nesting" link
+    test "$(cat "$second/$file")" = "$project"
 done
-export MOCK_ARC_ROOT="$scratch/first" MOCK_ARC_REPOSITORY=arcadia
-printf arcadia > "$MOCK_ARC_ROOT/any/nesting/service.private"
-in_repo "$MOCK_ARC_ROOT/any/nesting" link service.private
-export MOCK_ARC_ROOT="$scratch/second"
-# Resolver calls stop after the first prompt until the signal changes.
-mkdir -p "$MOCK_ARC_ROOT/.arc"
-echo first > "$MOCK_ARC_ROOT/.arc/HEAD"
-(
-    cd "$MOCK_ARC_ROOT"
-    state=$("$binary" shell-hook --check </dev/null)
-    grep -Fx '1 missing file · stowaway status --type missing' <<< "$state"
-    grep -Fx "$(pwd -P)/.arc/HEAD" <<< "$state"
-    cd any
-    result=$("$binary" shell-hook --check <<< "${state%%$'\n'*}")
-    if grep -F 'stowaway status' <<< "$result"; then exit 1; fi
-    test "$(wc -l < "$MOCK_ARC_ROOT/calls")" -eq 2
-)
-in_repo "$MOCK_ARC_ROOT/any/nesting" link
-test "$(cat "$MOCK_ARC_ROOT/any/nesting/service.private")" = arcadia
-export MOCK_ARC_ROOT="$scratch/cloudia" MOCK_ARC_REPOSITORY=cloudia
-in_repo "$MOCK_ARC_ROOT/any/nesting" link
-test ! -e "$MOCK_ARC_ROOT/any/nesting/service.private"
-printf cloudia > "$MOCK_ARC_ROOT/any/nesting/service.private"
-in_repo "$MOCK_ARC_ROOT/any/nesting" link service.private
-export MOCK_ARC_ROOT="$scratch/another"
-in_repo "$MOCK_ARC_ROOT/any/nesting" link
-test "$(cat "$MOCK_ARC_ROOT/any/nesting/service.private")" = cloudia
-printf 'Git/Arc plugin checks passed\n'
+# Relative ignore commands belong to the plugin, even in a different working copy.
+printf 'name: workspace\nresolver: ["./resolve-workspace"]\nignore:\n  command: ["./rules"]\n' > "$plugins/plugin.yaml"
+printf '#!/bin/sh\necho "*.custom"\n' > "$plugins/rules"
+chmod +x "$plugins/rules"
+"$binary" plugin add "$plugins"
+echo custom > "$first/file.custom"
+in_repo "$first" link file.custom
+test -L "$first/file.custom"
+printf 'Git and external plugin checks passed\n'

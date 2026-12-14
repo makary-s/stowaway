@@ -55,7 +55,7 @@ func install(work string, prepare func(string) error, matches func(string) bool,
 	if err != nil {
 		return err
 	}
-	if err = exchange(staged, work); err != nil {
+	if err = Exchange(staged, work); err != nil {
 		return fmt.Errorf("cannot replace %s safely (atomic exchange failed): %w", work, err)
 	}
 	discard = false
@@ -64,7 +64,7 @@ func install(work string, prepare func(string) error, matches func(string) bool,
 		return nil
 	}
 	current, err := os.Lstat(work)
-	if err == nil && os.SameFile(current, replacement) && exchange(work, staged) == nil {
+	if err == nil && os.SameFile(current, replacement) && Exchange(work, staged) == nil {
 		restored, e := os.Lstat(staged)
 		if e == nil && os.SameFile(restored, replacement) {
 			discard = true
