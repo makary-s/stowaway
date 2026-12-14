@@ -78,6 +78,10 @@ func CopyNew(src, dst string) error {
 		return err
 	}
 	defer in.Close()
+	return copyRegular(in, info, dst)
+}
+
+func copyRegular(in io.Reader, info os.FileInfo, dst string) error {
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {
 		return err

@@ -4,7 +4,7 @@
   "icon": "media/stowaway.png",
   "publisher": "makary-s",
   "version": "0.1.0",
-  "description": "Restore and manage shared files in your working copies with the Stowaway CLI.",
+  "description": "Restore and manage shared files and folders in your working copies with the Stowaway CLI.",
   "repository": { "type": "git", "url": "https://github.com/makary-s/stowaway", "directory": "editors/vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
@@ -25,12 +25,12 @@
     },
     "commands": [
       { "command": "stowaway.status", "category": "Stowaway", "title": "Show Status" },
-      { "command": "stowaway.restore", "category": "Stowaway", "title": "Restore Missing Files" },
-      { "command": "stowaway.manage", "category": "Stowaway", "title": "Manage File…" },
-      { "command": "stowaway.link", "category": "Stowaway", "title": "Link File" },
-      { "command": "stowaway.unlink", "category": "Stowaway", "title": "Unlink File" },
+      { "command": "stowaway.restore", "category": "Stowaway", "title": "Restore Missing Items" },
+      { "command": "stowaway.manage", "category": "Stowaway", "title": "Manage File or Folder…" },
+      { "command": "stowaway.link", "category": "Stowaway", "title": "Link" },
+      { "command": "stowaway.unlink", "category": "Stowaway", "title": "Unlink" },
       { "command": "stowaway.unlinkKeep", "category": "Stowaway", "title": "Unlink and Keep Local Copy" },
-      { "command": "stowaway.compare", "category": "Stowaway", "title": "Compare with Shared File" },
+      { "command": "stowaway.compare", "category": "Stowaway", "title": "Compare with Shared Version" },
       { "command": "stowaway.useLocal", "category": "Stowaway", "title": "Use Local Version" },
       { "command": "stowaway.useShared", "category": "Stowaway", "title": "Use Shared Version" },
       { "command": "stowaway.refresh", "category": "Stowaway", "title": "Refresh" },
@@ -42,17 +42,17 @@
         { "submenu": "stowaway.actions", "when": "isWorkspaceTrusted && resourceScheme == file && !listMultiSelection", "group": "7_modification" }
       ],
       "stowaway.actions": [
-        { "command": "stowaway.status", "when": "explorerResourceIsFolder" },
-        { "command": "stowaway.restore", "when": "explorerResourceIsFolder" },
-        { "command": "stowaway.manage", "when": "!explorerResourceIsFolder" },
+        { "command": "stowaway.status", "when": "explorerResourceIsFolder && resource not in stowaway.directories" },
+        { "command": "stowaway.restore", "when": "explorerResourceIsFolder && resource not in stowaway.directories" },
+        { "command": "stowaway.manage" },
         { "command": "stowaway.link", "when": "resource in stowaway.link" },
         { "command": "stowaway.unlinkKeep", "when": "resource in stowaway.unlinkKeep" },
         { "command": "stowaway.unlink", "when": "resource in stowaway.unlink" },
         { "command": "stowaway.compare", "when": "resource in stowaway.compare" }
       ],
       "editor/title": [
-        { "command": "stowaway.useLocal", "when": "stowaway.canUseLocal && isInDiffEditor", "group": "navigation@1" },
-        { "command": "stowaway.useShared", "when": "stowaway.canUseShared && isInDiffEditor", "group": "navigation@2" }
+        { "command": "stowaway.useLocal", "when": "stowaway.canUseLocal && (isInDiffEditor || resourceScheme == stowaway-shared)", "group": "navigation@1" },
+        { "command": "stowaway.useShared", "when": "stowaway.canUseShared && (isInDiffEditor || resourceScheme == stowaway-shared)", "group": "navigation@2" }
       ],
       "commandPalette": [
         { "command": "stowaway.useLocal", "when": "stowaway.canUseLocal" },
@@ -68,7 +68,7 @@
         },
         "stowaway.notifications.missingFiles": {
           "type": "boolean", "default": true, "scope": "window",
-          "description": "Offer to restore missing files when a working copy opens."
+          "description": "Offer to restore missing files and folders when a working copy opens."
         },
         "stowaway.statusBar": {
           "type": "string", "enum": ["always", "issues", "never"], "default": "issues",
@@ -76,7 +76,7 @@
         },
         "stowaway.fileDecorations": {
           "type": "boolean", "default": true,
-          "description": "Mark linked files and issues in Explorer."
+          "description": "Mark linked files, folders and issues in Explorer."
         }
       }
     }

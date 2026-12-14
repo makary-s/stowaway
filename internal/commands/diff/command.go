@@ -19,9 +19,11 @@ import (
 )
 
 func New(code *int) *cobra.Command {
-	c := execution.Command(code, "diff [file...]", "Compare local and shared versions", cobra.ArbitraryArgs, run)
+	c := execution.Command(code, "diff [path...]", "Compare local and shared versions", cobra.ArbitraryArgs, run)
 	execution.StorageFlag(c)
-	c.Long = `Show differences from the shared file to your local file. Without paths, compare all local copies under this directory.
+	c.Flags().Bool("json", false, "Print a directory comparison and version as JSON")
+	c.Flags().Bool("literal", false, "Treat the path literally")
+	c.Long = `Compare shared and local versions. A directory shows changes by path. Select a file inside it for a text diff. Without paths, compare all local copies under this directory.
 
 External links are followed to regular files. The output may show secrets. Nothing is changed.`
 	c.Example = `stowaway diff .env
@@ -31,6 +33,9 @@ stowaway diff`
 }
 
 func run(args []string, opts execution.Options) (int, error) {
+	if opts.JSON && len(args) != 1 {
+		return 2, errors.New("Choose one directory for diff --json.")
+	}
 	p, err := worktree.Load(false)
 	if err != nil {
 		return 2, err
@@ -47,7 +52,7 @@ func run(args []string, opts execution.Options) (int, error) {
 	for _, key := range stored {
 		known[key] = true
 	}
-	keys, explicit, err := inspection.Select(p, args, known, false)
+	keys, explicit, err := inspection.Select(p, args, known, opts.Literal || opts.JSON)
 	if err != nil {
 		return 2, err
 	}
@@ -55,11 +60,40 @@ func run(args []string, opts execution.Options) (int, error) {
 	var problems []string
 	for _, key := range keys {
 		path := output.ScopedPath(p.Scope, key)
+		var shared string
+		if !known[key] && explicit[key] {
+			parent, e := p.Storage.DirectoryOwner(key)
+			if e != nil {
+				return 2, e
+			}
+			if parent != "" && known[parent] {
+				if owner, e := p.LinkedStore(parent); e != nil {
+					return 2, e
+				} else if owner == store {
+					compared++
+					continue
+				}
+				root, e := p.Storage.SnapshotPath(store, parent, false)
+				if e != nil {
+					return 2, e
+				}
+				sub, e := filepath.Rel(parent, key)
+				if e != nil {
+					return 2, e
+				}
+				shared, e = filesystem.CheckedPath(root, sub, false)
+				if e != nil {
+					return 2, e
+				}
+				known[key] = true
+			}
+		}
 		local, info, err := p.Inspect(key)
 		if err != nil {
 			problems = append(problems, path+": "+err.Error())
 			continue
 		}
+		work, link := local, ""
 		if info != nil && info.Mode()&os.ModeSymlink != 0 {
 			owner, err := p.LinkedStore(key)
 			if err != nil {
@@ -71,6 +105,10 @@ func run(args []string, opts execution.Options) (int, error) {
 				continue
 			}
 			if owner == "" && known[key] {
+				link, err = os.Readlink(work)
+				if err != nil {
+					return 2, err
+				}
 				local, err = filepath.EvalSymlinks(local)
 				if err == nil {
 					info, err = os.Lstat(local)
@@ -81,16 +119,37 @@ func run(args []string, opts execution.Options) (int, error) {
 				}
 			}
 		}
-		if !known[key] || info == nil || !info.Mode().IsRegular() {
+		if !known[key] || info == nil || (!info.Mode().IsRegular() && !info.IsDir()) {
 			if explicit[key] {
 				problems = append(problems, path+": Need both a local file and a shared version in "+store+". Check with\n"+hints.Status(path))
 			}
 			continue
 		}
-		shared, err := p.Storage.SnapshotPath(store, key, false)
+		if shared == "" {
+			shared, err = p.Storage.SnapshotPath(store, key, false)
+		}
 		if err != nil {
 			problems = append(problems, path+": "+err.Error())
 			continue
+		}
+		if info.IsDir() {
+			summary, version, e := directoryDiff(work, local, link, shared)
+			if e != nil {
+				return 2, e
+			}
+			if opts.JSON {
+				return 0, execution.WriteJSON(map[string]any{"schemaVersion": 1, "summary": summary, "version": version})
+			}
+			compared++
+			if summary != "" {
+				output.Heading(path + "/")
+				output.Say(summary)
+				changed++
+			}
+			continue
+		}
+		if opts.JSON {
+			return 2, errors.New("Use show --shared --json for files.")
 		}
 		different, err := compare(path, shared, local)
 		if err != nil {
@@ -101,6 +160,9 @@ func run(args []string, opts execution.Options) (int, error) {
 		if different {
 			changed++
 		}
+	}
+	if opts.JSON {
+		return 2, errors.New("Choose a local directory with an independent shared version.")
 	}
 	if len(problems) > 0 {
 		output.Failures("Could not compare", problems)
@@ -141,4 +203,34 @@ func compare(path, shared, local string) (bool, error) {
 	}
 	output.UnifiedDiff(string(data))
 	return true, nil
+}
+
+func directoryDiff(work, local, link, shared string) (string, string, error) {
+	version := func() (string, error) {
+		left, e := filesystem.TreeVersion(local, true)
+		if e != nil {
+			return "", e
+		}
+		right, e := filesystem.TreeVersion(shared, true)
+		if e != nil {
+			return "", e
+		}
+		return execution.DirectoryVersion(work, local, link, shared, left, right), nil
+	}
+	before, err := version()
+	if err != nil {
+		return "", "", err
+	}
+	summary, err := inspection.TreeSummary(local, shared)
+	if err != nil {
+		return "", "", err
+	}
+	after, err := version()
+	if err != nil {
+		return "", "", err
+	}
+	if after != before {
+		return "", "", execution.ErrStale
+	}
+	return summary, before, nil
 }

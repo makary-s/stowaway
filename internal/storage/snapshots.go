@@ -25,7 +25,10 @@ func (p *Catalog) Keys(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var keys []string
+	keys, err := p.DirectoryKeys(name)
+	if err != nil {
+		return nil, err
+	}
 	if blocked != "" {
 		// A file in another store can occupy the path of a working directory.
 		info, err := os.Lstat(blocked)
@@ -86,11 +89,29 @@ func (p *Catalog) SnapshotPath(store, key string, create bool) (string, error) {
 	if err = filesystem.ValidKey(key); err != nil {
 		return "", err
 	}
+	if live, err := p.IsDirectory(store, key); err != nil {
+		return "", err
+	} else if live {
+		return filepath.Join(p.directorySlot(p.ids[store], key), "content"), nil
+	}
+	if create {
+		if err := p.CheckFile(key); err != nil {
+			return "", err
+		}
+	}
 	return filesystem.CheckedPath(dir, filepath.Join(p.project, key), create)
 }
 
 func (p *Catalog) SnapshotOwner(normalized, key string) (string, error) {
 	for id, name := range p.names {
+		if normalized == filepath.Join(p.directorySlot(id, key), "content") {
+			if live, err := p.IsDirectory(name, key); err != nil {
+				return "", err
+			} else if live {
+				return name, nil
+			}
+			return "", nil
+		}
 		if normalized != filepath.Join(p.directory, id, p.project, key) {
 			continue
 		}

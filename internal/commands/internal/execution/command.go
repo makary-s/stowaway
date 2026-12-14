@@ -12,12 +12,13 @@ import (
 )
 
 type Options struct {
-	JSON, Literal, RestoreOnly  bool
-	Expect                      string
-	Report                      *Report
-	Mode, Storage               string
-	DryRun, Keep, Forget, Prune bool
-	Quiet, NoAutoShare          bool
+	Directories                                 map[string]bool
+	JSON, Literal, RestoreOnly, ReplaceSymlinks bool
+	Expect                                      string
+	Report                                      *Report
+	Mode, Storage                               string
+	DryRun, Keep, Forget, Prune                 bool
+	Quiet, NoAutoShare                          bool
 }
 
 type Handler func([]string, Options) (int, error)
@@ -122,6 +123,8 @@ func options(c *cobra.Command) (Options, error) {
 			opts.Literal = true
 		case "restore-only":
 			opts.RestoreOnly = true
+		case "replace-symlinks":
+			opts.ReplaceSymlinks = true
 		case "no-auto-share":
 			opts.NoAutoShare = true
 		case "quiet":

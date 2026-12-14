@@ -62,8 +62,8 @@ func configCommand() *cobra.Command {
 		}
 		output.Prose("The first run of stowaway or stowaway link in a project creates this file if missing.")
 		output.Rows("Automatic sharing", []output.Row{
-			{Name: "auto_share.enabled", Description: "Enable or disable sharing new ignored files"},
-			{Name: "auto_share.patterns", Description: "Project-relative globs, e.g. **/.env.local"},
+			{Name: "auto_share.enabled", Description: "Share matching ignored files and directories"},
+			{Name: "auto_share.patterns", Description: "Project-relative globs. End with / for whole directories."},
 		})
 		output.Rows("Try it", []output.Row{
 			{Name: "stowaway config --print-defaults", Description: "Print the default config as YAML"},

@@ -41,7 +41,7 @@ func (c *config) resolve(dir, cwd string, lookup Lookup) (Repository, bool, erro
 			return Repository{}, false, err
 		}
 		if matched {
-			c.Ignore, c.pluginDir = item.Ignore, folder
+			c.Ignore, c.pluginDir, c.tracked = item.Ignore, folder, item.Tracked
 			return repo, false, nil
 		}
 	}

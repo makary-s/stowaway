@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"stowaway/internal/filesystem"
 	"stowaway/internal/project"
@@ -45,19 +44,11 @@ func (p *Tree) LinkedStore(key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(path), target)
-	}
-	target = filepath.Clean(target)
-	if !strings.HasSuffix(target, "/"+p.Project+"/"+key) {
+	// Only exact absolute targets written by Stowaway establish ownership.
+	if !filepath.IsAbs(target) || target != filepath.Clean(target) {
 		return "", nil
 	}
-	parent, err := filesystem.Canonical(filepath.Dir(target))
-	if err != nil {
-		return "", err
-	}
-	normalized := filepath.Join(parent, filepath.Base(target))
-	return p.Storage.SnapshotOwner(normalized, key)
+	return p.Storage.SnapshotOwner(target, key)
 }
 
 func (p *Tree) Connected() ([]string, error) {

@@ -4,6 +4,7 @@ import (
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
+	"strings"
 )
 
 func failureText(path string, err error) string {
@@ -39,6 +40,9 @@ func describe(r result, _ string) batch.Description {
 		if r.preview {
 			shared = "would delete shared files from "
 		}
+	}
+	if r.directory {
+		shared = strings.Replace(shared, "files", "directories", 1)
 	}
 	action := "unlinked"
 	if r.keep {

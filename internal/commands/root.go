@@ -45,7 +45,7 @@ func Run(script, version string) int {
 		{"More", []*cobra.Command{stores, plugins, integrationsCmd, configCommand()}},
 	}
 	var root *cobra.Command
-	root = execution.Command(&code, "stowaway", "Share ignored files on this machine", checkCommand, func(_ []string, opts execution.Options) (int, error) {
+	root = execution.Command(&code, "stowaway", "Share ignored files and directories on this machine", checkCommand, func(_ []string, opts execution.Options) (int, error) {
 		p, err := worktree.Load(true)
 		if errors.Is(err, project.ErrOutside) {
 			return 0, root.Help()

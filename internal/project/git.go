@@ -13,6 +13,31 @@ import (
 	"strings"
 )
 
+func gitIgnoreCase(root string) (bool, error) {
+	cmd := exec.Command("git", "config", "--type=bool", "--get", "core.ignoreCase")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+		return false, fmt.Errorf("read Git core.ignoreCase: %w", err)
+	}
+	return strings.TrimSpace(string(out)) == "true", nil
+}
+
+func gitTracked(key string, fold bool) (*exec.Cmd, error) {
+	for part := range strings.SplitSeq(key, "/") {
+		if strings.EqualFold(part, ".git") {
+			return nil, errors.New("Cannot share a version control directory.")
+		}
+	}
+	// ls-files pathspec matching does not inherit core.ignoreCase.
+	magic := ":(literal)"
+	if fold {
+		magic = ":(literal,icase)"
+	}
+	return exec.Command("git", "--no-literal-pathspecs", "ls-files", "--cached", "--", magic+key), nil
+}
+
 func gitRepository(cwd string) (Repository, error) {
 	probe := exec.Command("git", "rev-parse", "--show-toplevel")
 	probe.Dir = cwd

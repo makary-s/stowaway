@@ -1,6 +1,10 @@
 package execution
 
-import "stowaway/internal/worktree"
+import (
+	"strings"
+
+	"stowaway/internal/worktree"
+)
 
 type Operation func(*worktree.Tree, []string, Options, func() bool) (int, error)
 
@@ -11,10 +15,14 @@ func Files(needRules bool, run Operation) Handler {
 		if err != nil {
 			return 2, err
 		}
+		opts.Directories = map[string]bool{}
 		for i, arg := range args {
 			key, err := Path(p.Root, arg)
 			if err != nil {
 				return 2, err
+			}
+			if strings.HasSuffix(arg, "/") {
+				opts.Directories[key] = true
 			}
 			args[i] = key
 		}

@@ -9,6 +9,7 @@ import (
 )
 
 type jsonFile struct {
+	Kind           string             `json:"kind"`
 	Path           string             `json:"path"`
 	Type           string             `json:"type"`
 	NeedsAttention bool               `json:"needsAttention"`
@@ -25,11 +26,11 @@ type jsonFile struct {
 // a hint for clients. Writers still inspect every path under the storage lock.
 func (s fileStatus) actions(store string, useDefault bool) []string {
 	actions := []string{}
-	if s.inspectErr != nil {
-		return actions
-	}
 	if s.kind == linkedFile {
 		return []string{"unlink", "unlinkKeep"}
+	}
+	if s.inspectErr != nil {
+		return actions
 	}
 	if s.kind == externalLink || s.kind == brokenLink {
 		actions = append(actions, "revealTarget")
@@ -76,7 +77,11 @@ func writeJSON(p *worktree.Tree, inv *inventory, files []fileStatus) error {
 				version = execution.ImportVersion(s.target, source)
 			}
 		}
-		items = append(items, jsonFile{
+		kind := "file"
+		if s.tree {
+			kind = "directory"
+		}
+		items = append(items, jsonFile{Kind: kind,
 			ImportVersion: version,
 			Path:          output.ScopedPath(p.Scope, s.key), Type: s.kind.statusType(), NeedsAttention: s.category() == needsAttention,
 			Ignored: s.ignored, Stored: s.stored || s.kind == linkedFile, Store: s.owner, Target: s.target,

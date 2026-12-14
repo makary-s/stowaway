@@ -46,6 +46,32 @@ func (p *Catalog) Create(name, original string) error {
 		if err := copyStoreTree(source, target); err != nil {
 			return err
 		}
+		root := p.directoryRoot(p.ids[original])
+		if err := filesystem.CheckDirectories(p.directory, root); err != nil {
+			return err
+		}
+		if info, err := filesystem.Entry(root); err != nil {
+			return err
+		} else if info != nil {
+			dst := p.directoryRoot(id)
+			if err := filesystem.CheckDirectories(p.directory, filepath.Dir(dst)); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+				return err
+			}
+			if err := os.Mkdir(dst, 0700); err != nil {
+				return err
+			}
+			defer func() {
+				if !published {
+					os.RemoveAll(dst)
+				}
+			}()
+			if err := p.cloneDirectories(original, id); err != nil {
+				return err
+			}
+		}
 	}
 	p.state.Names = append(p.state.Names, namedStore{name, id})
 	if err := p.save(); err != nil {

@@ -59,6 +59,7 @@ func (s *session) reminder(p *worktree.Tree) (string, error) {
 		return "", err
 	}
 	count := 0
+	hasDirectory := false
 	fresh := false
 	// Only forget a previous reminder after observing the path again. A
 	// neighbouring scope can select a different store for the same key.
@@ -87,6 +88,16 @@ func (s *session) reminder(p *worktree.Tree) (string, error) {
 		if !ignored {
 			continue
 		}
+		tree, err := p.Storage.IsDirectory(owner, key)
+		if err != nil {
+			return "", err
+		}
+		if tree {
+			if p.CheckDirectory(key) != nil {
+				continue
+			}
+			hasDirectory = true
+		}
 		dir, err := p.Storage.StoreDir(owner)
 		if err != nil {
 			return "", err
@@ -103,6 +114,12 @@ func (s *session) reminder(p *worktree.Tree) (string, error) {
 	files := "files"
 	if count == 1 {
 		files = "file"
+	}
+	if hasDirectory {
+		files = "items"
+		if count == 1 {
+			files = "directory"
+		}
 	}
 	return fmt.Sprintf("%d missing %s · stowaway status --type missing", count, files), nil
 }

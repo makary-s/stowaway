@@ -52,12 +52,12 @@ def exercise(base):
     assert b"Target: ~/external" in cli(b, "status", names[1])
     local = cli(b, "status", "services/", "--type=local")
     assert b"services/api/key.local" in local and b"secret.local" not in local
-    assert b"Need attention 0" in local and b"--use-shared services/api/key.local" in local
+    assert b"Need attention 0" in local and b"--replace-symlinks" in local and b"stowaway diff services/api/key.local" in local
     cli(b, "status", "--type", "local", "--issues", "--quiet", code=1)
     assert b"No files match" in cli(b, "status", "--type", "broken")
     cli(b, "status", "--type", "typo", code=2)
     preview = cli(b, "link", "--dry-run")
-    assert b"--use-local services/api/key.local" in preview
+    assert b"--replace-symlinks" in preview
     assert b"+local" in cli(b, "diff", "services/*/key.local")
     assert b"+local" in cli(b, "diff")
     target.unlink()
@@ -78,6 +78,8 @@ def exercise(base):
     cli(b, "link", "--use-local", "--dry-run")
     assert (a / names[1]).read_text() == "shared" and not (b / names[2]).exists()
     cli(b, "link", "--use-local")
+    assert (b / names[1]).resolve() == target and (a / names[1]).read_text() == "shared"
+    cli(b, "link", "--use-local", "--replace-symlinks")
     assert (a / names[1]).read_text() == "external" and (b / names[2]).is_symlink()
     assert not unknown.is_symlink() and b"new.local" not in cli(a, "status")
     cli(b, "unlink", names[1], names[2])
@@ -88,6 +90,8 @@ def exercise(base):
     cli(b, "link", "--use-shared", "--dry-run")
     assert (b / names[1]).resolve() == target
     cli(b, "link", "--use-shared")
+    assert (b / names[1]).resolve() == target
+    cli(b, "link", "--use-shared", "--replace-symlinks")
     assert (b / names[1]).resolve() == (a / names[1]).resolve()
     assert target.read_text() == "different" and unknown.read_text() == "private"
     cli(b, "unlink", *names)

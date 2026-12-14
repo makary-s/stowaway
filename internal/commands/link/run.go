@@ -10,6 +10,7 @@ import (
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/hints"
+	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
@@ -28,6 +29,18 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 	if opts.Storage != "" {
 		arg = "-s " + output.Arg(opts.Storage) + " " + arg
 	}
+	if parent, e := p.Storage.DirectoryOwner(key); e != nil {
+		return change{}, e
+	} else if parent != "" {
+		owner, e := p.LinkedStore(parent)
+		if e != nil {
+			return change{}, e
+		}
+		if owner == store {
+			return change{actionName: "covered", plan: plan{key: key}}, nil
+		}
+		return change{}, fmt.Errorf("Part of shared directory %s/. Link that directory instead.", parent)
+	}
 	if owner, err := p.BrokenStore(key); err != nil {
 		return change{}, err
 	} else if owner != "" {
@@ -44,8 +57,10 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 	if opts.Literal && opts.Prune {
 		return change{}, errors.New("Not a broken Stowaway link. Check stowaway status.")
 	}
-	a, err := inspect(p, store, key)
+	a, err := inspect(p, store, key, opts)
 	switch {
+	case errors.Is(err, errExternal):
+		return change{}, fmt.Errorf("%w. To redirect it, add --replace-symlinks to --use-shared or --use-local. Preview with --dry-run.", errExternal)
 	case errors.Is(err, errNotIgnored):
 		rules := "the configured ignore rules"
 		if len(p.IgnoreFiles) > 0 {
@@ -56,6 +71,9 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		return change{}, fmt.Errorf("No local or shared file found. Check the path and store with\n%s", hints.Status(path))
 	case err != nil:
 		return change{}, err
+	}
+	if opts.Directories[key] && !a.tree {
+		return change{}, errors.New("Expected a directory. Remove the trailing / to link a file.")
 	}
 	c := change{plan: a, actionName: a.action, expected: opts.Expect}
 	if strings.HasPrefix(opts.Expect, "import:") {
@@ -73,16 +91,13 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		if a.action != "overwrite" && a.action != "preserve" {
 			return change{}, execution.ErrStale
 		}
-		if err := a.checkVersion(opts.Expect, a.source, a.snap); err != nil {
+		if a.tree {
+			if opts.Expect != execution.DirectoryVersion(a.work, a.source, a.link, a.snap, a.localVersion, a.sharedVersion) {
+				return change{}, execution.ErrStale
+			}
+		} else if err := a.checkVersion(opts.Expect, a.source, a.snap); err != nil {
 			return change{}, err
 		}
-	}
-	if a.link != "" && opts.Mode == "" {
-		message := hints.Local(path, opts.Storage)
-		if a.action == "create" {
-			message = "Preview importing its contents with\nstowaway link --use-local --dry-run " + arg
-		}
-		return change{}, errors.New("External link kept. The original target stays in place.\n" + message)
 	}
 	if a.action == "overwrite" && opts.Mode == "" {
 		return change{}, execution.Problem{Code: "conflict", Message: hints.Conflict(path, opts.Storage)}
@@ -101,6 +116,9 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 }
 
 func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool) error {
+	if c.tree {
+		return c.applyTree(p, store, replaced)
+	}
 	switch c.actionName {
 	case "prune":
 		owner, err := p.BrokenStore(c.key)
@@ -112,7 +130,7 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 		}
 		return filesystem.Unlink(c.work, c.link)
 	case "replace":
-		current, err := inspect(p, store, c.key)
+		current, err := inspect(p, store, c.key, execution.Options{ReplaceSymlinks: c.link != ""})
 		if err != nil {
 			return err
 		}
@@ -191,6 +209,12 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			failed(key, err)
 			continue
 		}
+		for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
+			if plans[parent].tree {
+				failed(key, fmt.Errorf("Already selected parent directory %s/. Choose the directory or individual files.", parent))
+				break
+			}
+		}
 		plans[key] = c
 		if c.work != "" && c.actionName != "linked" {
 			replaced[c.work] = true
@@ -216,6 +240,27 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 	}
 	code, err := batch.Run(p.Scope, "link", keys, true, stop, func(key string) (string, error) {
 		c := plans[key]
+		if c.tree && !opts.JSON && (c.actionName == "replace" || c.actionName == "overwrite") {
+			before, after := c.source, c.snap
+			side := "local"
+			if c.actionName == "overwrite" {
+				side = "shared"
+				before, after = after, before
+			}
+			path := output.Arg(output.ScopedPath(p.Scope, key) + "/")
+			if c.link != "" && c.actionName == "replace" {
+				output.Warn("Redirecting the external link at " + path + ". Its target stays in place.")
+			} else if opts.DryRun {
+				summary, err := inspection.TreeSummary(after, before)
+				if err != nil {
+					return "", err
+				}
+				output.Heading("Would replace the entire " + side + " directory " + path)
+				output.Say(strings.TrimSuffix(summary, "\n"))
+			} else {
+				output.Warn("Replacing the entire " + side + " directory " + path + ". Contents are not merged.")
+			}
+		}
 		if !opts.DryRun && c.work != "" {
 			if err := c.applyTo(p, store, replaced); err != nil {
 				return "", err

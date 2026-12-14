@@ -95,7 +95,7 @@ func Stored(p *worktree.Tree) (*Inventory, error) {
 		if err == nil && info != nil && info.Mode()&os.ModeSymlink != 0 {
 			info, err = os.Stat(filepath.Join(p.Root, key))
 		}
-		if err == nil && info != nil && info.Mode().IsRegular() {
+		if err == nil && info != nil && (info.Mode().IsRegular() || info.IsDir()) {
 			paths[key] = true
 		}
 	}

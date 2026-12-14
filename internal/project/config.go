@@ -20,8 +20,9 @@ type Config struct {
 	AutoShare                       []string
 	Ignored                         func(string) (bool, error)
 	newConfig, pluginDir            string
+	tracked                         stringList
 	rules                           yaml.Node
-	git                             bool
+	git, fold                       bool
 }
 
 // YAML decoding into []string silently converts numbers and booleans.
@@ -46,6 +47,7 @@ func (list *stringList) UnmarshalYAML(node *yaml.Node) error {
 
 type config struct {
 	pluginDir string
+	tracked   stringList
 	AutoShare struct {
 		Enabled  bool
 		Patterns stringList
@@ -164,7 +166,7 @@ func Resolve(lookup Lookup) (*Config, error) {
 	if cfg.AutoShare.Enabled {
 		patterns = cfg.AutoShare.Patterns
 	}
-	return &Config{newConfig: newConfig, AutoShare: patterns, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, pluginDir: cfg.pluginDir, git: git}, nil
+	return &Config{newConfig: newConfig, AutoShare: patterns, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, pluginDir: cfg.pluginDir, git: git, tracked: cfg.tracked}, nil
 }
 
 func (c *Config) LoadRules() error {
@@ -186,7 +188,14 @@ func (c *Config) LoadRules() error {
 		}
 		ignore.Command[0] = path
 	}
-	ignored, err := selection.New(c.Root, ignore.Files, ignore.Command, c.git)
+	if c.git {
+		fold, err := gitIgnoreCase(c.Root)
+		if err != nil {
+			return err
+		}
+		c.fold = fold
+	}
+	ignored, err := selection.New(c.Root, ignore.Files, ignore.Command, c.fold)
 	if err != nil {
 		return err
 	}

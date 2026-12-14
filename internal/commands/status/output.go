@@ -40,6 +40,11 @@ type hintContext struct {
 func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) string {
 	arg := output.Arg(path)
 	switch {
+	case s.inspectErr != nil && s.tree:
+		if s.kind == linkedFile {
+			return "Edits are still shared. To keep a local directory, run\nstowaway unlink --keep " + arg
+		}
+		return ""
 	case s.kind == unknown:
 		return "Check access to the file and its parent directories."
 	case s.kind == obsoleteLink:
@@ -85,7 +90,11 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			}
 		}
 		return message
-	case (s.kind == regularFile || s.kind == externalLink) && s.stored:
+	case s.kind == externalLink && s.stored:
+		return hints.External + "\nCompare the versions with\nstowaway diff " + arg
+	case s.tree && s.kind == regularFile && s.stored:
+		return "Compare the entire directory before replacing either version.\nstowaway diff " + arg
+	case s.kind == regularFile && s.stored:
 		selector := ""
 		if s.otherStore || ctx.multipleStores {
 			if strings.HasPrefix(s.owner, "-") {
@@ -112,9 +121,11 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		}
 		return "Contents match. Edits stay here until you reconnect with\nstowaway link" + selector + " " + arg
 	case s.kind == externalLink:
-		return "The target stays in place. Preview importing its contents with\nstowaway link --use-local --dry-run " + arg
+		return "The target stays in place. Preview importing its contents with\nstowaway link --use-local --replace-symlinks --dry-run " + arg
 	case ctx.multipleStores:
 		return "Run this command inside a directory that uses just one store.\nstowaway status"
+	case s.kind == missing && s.stored && s.tree:
+		return "Restore this directory with\nstowaway link " + arg
 	case s.kind == missing && s.stored:
 		if ctx.onePath {
 			return "Restore this file with\nstowaway link " + arg
@@ -123,6 +134,9 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 	case s.kind == missing:
 		return "No local or shared file here. Check the path and available stores.\nstowaway storage"
 	default:
+		if s.tree {
+			return "To share this entire directory, run\nstowaway link " + arg
+		}
 		return "To share this file, run\nstowaway link " + arg
 	}
 }
@@ -140,6 +154,9 @@ func (c category) marker() output.GroupMarker {
 
 func printFile(p *worktree.Tree, s fileStatus) {
 	display := output.ScopedPath(p.Scope, s.key)
+	if s.tree {
+		display += "/"
+	}
 	output.Result(output.Code(display)+" · "+s.title(), s.category().marker())
 	if s.inspectErr != nil {
 		output.Say("  " + s.inspectErr.Error())

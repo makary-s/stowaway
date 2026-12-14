@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -76,7 +77,7 @@ func (a plan) publish(p *worktree.Tree, store, expected string) error {
 }
 
 func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool, expected string) error {
-	current, err := inspect(p, store, a.key)
+	current, err := inspect(p, store, a.key, execution.Options{ReplaceSymlinks: a.link != ""})
 	if err != nil {
 		return err
 	}

@@ -1,16 +1,21 @@
 # Broken links and interrupted commands
 
-## Forget a shared file
+## Forget a shared file or directory
 
 `stowaway unlink .env` leaves the shared version available for a later `link`.
 `stowaway unlink .env --forget` deletes it immediately, possibly removing the
 last copy. Preview with `stowaway unlink .env --keep --forget --dry-run`.
-Forgetting requires explicit files and can address a stored file even when
+Forgetting requires explicit paths and can address a stored object even when
 its local link is absent. Ordinary local files are preserved. A later run can [automatically share](configuration.md#automatic-sharing)
 a retained copy again if it matches your rules.
 
+**For a directory, `--forget` removes the entire shared tree.** Preview
+`stowaway unlink .claude/commands --keep --forget --dry-run` before keeping
+an independent copy here. If someone added symlinks or special files inside
+the shared tree, move them out before using `--keep` or `--forget`.
+
 Other working copies can have broken links until you visit them. Creating
-the shared file again at the same path reconnects surviving links. Writing
+the same kind of object again at the same path reconnects surviving links. Writing
 through a broken link can also recreate the shared file.
 
 Run `stowaway status --type broken` to inspect broken links. Preview cleanup
@@ -18,7 +23,8 @@ with `stowaway link --prune --no-auto-share --dry-run`. Removing `--dry-run`
 also restores missing files. Limit cleanup to
 one path with `stowaway link .env --prune`. Stowaway checks the store, project,
 relative path and target before cleanup. Forget leaves parent directories
-in storage so only corresponding working directories need inspection. If a
+for files and a small path record for shared directories. These let Stowaway
+find broken links without scanning the whole working copy. If a
 storage directory disappears, restore access before cleaning up links.
 
 ## Interruptions and recovery
@@ -26,13 +32,15 @@ storage directory disappears, restore access before cleaning up links.
 Stowaway expands explicit `link` globs before taking the writer lock.
 It searches for `auto_share` matches under the lock during a write.
 Interrupting selection before the first write leaves working files untouched. During a batch
-write, SIGINT or SIGTERM finishes the current file, prints the completed paths
+write, SIGINT or SIGTERM finishes the current file or directory, prints the completed paths
 and stops. Repeat the command to continue. Exit codes are 130 for SIGINT and
 143 for SIGTERM.
 
 Concurrent writers use a nonblocking OS lock on the persistent regular file
 `.stowaway/writer.lock` in the storage directory. The kernel releases the lock
 when the process exits, including after SIGKILL. Leave that file in place.
+The lock covers Stowaway writers only. Pause other programs editing the
+directory before replacing a whole tree.
 
 A forced kill cannot print a summary or finish cleanup. The CLI stages a
 complete entry before replacing an existing file or link via atomic exchange.

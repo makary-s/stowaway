@@ -1,8 +1,8 @@
 # Stowaway for Visual Studio Code
 
 Open a working copy and choose **Restore All** to reconnect missing shared
-files. **Show Files** lets you review them first. Restoring leaves local
-files alone and skips automatic sharing.
+files and folders. **Show Missing** lets you review them first. Restoring
+leaves existing local items alone and skips automatic sharing.
 
 Install the [Stowaway CLI](https://github.com/makary-s/stowaway/blob/main/docs/installation.md)
 with JSON schema 1 support on the machine where the workspace runs. For
@@ -29,17 +29,24 @@ extension without changing shared files, run `stowaway integrations remove vscod
 
 - Open **Stowaway: Show Status** from the Command Palette or click the
   status bar item. Search by file name or directory.
-- Right-click an ignored file in Explorer and select **Stowaway → Manage File**.
-  Choose **Link File** to share a new file. **Unlink and Keep Local Copy**
-  makes future edits independent. **Unlink File** removes the local link.
+- Right-click an ignored file or folder in Explorer and select
+  **Stowaway → Manage File or Folder**. Choose **Link** to share it.
+  A shared folder uses one link. Files you create or delete inside it
+  change in every connected working copy. **Unlink and Keep Local Copy**
+  makes future edits independent. **Unlink** removes the local link.
 - In a comparison, the shared file is read-only on the left. Save or revert
   local edits and compare again before choosing **Use Local Version** or
   **Use Shared Version** in the editor toolbar. Review the confirmation carefully.
   A comparison can expose secrets, including the contents of external symlinks.
+- For folders, **Compare with Shared Version** opens a read-only summary.
+  Choosing a version replaces the entire folder without merging. Save or revert
+  unsaved changes in nested files before continuing.
+- Replacing an external link requires a separate confirmation. The original
+  target stays in place. The extension leaves nested external links protected.
 - **Stowaway: Refresh** checks for changes made in another program. Returning
   to the editor also refreshes the state. Each open folder has its own scope.
 
-Explorer shows 🎟 for linked files and ! for issues. Customize this with
+Explorer shows 🎟 for linked files and folders and ! for issues. Customize this with
 `stowaway.fileDecorations`. Set `stowaway.statusBar` to `issues` (default),
 `always` or `never`. Disable missing-file reminders with
 `stowaway.notifications.missingFiles`. Project rules and stores come from

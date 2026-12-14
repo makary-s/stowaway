@@ -1,7 +1,7 @@
 const { createHash, randomUUID } = require('node:crypto')
 const { readFile } = require('node:fs/promises')
 const path = require('node:path')
-const { Uri, TabInputTextDiff, commands, window, workspace } = require('vscode')
+const { Uri, TabInputText, TabInputTextDiff, commands, window, workspace } = require('vscode')
 const { run, storeFlag } = require('./cli')
 
 const SCHEME = 'stowaway-shared'
@@ -19,6 +19,10 @@ function comparisons(context) {
   const versions = new Map()
   function active() {
     const input = window.tabGroups.activeTabGroup.activeTab?.input
+    if (input instanceof TabInputText) {
+      const version = versions.get(input.uri.toString())
+      if (version?.file.kind === 'directory') return version
+    }
     if (!(input instanceof TabInputTextDiff)) return
     const version = versions.get(input.original.toString())
     if (version && input.modified.fsPath === version.local.fsPath) return version
@@ -34,7 +38,7 @@ function comparisons(context) {
     workspace.registerTextDocumentContentProvider(SCHEME, {
       provideTextDocumentContent(uri) {
         const version = versions.get(uri.toString())
-        if (!version) throw new Error('Comparison expired. Compare this file again.')
+        if (!version) throw new Error('Comparison expired. Compare again.')
         return version.content
       }
     }),
@@ -46,8 +50,12 @@ function comparisons(context) {
     window.onDidChangeActiveTextEditor(update)
   )
 
-  async function open(cwd, file, project) {
-    const local = Uri.file(path.join(cwd, file.path))
+  async function compare(cwd, file, local) {
+    if (file.kind === 'directory') {
+      const data = await run(cwd, ['diff', '--json', '--literal', ...storeFlag(file.store), '--', file.path])
+      if (!data.version || typeof data.summary !== 'string') throw new Error('Update Stowaway to compare folders.')
+      return { token: data.version, content: data.summary }
+    }
     const data = await run(cwd, ['show', '--shared', '--json', ...storeFlag(file.store), '--', file.path])
     const buffer = await readFile(local.fsPath)
     const doc = await workspace.openTextDocument(local)
@@ -55,15 +63,23 @@ function comparisons(context) {
         doc.isDirty || doc.getText() !== text(buffer)) {
       throw new Error('Save or reload the local file, then compare again.')
     }
+    return { token: data.version, content: text(Buffer.from(data.content, 'base64')) }
+  }
 
+  async function open(cwd, file, project) {
+    const local = Uri.file(path.join(cwd, file.path))
+    const data = await compare(cwd, file, local)
     // Only the random ID and file name appear in VS Code history.
-    const name = path.basename(file.path)
+    const name = path.basename(file.path) + (file.kind === 'directory' ? '.diff' : '')
     const shared = Uri.from({ scheme: SCHEME, path: '/' + randomUUID() + '/' + name })
-    const version = { cwd, local, file, project, token: data.version, content: text(Buffer.from(data.content, 'base64')) }
-    versions.set(shared.toString(), version)
-    const title = name + ' · Shared (' + file.store + ') ↔ ' + (file.target || 'Local')
+    versions.set(shared.toString(), { cwd, local, file, project, ...data })
     try {
-      await commands.executeCommand('vscode.diff', shared, local, title)
+      if (file.kind === 'directory') {
+        await window.showTextDocument(await workspace.openTextDocument(shared))
+      } else {
+        const title = name + ' · Shared (' + file.store + ') ↔ ' + (file.target || 'Local')
+        await commands.executeCommand('vscode.diff', shared, local, title)
+      }
       update()
     } catch (error) {
       versions.delete(shared.toString())

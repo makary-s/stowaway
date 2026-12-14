@@ -24,8 +24,11 @@ type switchPath struct {
 	path, previous, next, key string
 }
 
-func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (switchPath, error) {
-	next := filepath.Join(targetRoot, p.Project, key)
+func prepareSwitch(p *worktree.Tree, key, target, current string) (switchPath, error) {
+	next, err := p.Storage.SnapshotPath(target, key, false)
+	if err != nil {
+		return switchPath{}, err
+	}
 	if err := filesystem.CheckDirectories(p.Directory, filepath.Dir(next)); err != nil {
 		return switchPath{}, err
 	}
@@ -43,7 +46,26 @@ func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (s
 	if snapshot == nil {
 		return switchPath{}, errMissing
 	}
-	if !snapshot.Mode().IsRegular() {
+	dir, err := p.Storage.IsDirectory(target, key)
+	if err != nil {
+		return switchPath{}, err
+	}
+	oldDir, err := p.Storage.IsDirectory(current, key)
+	if err != nil {
+		return switchPath{}, err
+	}
+	if dir != oldDir {
+		return switchPath{}, errors.New("source and target have different types")
+	}
+	if dir {
+		if _, err := filesystem.TreeVersion(next, false); err != nil {
+			return switchPath{}, err
+		}
+		if err := p.CheckDirectory(key); err != nil {
+			return switchPath{}, err
+		}
+	}
+	if !dir && !snapshot.Mode().IsRegular() {
 		return switchPath{}, errors.New("target snapshot is not a regular file")
 	}
 	path := filepath.Join(p.Root, key)
@@ -63,7 +85,7 @@ func prepareSwitch(p *worktree.Tree, key, target, targetRoot, current string) (s
 }
 
 func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, error) {
-	root, err := p.Storage.StoreDir(target)
+	_, err := p.Storage.StoreDir(target)
 	if err != nil {
 		return 2, err
 	}
@@ -89,7 +111,7 @@ func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, er
 				continue
 			}
 			var item switchPath
-			item, err = prepareSwitch(p, key, target, root, current)
+			item, err = prepareSwitch(p, key, target, current)
 			if err == nil {
 				updates = append(updates, item)
 				continue

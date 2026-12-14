@@ -17,9 +17,10 @@ import (
 )
 
 func New(code *int) *cobra.Command {
-	c := execution.Command(code, "link [file...]", "Share files or restore missing links", cobra.ArbitraryArgs, execution.Mutation(handle))
+	c := execution.Command(code, "link [path...]", "Share files or restore missing links", cobra.ArbitraryArgs, execution.Mutation(handle))
 	execution.StorageFlag(c)
 	execution.JSONFlag(c)
+	c.Flags().Bool("replace-symlinks", false, "Allow a direction flag to replace external links, including links inside displaced directories")
 	c.Flags().Bool("use-local", false, "Replace shared contents in every linked copy")
 	c.Flags().Bool("use-shared", false, "Discard local edits and use the shared version")
 	c.Flags().Bool("prune", false, "Remove broken Stowaway links")
@@ -27,9 +28,9 @@ func New(code *int) *cobra.Command {
 	c.Flags().Bool("restore-only", false, "Restore only the named missing files, leaving existing files alone")
 	c.Flags().StringArray("expect", nil, "Require a version from show --shared --json or absent for a new file")
 	DefaultFlags(c)
-	c.Long = `Link ignored files to share edits across working copies. Quote patterns so Stowaway expands them.
+	c.Long = `Link an ignored file or an entire directory with one symlink. Quote globs. Use a trailing / to match directories and ** to match individual files.
 
-Without paths, restore missing files and auto-share new ignored files matching your config. Existing local versions and external links stay in place. Direction flags apply to all ignored files already in the store under this directory. Use --dry-run to preview changes.`
+Without paths, restore missing files and auto-share new ignored files matching your config. Existing local versions and external links stay in place. Direction flags apply to all ignored files already in the store under this directory. Replacing a directory replaces its entire tree. External links are protected unless you add --replace-symlinks. Use --dry-run to preview changes.`
 	c.Example = "stowaway link .env\nstowaway link\nstowaway link --use-shared 'services/*/.env'\nstowaway link --use-local --dry-run"
 	return c
 }
@@ -48,6 +49,9 @@ func handle(args []string, opts execution.Options) (int, error) {
 }
 
 func Run(p *worktree.Tree, args []string, opts execution.Options, setup bool) (int, error) {
+	if opts.ReplaceSymlinks && opts.Mode == "" {
+		return 2, errors.New("Choose --use-local or --use-shared with --replace-symlinks.")
+	}
 	if opts.RestoreOnly {
 		if opts.Mode != "" || opts.Prune || opts.Expect != "" {
 			return 2, errors.New("--restore-only cannot replace versions or remove links.")
@@ -68,6 +72,7 @@ func Run(p *worktree.Tree, args []string, opts execution.Options, setup bool) (i
 			return 2, err
 		}
 	}
+	opts.Directories = map[string]bool{}
 	keys, problems, source, err := selectPaths(p, args, opts)
 	if err != nil {
 		return 2, err
@@ -122,6 +127,9 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 				problems = append(problems, arg+": "+err.Error())
 				continue
 			}
+			if strings.HasSuffix(arg, "/") {
+				opts.Directories[key] = true
+			}
 			keys = append(keys, key)
 		}
 		slices.Sort(keys)
@@ -151,7 +159,14 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 			return nil, nil, "", err
 		}
 	}
-	keys, failures := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared")
+	var directories []string
+	if source != "" && opts.Mode == "use-shared" {
+		directories, err = p.Storage.DirectoryKeys(source)
+		if err != nil {
+			return nil, nil, "", err
+		}
+	}
+	keys, failures := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared", directories, opts.Directories)
 	problems := make([]string, 0, len(failures))
 	for _, failure := range failures {
 		problems = append(problems, failure.Argument+": "+failure.Err.Error())

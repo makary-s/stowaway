@@ -58,6 +58,9 @@ func (n *node) print(prefix string, multiple, single bool) {
 }
 
 func (s fileStatus) row(prefix, path string, multiple bool) string {
+	if s.tree {
+		path += "/"
+	}
 	line := prefix + s.category().marker().Symbol() + " " + path
 	switch s.kind {
 	case regularFile, externalLink:
@@ -109,13 +112,19 @@ func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inve
 		}
 		return state
 	}
+	dirs := 0
 	for i, s := range files {
+		if s.tree {
+			dirs++
+		}
 		root.add(output.ScopedPath(p.Scope, s.key), &files[i])
 		counts[label{s.kind.statusType(), s.category()}]++
 		groups[group(s.fileState)]++
 	}
 	if filter.issues {
 		output.Heading(fmt.Sprintf("Issues %d", attention))
+	} else if dirs > 0 {
+		output.Heading(fmt.Sprintf("Files %d · Directories %d · Need attention %d", len(files)-dirs, dirs, attention))
 	} else {
 		output.Heading(fmt.Sprintf("Files %d · Need attention %d", len(files), attention))
 	}
@@ -133,7 +142,7 @@ func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inve
 	output.Say("")
 	seen := map[string]bool{}
 	for _, s := range files {
-		if s.kind == linkedFile && s.ignored {
+		if s.kind == linkedFile && s.ignored && s.inspectErr == nil {
 			continue
 		}
 		path := output.ScopedPath(p.Scope, s.key)

@@ -1,6 +1,6 @@
 # <img src="editors/vscode/media/stowaway.svg" width="36" height="36" align="absmiddle" alt=""> Stowaway
 
-**Share ignored files across Git worktrees on the same machine.**
+**Share ignored files and directories across Git worktrees on the same machine.**
 
 Your new worktree has the code, but it's missing your `.env` and local settings.
 Once you've shared them from your first worktree, run `stowaway` in the new one.
@@ -19,8 +19,8 @@ Use `stowaway --no-auto-share` to restore links without adding new files.
 
 ## How it works
 
-Stowaway keeps one file per shared path in a local store. Each working copy
-uses a symbolic link to reach that file. Edits are visible immediately through
+Stowaway keeps one copy of each shared file or directory in a local store.
+Each working copy reaches it through a symbolic link. Edits are visible through
 every link. Stowaway doesn't upload the files or commit them to Git.
 
 ```text
@@ -90,9 +90,10 @@ if it's missing. The [default patterns](internal/project/defaults.yaml) include
 environment files, Compose overrides and Terraform settings. Existing configs
 stay untouched. Without `auto_share`, automatic sharing stays off.
 
-Automatic sharing requires an ignored regular file, a matching pattern and
-no stored version at that path. It skips symlinks. Giving `link` explicit
-paths or globs limits the operation to your selection.
+The default patterns select ignored regular files. To share whole directories,
+add [patterns ending in `/`](docs/configuration.md#automatic-sharing).
+Automatic sharing skips symlinks and paths already in the store. Giving
+`link` explicit paths or globs limits the operation to your selection.
 
 Run `stowaway config` to find your file or `stowaway config --print-defaults`
 to see the template. Set `auto_share.enabled` to `false` to disable discovery
@@ -105,10 +106,18 @@ while keeping your patterns.
 | Restore links, share matching files and see remaining issues | `stowaway` |
 | Link files without the follow-up issue report | `stowaway link` |
 | Share or restore one file | `stowaway link .env` |
+| Share a whole directory through one link | `stowaway link .claude/commands/` |
 | Inspect one file and see next steps | `stowaway status .env` |
 | Show only paths that need attention | `stowaway status --issues` |
 | Find the config file and see available settings | `stowaway config` |
 | List stores and their locations | `stowaway storage` |
+
+## Share a directory
+
+Use `stowaway link .claude/commands/` to share a whole tree. Adding or deleting
+a file in it immediately affects every linked worktree. The directory and its
+replacement symlink must both be ignored. The tree must be free of tracked
+files and nested symlinks. [See the directory rules and globs](docs/files.md#directories).
 
 ## Choose between two versions
 
@@ -120,9 +129,11 @@ to compare them. The output can reveal secrets. Choose one direction.
 | Local | `stowaway link .env --use-local` | Replace the shared contents for every linked copy |
 | Shared | `stowaway link .env --use-shared` | Discard local edits and reconnect this copy |
 
-Add `--dry-run` to preview either choice.
+Add `--dry-run` to preview either choice. **For directories either choice
+replaces an entire tree.** Stowaway protects [external symlinks](docs/files.md#external-symlinks)
+unless you explicitly allow replacement with `--replace-symlinks`.
 
-## Unlink a file
+## Unlink a file or directory
 
 | Command | In this worktree | In the store |
 | --- | --- | --- |
@@ -132,6 +143,7 @@ Add `--dry-run` to preview either choice.
 | `stowaway unlink .env --forget` | Remove the link | Delete the file |
 
 **`--forget` can delete the last copy and break links in other worktrees.**
+For a directory, `--keep` copies the whole tree and `--forget` deletes the shared tree.
 A retained local copy can be shared again if it still matches your rules.
 
 ## Integrations
@@ -151,8 +163,10 @@ and after detected branch switches. The hook never restores files.
 WARN [stowaway] 1 missing file · stowaway status --type missing
 ```
 
-VS Code offers to restore missing files when you open a working copy.
-Review them with **Stowaway: Show Status** or compare versions from Explorer.
+VS Code offers to restore missing files and folders when you open a working copy.
+Review them with **Stowaway: Show Status** or use **Stowaway → Manage File or
+Folder…** in Explorer to compare versions. A folder comparison lists changes
+across the tree.
 The installer uses `gh` and `code` to fetch the latest stable extension
 from GitHub Releases. To install from a checkout, run `./editors/vscode/install-dev.sh`.
 

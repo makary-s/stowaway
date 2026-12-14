@@ -26,6 +26,7 @@ func Conflict(path, store string) string {
 	return "Local and shared versions differ. Both were kept.\n" + Local(path, store)
 }
 
+const External = "External links may belong to another tool. To replace them, add --replace-symlinks to --use-shared or --use-local. Preview with --dry-run."
 const BrokenExternal = "The external target is missing. Restore it or fix the link. Stowaway will leave it in place."
 const OutsideRules = "Only ignored files can be shared. Check your project's ignore rules."
 
@@ -56,7 +57,7 @@ func Local(path, store string) string {
 		suffix += " [file...]"
 	}
 	message := "No action needed to keep local files.\nCompare local and shared versions (may show secrets)\nstowaway diff" + suffix +
-		"\nDiscard local edits or redirect links to shared files\nstowaway link --use-shared" + suffix +
+		"\nDiscard local edits and use shared versions\nstowaway link --use-shared" + suffix +
 		"\nReplace shared contents in every linked copy\nstowaway link --use-local" + suffix
 	if path == "" {
 		message += "\nOmit paths for all shared files under this directory, or quote a glob."

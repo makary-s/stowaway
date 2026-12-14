@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
+
 	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
@@ -33,22 +36,22 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 	keys = append(keys, slices.Collect(maps.Keys(broken))...)
 	var fresh map[string]bool
 	if !opts.NoAutoShare {
-		fresh, err = autoShareCandidates(p, keys)
+		fresh, err = autoShareCandidates(p, keys, store)
 		if err != nil {
 			return 2, err
 		}
 		keys = append(keys, slices.Collect(maps.Keys(fresh))...)
 	}
 	plan := func(key string) (change, error) {
-		if !fresh[key] {
+		if _, ok := fresh[key]; !ok {
 			return automatic(p, key, store, opts, broken[key])
 		}
 		// Never promote a changed candidate to replacement or symlink import.
-		a, err := inspect(p, store, key)
+		a, err := inspect(p, store, key, execution.Options{})
 		if err != nil {
 			return change{}, err
 		}
-		if a.action != "create" || a.link != "" {
+		if a.action != "create" || a.link != "" || a.tree != fresh[key] {
 			return change{}, errors.New("File changed before automatic sharing. Check stowaway status.")
 		}
 		return change{plan: a, actionName: "auto-share"}, nil
@@ -116,6 +119,9 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 			if owner != "" {
 				return change{}, errors.New("This link belongs to another store. Check stowaway status.")
 			}
+			if !opts.ReplaceSymlinks && opts.Mode != "" {
+				return change{actionName: "protected"}, nil
+			}
 			local, err = os.Stat(work)
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 				return change{actionName: "external-broken"}, nil
@@ -124,10 +130,17 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 				return change{}, err
 			}
 		}
-		if !local.Mode().IsRegular() {
-			return change{}, execution.Problem{Code: "path_occupied", Message: "A directory or special file occupies this path. Move it before linking."}
+		dir, e := p.Storage.IsDirectory(store, key)
+		if e != nil {
+			return change{}, e
+		}
+		if local.IsDir() != dir || !local.Mode().IsRegular() && !local.IsDir() {
+			return change{}, execution.Problem{Code: "path_occupied", Message: "Local and shared types differ. Move the local entry before linking."}
 		}
 		if opts.Mode == "" {
+			if _, e := os.Readlink(work); e == nil {
+				return change{actionName: "protected"}, nil
+			}
 			return change{actionName: "local"}, nil
 		}
 	}
@@ -136,6 +149,9 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 		opts.Mode = ""
 	}
 	c, err := prepare(p, key, store, opts)
+	if !opts.ReplaceSymlinks && (errors.Is(err, errExternal) || errors.Is(err, errNested)) {
+		return change{actionName: "protected"}, nil
+	}
 	if err == nil && (c.actionName == "create" || local == nil && c.actionName != "restore") {
 		return change{}, errors.New("File changed during selection. Check stowaway status.")
 	}
@@ -149,6 +165,10 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 			return batch.Description{Action: action, Unchanged: true}
 		case "ignored":
 			return batch.Description{Action: action, Title: "Outside ignore rules", Unchanged: true, Hint: hints.OutsideRules}
+		case "covered":
+			return batch.Description{Action: action, Title: "Already shared through a parent directory", Unchanged: true}
+		case "protected":
+			return batch.Description{Action: action, Title: "External links kept", Unchanged: true, Hint: hints.External}
 		case "local":
 			return batch.Description{Action: action, Title: "Local files kept", Unchanged: true, Hint: hints.Local(path, opts.Storage)}
 		case "linked":
@@ -191,7 +211,7 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 	}
 }
 
-func autoShareCandidates(p *worktree.Tree, keys []string) (map[string]bool, error) {
+func autoShareCandidates(p *worktree.Tree, keys []string, store string) (map[string]bool, error) {
 	fresh := map[string]bool{}
 	if len(p.AutoShare) == 0 {
 		return nil, nil
@@ -204,24 +224,49 @@ func autoShareCandidates(p *worktree.Tree, keys []string) (map[string]bool, erro
 	if err != nil {
 		return nil, err
 	}
-	for _, key := range matches {
-		if known[key] || fresh[key] {
+	slices.Sort(matches)
+	for _, match := range matches {
+		key, dir := strings.CutSuffix(match, "/")
+		if known[key] || p.Scope != "" && !strings.HasPrefix(key, p.Scope+"/") {
+			continue
+		}
+		if _, ok := fresh[key]; ok {
+			continue
+		}
+		covered := false
+		for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
+			if fresh[parent] || known[parent] {
+				covered = true
+				break
+			}
+		}
+		if covered {
 			continue
 		}
 		_, info, err := p.Inspect(key)
 		if err != nil {
 			return nil, err
 		}
-		if info == nil || !info.Mode().IsRegular() {
+		if info == nil || (dir && !info.IsDir()) || (!dir && !info.Mode().IsRegular()) {
 			continue
 		}
 		ignored, err := p.Ignored(key)
 		if err != nil {
 			return nil, err
 		}
-		if ignored {
-			fresh[key] = true
+		if !ignored {
+			continue
 		}
+		if dir {
+			if err := p.CheckDirectory(key); err != nil {
+				continue
+			}
+			// Never fold existing individual shares into a directory.
+			if _, err := p.Storage.DirectoryPath(store, key, false); err != nil {
+				continue
+			}
+		}
+		fresh[key] = dir
 	}
 	return fresh, nil
 }

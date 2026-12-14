@@ -51,12 +51,17 @@ var (
 )
 
 type result struct {
-	store                         string
-	linked, keep, forget, preview bool
+	store                                    string
+	linked, keep, forget, preview, directory bool
 }
 
 func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (result, error) {
 	var none result
+	if parent, err := p.Storage.DirectoryOwner(key); err != nil {
+		return none, err
+	} else if parent != "" {
+		return none, fmt.Errorf("Part of shared directory %s/. To keep a local copy, run\nstowaway unlink --keep %s", parent, output.Arg(output.ScopedPath(p.Scope, parent)))
+	}
 	owner, err := p.LinkedStore(key)
 	if err != nil {
 		return none, err
@@ -89,12 +94,22 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 	if err != nil {
 		return none, err
 	}
-	if info == nil || !info.Mode().IsRegular() {
+	dir, err := p.Storage.IsDirectory(store, key)
+	if err != nil {
+		return none, err
+	}
+	if opts.Directories[key] && !dir {
+		return none, errors.New("Expected a shared directory. Remove the trailing / to unlink a file.")
+	}
+	if info == nil || !dir && !info.Mode().IsRegular() {
 		return none, fmt.Errorf("No shared file in %s. Check the path and store with\n%s", store, hints.Status(output.ScopedPath(p.Scope, key)))
 	}
 	work, local, err := p.Inspect(key)
 	if err != nil {
 		return none, err
+	}
+	if dir {
+		return updateDirectory(work, snap, store, local, owner != "", opts)
 	}
 	r := result{store: store, linked: owner != "", keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun}
 	kept := ""
@@ -149,6 +164,55 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 		}
 		if err != nil {
 			return none, fmt.Errorf("%s. Could not forget the shared file: %w", r.localOutcome(), err)
+		}
+	}
+	return r, nil
+}
+
+func updateDirectory(work, snap, store string, local os.FileInfo, linked bool, opts execution.Options) (result, error) {
+	r := result{store: store, linked: linked, keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun, directory: true}
+	if !linked && local != nil && !local.IsDir() {
+		return result{}, errUnlinked
+	}
+	var version string
+	var err error
+	if opts.Keep || opts.Forget {
+		version, err = filesystem.TreeVersion(snap, false)
+		if err != nil {
+			return result{}, err
+		}
+	}
+	if !linked && opts.Keep {
+		v, e := filesystem.TreeVersion(work, false)
+		if e != nil {
+			return result{}, e
+		}
+		if v != version {
+			return result{}, errors.New("Local and shared directories differ. Compare them before forgetting the shared version.")
+		}
+	}
+	if opts.DryRun {
+		return r, nil
+	}
+	if linked {
+		if opts.Keep {
+			err = filesystem.MaterializeTree(work, snap, snap)
+		} else {
+			err = filesystem.Unlink(work, snap)
+		}
+		if err != nil {
+			return result{}, err
+		}
+	}
+	if opts.Forget {
+		if opts.Keep {
+			v, e := filesystem.TreeVersion(work, false)
+			if e != nil || v != version {
+				return result{}, fmt.Errorf("%s. Local copy changed. Shared directory kept.", r.localOutcome())
+			}
+		}
+		if err := filesystem.ForgetTree(snap, version, false); err != nil {
+			return result{}, fmt.Errorf("%s. Could not forget the shared directory: %w", r.localOutcome(), err)
 		}
 	}
 	return r, nil

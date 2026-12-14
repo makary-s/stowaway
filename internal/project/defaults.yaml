@@ -1,4 +1,4 @@
-# Only ignored regular files without a stored version are added.
+# Only ignored files and directories without a stored version are added.
 # Preview with stowaway --dry-run. Remove any entries you want to keep private.
 auto_share:
   enabled: true
@@ -75,3 +75,41 @@ auto_share:
     - "**/values-local.yml"
     - "**/.claude/settings.local.json"
     - "**/CLAUDE.local.md"
+
+    # Claude Code
+    - "**/.claude/commands/"
+    - "**/.claude/commands/*"
+    - "**/.claude/commands/*/"
+    - "**/.claude/skills/"
+    - "**/.claude/skills/*/"
+    - "**/.claude/agents/"
+    - "**/.claude/agents/*"
+    - "**/.claude/agents/*/"
+    - "**/.claude/hooks/"
+    - "**/.claude/hooks/*"
+    - "**/.claude/hooks/*/"
+
+    # AI agents
+    - "**/.agents/skills/"
+    - "**/.agents/skills/*/"
+    - "**/.codex/skills/"
+    - "**/.codex/skills/*/"
+    - "**/.cursor/skills/"
+    - "**/.cursor/skills/*/"
+    - "**/.cursor/rules/"
+    - "**/.cursor/rules/*"
+    - "**/.cursor/rules/*/"
+    - "**/.cursor/commands/"
+    - "**/.cursor/commands/*"
+    - "**/.cursor/commands/*/"
+    - "**/.windsurf/rules/"
+    - "**/.windsurf/rules/*"
+    - "**/.windsurf/rules/*/"
+    - "**/.github/skills/"
+    - "**/.github/skills/*/"
+
+    # Editors
+    - "**/.vscode/"
+    - "**/.idea/runConfigurations/"
+    - "**/.run/"
+    - "**/.zed/"

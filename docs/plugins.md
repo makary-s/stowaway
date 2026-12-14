@@ -85,6 +85,28 @@ the command. The first matching plugin supplies both identity and ignore rules.
 See [Bash reminders](../shell/README.md#plugin-support) for the optional
 `hook` settings.
 
+## Sharing whole directories
+
+To support a directory as one shared link, add a `tracked` command to
+`plugin.yaml`. For example, if the plugin has a script named `tracked`, use
+
+```yaml
+tracked: ["./tracked"]
+```
+
+Stowaway starts the command at the project root and appends the project-relative
+path as a single argument. Treat the path literally, including leading dashes and
+glob characters. Check the version control index even if the path is missing
+or ignored locally. Exit 0 and print at least one tracked path if the path
+itself or any descendant is tracked. Exit 0 with empty stdout only if none are
+tracked. Send diagnostics to stderr and exit nonzero on any failure.
+
+The directory and the symlink at the same path must both be ignored. For
+example, in Git, `/settings/` ignores a directory but leaves a symlink visible.
+Use `/settings` to cover both. Built-in Git checks the index automatically.
+Without a working `tracked` command, external plugins can still share individual
+files but cannot link a whole directory.
+
 ## Ignore rules
 
 For each candidate, matching starts at the repository root and continues down

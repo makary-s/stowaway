@@ -38,5 +38,23 @@ async function exercise() {
   assert.ok(tab.input instanceof vscode.TabInputTextDiff)
   assert.equal(tab.input.modified.fsPath, file.fsPath)
   assert.equal((await vscode.workspace.openTextDocument(tab.input.original)).getText(), 'original')
+
+  const folder = vscode.Uri.file(path.join(root, 'folder.private'))
+  const child = path.join(folder.fsPath, 'settings.json')
+  fs.mkdirSync(folder.fsPath)
+  fs.writeFileSync(child, '{}')
+  await invoke('link', folder)
+  assert.ok(fs.lstatSync(folder.fsPath).isSymbolicLink())
+  assert.ok(fs.lstatSync(child).isFile())
+  fs.unlinkSync(folder.fsPath)
+  await invoke('restore', vscode.Uri.file(root))
+  assert.ok(fs.lstatSync(folder.fsPath).isSymbolicLink())
+  await invoke('unlinkKeep', folder)
+  assert.ok(fs.lstatSync(folder.fsPath).isDirectory())
+  fs.writeFileSync(child, '{"changed":true}')
+  await invoke('compare', folder)
+  const summary = vscode.window.activeTextEditor.document
+  assert.equal(summary.uri.scheme, 'stowaway-shared')
+  assert.match(summary.getText(), /settings\.json/)
   fs.writeFileSync(path.join(root, '.passed'), 'Stowaway editor checks passed\n')
 }

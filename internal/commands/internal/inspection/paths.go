@@ -63,8 +63,8 @@ func Select(p *worktree.Tree, args []string, known map[string]bool, literal bool
 					return nil, nil, fmt.Errorf("No known files match %q. Check the pattern and include leading dots explicitly.", arg)
 				}
 			}
-			dir := info != nil && info.IsDir()
-			if dir || info == nil {
+			dir := false
+			if info == nil || info.IsDir() {
 				for name := range known {
 					if strings.HasPrefix(name, key+"/") {
 						selected[name] = true

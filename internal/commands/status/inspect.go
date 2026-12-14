@@ -101,10 +101,10 @@ func discover(p *worktree.Tree) (*inventory, error) {
 }
 
 type fileState struct {
-	kind            entryKind
-	owner           string
-	stored, ignored bool
-	otherStore      bool
+	kind             entryKind
+	owner            string
+	stored, ignored  bool
+	otherStore, tree bool
 }
 
 type fileStatus struct {
@@ -124,6 +124,8 @@ const (
 
 func (s fileStatus) category() category {
 	switch {
+	case s.inspectErr != nil:
+		return needsAttention
 	case s.kind == regularFile || s.kind == externalLink:
 		return neutral
 	case s.kind == unknown || s.kind == obsoleteLink || s.kind == brokenLink:
@@ -147,6 +149,13 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 	}
 	path := filepath.Join(p.Root, key)
 	kind, inspectErr := workingKind(p.Root, path, store)
+	tree := kind == directory
+	if tree {
+		kind = regularFile
+		if local, e := os.Lstat(path); e == nil && local.Mode()&os.ModeSymlink != 0 {
+			kind = externalLink
+		}
+	}
 	var target string
 	if kind == externalLink || kind == brokenLink {
 		target, inspectErr = os.Readlink(path)
@@ -174,10 +183,30 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			owner, stored = stores[0], true
 		}
 	}
+	if owner != "" && (stored || kind == linkedFile) {
+		sharedDir, e := p.Storage.IsDirectory(owner, key)
+		if e != nil {
+			return fileStatus{}, e
+		}
+		if (kind == regularFile || kind == externalLink) && tree != sharedDir {
+			inspectErr = errors.New("Local and shared types differ. Move the local entry before restoring.")
+		}
+		tree = tree || sharedDir
+	}
+	if kind == obsoleteLink {
+		if name, e := p.Storage.BrokenDirectoryOwner(target, key); e != nil {
+			return fileStatus{}, e
+		} else if name != "" {
+			tree = true
+		}
+	}
+	if tree && inspectErr == nil && kind != obsoleteLink {
+		inspectErr = p.CheckDirectory(key)
+	}
 	return fileStatus{
 		fileState: fileState{
 			kind: kind, owner: owner, stored: stored, ignored: ignored,
-			otherStore: otherStore,
+			otherStore: otherStore, tree: tree,
 		},
 		key: key, target: target, inspectErr: inspectErr, candidates: stores,
 	}, nil
@@ -185,7 +214,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 
 // Only read contents when the user explicitly inspects a local file.
 func (s fileStatus) differentVersions(p *worktree.Tree) (bool, error) {
-	if s.kind != regularFile || !s.stored {
+	if s.tree || s.inspectErr != nil || s.kind != regularFile || !s.stored {
 		return false, nil
 	}
 	snap, err := p.Storage.SnapshotPath(s.owner, s.key, false)

@@ -23,7 +23,7 @@ type Ignore func(string) (bool, error)
 
 // New reads a command's rules once, or loads ignore files lazily as directories
 // are visited.
-func New(root string, files, command []string, git bool) (Ignore, error) {
+func New(root string, files, command []string, fold bool) (Ignore, error) {
 	if files == nil && command == nil {
 		return func(string) (bool, error) { return false, nil }, nil
 	}
@@ -48,18 +48,6 @@ func New(root string, files, command []string, git bool) (Ignore, error) {
 			return nil, fmt.Errorf("ignore.files entries must be file names: %s", name)
 		}
 	}
-	fold := false
-	if git {
-		cmd := exec.Command("git", "config", "--type=bool", "--get", "core.ignoreCase")
-		cmd.Dir = root
-		out, err := cmd.Output()
-		var exit *exec.ExitError
-		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
-			return nil, fmt.Errorf("read Git core.ignoreCase: %w", err)
-		}
-		fold = strings.TrimSpace(string(out)) == "true"
-	}
-
 	cache := map[string][]rule{}
 	if command != nil {
 		cmd := exec.Command(command[0], command[1:]...)

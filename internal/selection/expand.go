@@ -21,26 +21,47 @@ type ExpansionError struct {
 
 // Expand evaluates every argument before the writer lock is acquired.
 // Results are project-relative and sorted even for overlapping patterns.
-func Expand(root, cwd, shared string, args []string, includeStored bool) (keys []string, problems []ExpansionError) {
+func Expand(root, cwd, shared string, args []string, includeStored bool, storedDirs []string, directories map[string]bool) (keys []string, problems []ExpansionError) {
 	prefix, err := filepath.Rel(root, cwd)
 	if err != nil || !filepath.IsLocal(prefix) {
 		return nil, []ExpansionError{{cwd, errors.New("Current directory is outside the project")}}
 	}
 	selected := map[string]bool{}
 	for _, arg := range args {
+		directory := strings.HasSuffix(arg, "/")
 		matches, err := expandOne(cwd, shared, arg, includeStored)
+		if directory && includeStored && strings.ContainsAny(arg, "*?[") && (err == nil || errors.Is(err, errNoMatch)) {
+			pattern := filepath.Clean(arg)
+			for _, key := range storedDirs {
+				rel, e := filepath.Rel(prefix, key)
+				if e != nil || !filepath.IsLocal(rel) || strings.Count("/"+pattern, "/.") != strings.Count("/"+rel, "/.") {
+					continue
+				}
+				if ok, _ := doublestar.Match(pattern, rel); ok {
+					matches = append(matches, rel)
+					err = nil
+				}
+			}
+		}
 		if err != nil {
 			problems = append(problems, ExpansionError{arg, err})
 			continue
 		}
 		for _, local := range matches {
-			selected[filepath.Join(prefix, local)] = true
+			key := filepath.Join(prefix, local)
+			selected[key] = true
+			if directory {
+				directories[key] = true
+			}
 		}
 	}
 	return slices.Sorted(maps.Keys(selected)), problems
 }
 
+var errNoMatch = errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
+
 func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
+	directory := strings.HasSuffix(arg, "/")
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
 		var err error
@@ -69,9 +90,21 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 			return nil, err
 		}
 		if i == len(parts)-1 {
+			if directory {
+				target, e := os.Stat(path)
+				if e != nil {
+					return nil, e
+				}
+				if !target.IsDir() {
+					return nil, fmt.Errorf("Expected a directory: %s", path)
+				}
+			}
 			return []string{local}, nil
 		}
 		if !entry.IsDir() {
+			if !wildcard {
+				return []string{local}, nil
+			}
 			return nil, fmt.Errorf("expected a directory: %s", path)
 		}
 	}
@@ -79,7 +112,7 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 		return []string{local}, nil
 	}
 
-	if shared != "" {
+	if shared != "" && !directory {
 		if err := filesystem.CheckDirectories(shared, filepath.Dir(filepath.Join(shared, local))); err != nil {
 			return nil, err
 		}
@@ -90,19 +123,19 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 		}
 	}
 
-	matches, err := glob(cwd, "", parts, nil)
+	matches, err := glob(cwd, "", parts, nil, directory)
 	if err != nil {
 		return nil, err
 	}
-	if includeStored && shared != "" {
-		stored, err := glob(shared, "", parts, nil)
+	if includeStored && shared != "" && !directory {
+		stored, err := glob(shared, "", parts, nil, false)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 		matches = append(matches, stored...)
 	}
 	if len(matches) == 0 {
-		return nil, errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
+		return nil, errNoMatch
 	}
 	return matches, nil
 }
@@ -113,11 +146,12 @@ func Configured(root, scope string, patterns []string, ignore Ignore) ([]string,
 	var matches, wildcards []string
 	names := map[string]bool{}
 	for _, pattern := range patterns {
+		pattern, directory := strings.CutSuffix(pattern, "/")
 		if filesystem.ValidKey(pattern) != nil || !doublestar.ValidatePattern(pattern) {
 			return nil, fmt.Errorf("invalid auto_share pattern %q. Use a project-relative path or glob", pattern)
 		}
 		name, recursive := strings.CutPrefix(pattern, "**/")
-		if recursive && !strings.Contains(name, "/") {
+		if recursive && !directory && !strings.Contains(name, "/") {
 			if strings.ContainsAny(name, "*?[") {
 				wildcards = append(wildcards, name)
 			} else {
@@ -125,7 +159,7 @@ func Configured(root, scope string, patterns []string, ignore Ignore) ([]string,
 			}
 			continue
 		}
-		paths, err := glob(root, scope, strings.Split(pattern, "/"), ignore)
+		paths, err := glob(root, scope, strings.Split(pattern, "/"), ignore, directory)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +213,7 @@ func Configured(root, scope string, patterns []string, ignore Ignore) ([]string,
 	return matches, err
 }
 
-func glob(cwd, scope string, parts []string, ignore Ignore) ([]string, error) {
+func glob(cwd, scope string, parts []string, ignore Ignore, directories bool) ([]string, error) {
 	type state struct {
 		dir   string
 		index int
@@ -243,6 +277,9 @@ func glob(cwd, scope string, parts []string, ignore Ignore) ([]string, error) {
 			if err != nil {
 				return err
 			}
+			if last && directories && info.IsDir() && (scope == "" || strings.HasPrefix(next, scope+"/")) {
+				matches = append(matches, next+"/")
+			}
 			if info.IsDir() && (recursive || !last) {
 				// Automatic discovery may enter an ignored directory only by name.
 				if ignore != nil && wildcard {
@@ -261,7 +298,12 @@ func glob(cwd, scope string, parts []string, ignore Ignore) ([]string, error) {
 				if err := walk(next, j); err != nil {
 					return err
 				}
-			} else if last {
+			} else if last && !directories && !info.IsDir() {
+				if info.Mode()&os.ModeSymlink != 0 {
+					if target, e := os.Stat(filepath.Join(cwd, next)); e == nil && target.IsDir() {
+						continue
+					}
+				}
 				matches = append(matches, next)
 			}
 		}

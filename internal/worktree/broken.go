@@ -47,7 +47,7 @@ func (p *Tree) BrokenStore(key string) (string, error) {
 		}
 		return "", err
 	}
-	return "", nil
+	return p.Storage.BrokenDirectoryOwner(target, key)
 }
 
 // Forget leaves the snapshot's parent directory in place. Only inspect the
@@ -56,6 +56,25 @@ func (p *Tree) BrokenLinks() (map[string]string, error) {
 	broken := map[string]string{}
 	seen := map[string]bool{}
 	for _, name := range p.Storage.StoreNames() {
+		keys, err := p.Storage.MissingDirectoryKeys(name)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range keys {
+			parent := filepath.Dir(filepath.Join(p.Root, key))
+			if blocked, err := filesystem.BlockedDirectory(p.Root, parent); err != nil {
+				return nil, err
+			} else if blocked != "" {
+				continue
+			}
+			owner, err := p.BrokenStore(key)
+			if err != nil {
+				return nil, err
+			}
+			if owner == name {
+				broken[key] = owner
+			}
+		}
 		dir, err := p.Storage.StoreDir(name)
 		if err != nil {
 			return nil, err

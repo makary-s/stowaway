@@ -18,6 +18,7 @@ type Catalog struct {
 	meta                      string
 	state                     storageState
 	ids, names                map[string]string
+	directoryIndex            map[string][]string
 }
 
 func Open(directory, scope, projectID string) (*Catalog, error) {
@@ -113,6 +114,7 @@ func (p *Catalog) Reload() error {
 		return fmt.Errorf("Unknown default storage.")
 	}
 	p.state, p.ids, p.names = state, ids, names
+	p.directoryIndex = nil
 	return nil
 }
 

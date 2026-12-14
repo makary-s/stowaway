@@ -18,6 +18,10 @@ func ImportVersion(link, source string) string {
 	return fmt.Sprintf("import:%x", sha256.Sum256([]byte(link+"\x00"+source)))
 }
 
+func DirectoryVersion(work, source, link, snap, localVersion, sharedVersion string) string {
+	return fmt.Sprintf("tree:%x", sha256.Sum256([]byte(work+"\x00"+source+"\x00"+link+"\x00"+snap+"\x00"+localVersion+"\x00"+sharedVersion)))
+}
+
 type Problem struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

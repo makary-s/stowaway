@@ -7,8 +7,8 @@ const { comparisons } = require('./comparison')
 const GUIDE = Uri.parse('https://github.com/makary-s/stowaway/blob/main/docs/installation.md')
 const TICKET = '$(stowaway-ticket) '
 const ACTIONS = {
-  restore: 'Restore', link: 'Link File', unlink: 'Unlink File', unlinkKeep: 'Unlink and Keep Local Copy',
-  compare: 'Compare with Shared File', useLocal: 'Use Local Version', useShared: 'Use Shared Version',
+  restore: 'Restore', link: 'Link', unlink: 'Unlink', unlinkKeep: 'Unlink and Keep Local Copy',
+  compare: 'Compare with Shared Version', useLocal: 'Use Local Version', useShared: 'Use Shared Version',
   prune: 'Remove Broken Link', revealTarget: 'Reveal Target', importLocal: 'Share Target Contents'
 }
 
@@ -20,7 +20,7 @@ function fullPath(cwd, relative) {
   const file = path.resolve(cwd, relative)
   const rel = path.relative(cwd, file)
   if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(relative)) {
-    throw new Error('Choose a file inside the working folder.')
+    throw new Error('Choose a file or subfolder inside the workspace.')
   }
   return file
 }
@@ -61,7 +61,7 @@ function activate(context) {
       issues += count
       linked += files.filter(f => f.type === 'linked').length
       summaries.push(path.basename(cwd) + ' · ' + (store || 'Multiple stores') + '\n' +
-        files.length + ' files · ' + missing(state.status).length + ' missing · ' + count + ' need attention')
+        files.length + ' items · ' + missing(state.status).length + ' missing · ' + count + ' need attention')
       for (const file of files) indexed.set(fullPath(cwd, file.path), file)
     }
     const display = configuration().get('statusBar')
@@ -71,6 +71,11 @@ function activate(context) {
       bar.show()
     } else bar.hide()
     decorations.fire(undefined)
+    const directories = []
+    for (const [file, info] of indexed) {
+      if (info.kind === 'directory') directories.push(Uri.file(file).toString())
+    }
+    commands.executeCommand('setContext', 'stowaway.directories', directories)
     for (const action of ['link', 'unlink', 'unlinkKeep', 'compare']) {
       const uris = []
       for (const [file, info] of indexed) {
@@ -148,10 +153,10 @@ function activate(context) {
       const count = offers.reduce((n, o) => n + o.files.length, 0)
       const where = offers.length === 1 ? path.basename(offers[0].cwd) : offers.length + ' folders'
       const choice = await window.showInformationMessage(
-        'Stowaway: ' + count + ' shared ' + (count === 1 ? 'file is' : 'files are') + ' missing in ' + where + '.',
-        'Restore All', 'Show Files', "Don't Show Again")
+        'Stowaway: ' + count + ' shared ' + (count === 1 ? 'item is' : 'items are') + ' missing in ' + where + '.',
+        'Restore All', 'Show Missing', "Don't Show Again")
       if (choice === 'Restore All') await restore(offers)
-      if (choice === 'Show Files') await show(offers.map(o => o.cwd), true)
+      if (choice === 'Show Missing') await show(offers.map(o => o.cwd), true)
       if (choice === "Don't Show Again") {
         await configuration().update('notifications.missingFiles', false, vscode.ConfigurationTarget.Global)
       }
@@ -172,13 +177,19 @@ function activate(context) {
   function ensureClean(cwd, files) {
     if (!workspace.getWorkspaceFolder(Uri.file(cwd))) throw new Error('Open this folder again to continue.')
     const paths = new Set()
+    const directories = []
     for (const file of files) {
       const local = fullPath(cwd, file.path)
-      paths.add(local)
-      if (file.target) paths.add(path.resolve(path.dirname(local), file.target))
+      const entries = [local]
+      if (file.target) entries.push(path.resolve(path.dirname(local), file.target))
+      for (const entry of entries) {
+        paths.add(entry)
+        if (file.kind === 'directory') directories.push(entry + path.sep)
+      }
     }
     for (const doc of workspace.textDocuments) {
-      if (doc.isDirty && doc.uri.scheme === 'file' && paths.has(doc.uri.fsPath)) {
+      if (!doc.isDirty || doc.uri.scheme !== 'file') continue
+      if (paths.has(doc.uri.fsPath) || directories.some(prefix => doc.uri.fsPath.startsWith(prefix))) {
         throw new Error('Save or revert changes in ' + doc.fileName + ' first.')
       }
     }
@@ -226,22 +237,23 @@ function activate(context) {
         const description = roots.length > 1 ? path.join(path.basename(cwd), location) : location
         entries.push({
           cwd, file, group, description,
-          label: (file.needsAttention ? '$(warning) ' : file.type === 'linked' ? TICKET : '') + path.basename(file.path),
+          label: (file.needsAttention ? '$(warning) ' : file.type === 'linked' ? TICKET : '') +
+            path.basename(file.path) + (file.kind === 'directory' ? '/' : ''),
           detail: file.error?.message || (file.target ? file.type + ' → ' + file.target : file.type)
         })
       }
     }
     const items = []
-    if (offers.length) items.push({ label: '$(cloud-download) Restore All Missing Files', restore: true })
+    if (offers.length) items.push({ label: '$(cloud-download) Restore All Missing Items', restore: true })
     for (const group of ['Need Attention', 'Local', 'Linked']) {
       const files = entries.filter(entry => entry.group === group)
       if (files.length) items.push({ label: group, kind: vscode.QuickPickItemKind.Separator }, ...files)
     }
-    if (!items.length) return window.showInformationMessage(onlyMissing ? 'Stowaway: No files are missing.' :
-      'Stowaway: No shared files here. Right-click an ignored file and select Stowaway → Manage File.')
+    if (!items.length) return window.showInformationMessage(onlyMissing ? 'Stowaway: No missing items.' :
+      'Stowaway: Nothing shared here. Right-click an ignored file or folder and select Stowaway → Manage File or Folder.')
     const selected = await window.showQuickPick(items, {
       title: 'Stowaway · ' + (roots.length === 1 ? path.basename(roots[0]) : 'Workspace'),
-      matchOnDescription: true, placeHolder: 'Find a file by name or path'
+      matchOnDescription: true, placeHolder: 'Find a file or folder by name or path'
     })
     if (selected?.restore) return restore(offers)
     if (selected) return manage(Uri.file(fullPath(selected.cwd, selected.file.path)), undefined, selected.cwd)
@@ -260,7 +272,10 @@ function activate(context) {
   async function manage(uri, action, cwd) {
     uri ??= window.activeTextEditor?.document.uri
     if (!uri || uri.scheme !== 'file') {
-      const chosen = await window.showOpenDialog({ title: 'Select a file in your working copy', canSelectMany: false })
+      const chosen = await window.showOpenDialog({
+        title: 'Select a file or folder in your working copy', canSelectMany: false,
+        canSelectFiles: true, canSelectFolders: true
+      })
       if (!chosen?.length) return
       uri = chosen[0]
     }
@@ -270,29 +285,33 @@ function activate(context) {
     fullPath(cwd, relative)
     const result = await run(cwd, ['status', '--json', '--literal', '--', relative])
     const file = result.files.find(f => f.path === relative)
-    if (!file) throw new Error('File no longer available. Refresh to check the folder.')
+    if (!file) throw new Error('Path no longer available. Refresh to check the folder.')
+    const directory = file.kind === 'directory'
     file.store ||= result.store
     if (!action) {
       const items = file.actions.filter(a => ACTIONS[a] && !['useLocal', 'useShared'].includes(a))
         .map(a => ({ label: ACTIONS[a], action: a }))
-      if (file.type === 'linked') items.unshift({ label: 'Open File', action: 'open' })
+      if (file.type === 'linked') items.unshift({ label: directory ? 'Reveal Folder in Explorer' : 'Open File', action: 'open' })
       if (file.error) items.push({ label: 'Retry', action: 'retry' })
       const detail = file.error?.message || (file.target ? 'Target: ' + file.target :
         !result.store ? 'Several stores are in use. Open a subfolder using one store.' :
-        !file.ignored ? 'Only ignored files can be shared. Check the ignore rules.' :
+        !file.ignored ? 'Only ignored files and folders can be shared. Check the ignore rules.' :
         file.type + ' · ' + file.store)
       if (!items.length) return window.showInformationMessage('Stowaway: ' + relative + ' · ' + detail)
       action = (await window.showQuickPick(items, { title: relative, placeHolder: detail }))?.action
       if (!action) return
-      if (action === 'open') return window.showTextDocument(uri)
+      if (action === 'open') return directory ? commands.executeCommand('revealInExplorer', uri) : window.showTextDocument(uri)
       if (action === 'retry') return manage(uri, undefined, cwd)
     }
-    if (!file.actions.includes(action)) throw new Error(ACTIONS[action] + ' is unavailable for ' + relative + '. Choose Manage File.')
+    if (!file.actions.includes(action)) throw new Error(ACTIONS[action] + ' is unavailable for ' + relative + '. Choose Manage File or Folder.')
     if (action === 'revealTarget') {
       const target = Uri.file(path.resolve(path.dirname(uri.fsPath), file.target))
       return commands.executeCommand(workspace.getWorkspaceFolder(target) ? 'revealInExplorer' : 'revealFileInOS', target)
     }
-    if (action === 'compare') return diff.open(cwd, file, result.project)
+    if (action === 'compare') {
+      ensureClean(cwd, [file])
+      return diff.open(cwd, file, result.project)
+    }
     if (action === 'restore') return restore([{ cwd, files: [file], store: file.store }])
 
     const args = {
@@ -304,12 +323,25 @@ function activate(context) {
     }[action]
     if (!args) return
     const question = {
-      importLocal: 'Share the contents of ' + file.target + ' and redirect this link? The original target stays in place.',
+      importLocal: 'Share the contents of ' + file.target + ' in ' + file.store + '?',
       prune: 'Remove the broken Stowaway link ' + relative + '?',
-      unlink: 'Remove ' + relative + ' from this working copy? The shared file stays in storage.'
+      unlink: 'Remove ' + relative + ' from this working copy? The shared version stays in storage.'
     }[action]
     if (question && !await window.showWarningMessage(question, { modal: true }, ACTIONS[action])) return
+    if (action === 'importLocal') {
+      if (!await confirmRedirect(file)) return
+      args.push('--replace-symlinks')
+    }
     return change([{ cwd, files: [file], args, store: file.store }])
+  }
+
+  async function confirmRedirect(file) {
+    const choice = await window.showWarningMessage('Replace the external link at ' + file.path + '?', {
+      modal: true,
+      detail: 'Another tool may manage this link. Its target stays at ' + file.target +
+        '. This working copy will use the Stowaway link instead.'
+    }, 'Replace External Link')
+    return choice === 'Replace External Link'
   }
 
   async function replace(action) {
@@ -320,7 +352,12 @@ function activate(context) {
     const question = local ? 'Replace the shared version of ' + file.path + '? This updates every linked working copy.'
       : 'Replace ' + file.path + '? ' + (file.target ? 'The external target stays in place.' : 'Your local changes will be lost.')
     ensureClean(cwd, [file])
-    if (!await window.showWarningMessage(question, { modal: true }, ACTIONS[action])) return
+    const options = { modal: true }
+    if (file.kind === 'directory') {
+      options.detail = 'This replaces the entire folder. Contents are not merged.'
+    }
+    if (!await window.showWarningMessage(question, options, ACTIONS[action])) return
+    if (file.target && !await confirmRedirect(file)) return
     // A different open worktree may have unsaved edits to this shared file.
     if (local) {
       const key = path.join(project.scope, file.path)
@@ -333,6 +370,7 @@ function activate(context) {
       }
     }
     const args = ['link', '--literal', local ? '--use-local' : '--use-shared', '--expect', token]
+    if (file.target) args.push('--replace-symlinks')
     return change([{ cwd, files: [file], args, store: file.store }])
   }
 
@@ -350,7 +388,7 @@ function activate(context) {
     const status = await read(cwd)
     if (!status.store) throw new Error('Several stores are in use. Choose a subfolder using one store.')
     const files = missing(status)
-    if (!files.length) return window.showInformationMessage('Stowaway: No files to restore here.')
+    if (!files.length) return window.showInformationMessage('Stowaway: Nothing to restore here.')
     await restore([{ cwd, files, store: status.store }])
   })
   register('manage', uri => manage(uri))

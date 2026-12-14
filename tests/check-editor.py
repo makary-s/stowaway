@@ -78,7 +78,7 @@ def exercise(base):
     info = cli(second, "status", "--literal", external.name)["files"][0]
     external.unlink()
     external.symlink_to(first / names[0])
-    args = ["--use-local", "--expect", info["importVersion"], "--", external.name]
+    args = ["--use-local", "--replace-symlinks", "--expect", info["importVersion"], "--", external.name]
     failure = cli(second, "link", *args, code=2)["results"][0]
     assert failure["error"]["code"] == "stale_version"
     assert external.readlink() == first / names[0]

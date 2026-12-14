@@ -50,7 +50,9 @@ rm .env
 printf 'external' > "$scratch/external"
 ln -s ../../../external .env
 fails s link .env
-s link .env --use-shared
+fails s link .env --use-shared
+test "$(readlink .env)" = ../../../external
+s link .env --use-shared --replace-symlinks
 test "$(readlink .env)" = "$default_env"
 test "$(cat "$scratch/external")" = external
 printf 'changed' > .env

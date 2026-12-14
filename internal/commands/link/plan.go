@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -17,15 +18,22 @@ var (
 	errNotIgnored  = errors.New("file is not ignored")
 )
 
-type plan struct{ key, work, snap, source, link, action string }
+type plan struct {
+	key, work, snap, source, link, action string
+	tree, allowLinks                      bool
+	localVersion, sharedVersion           string
+}
 
-func inspect(p *worktree.Tree, store, key string) (plan, error) {
+func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan, error) {
 	plan := plan{key: key, action: "create"}
 	ok, err := p.Ignored(key)
 	if err != nil {
 		return plan, err
 	}
 	if !ok {
+		if _, info, e := p.Inspect(key); e == nil && info != nil && info.IsDir() {
+			return plan, p.CheckDirectory(key)
+		}
 		return plan, errNotIgnored
 	}
 	plan.work, err = filesystem.CheckedPath(p.Root, key, false)
@@ -39,6 +47,16 @@ func inspect(p *worktree.Tree, store, key string) (plan, error) {
 	plan.source = plan.work
 	local, err := os.Lstat(plan.work)
 	if errors.Is(err, os.ErrNotExist) {
+		if dir, e := p.Storage.IsDirectory(store, key); e != nil {
+			return plan, e
+		} else if dir {
+			plan.action, plan.tree = "restore", true
+			if err := p.CheckDirectory(key); err != nil {
+				return plan, err
+			}
+			plan.sharedVersion, err = filesystem.TreeVersion(plan.snap, false)
+			return plan, err
+		}
 		if err := filesystem.RequireFile(plan.snap); errors.Is(err, os.ErrNotExist) {
 			return plan, errMissingFile
 		} else if err != nil {
@@ -57,10 +75,17 @@ func inspect(p *worktree.Tree, store, key string) (plan, error) {
 		}
 		if owner == store {
 			plan.action = "linked"
+			plan.tree, err = p.Storage.IsDirectory(store, key)
+			if err != nil || plan.tree {
+				return plan, err
+			}
 			return plan, filesystem.RequireFile(plan.snap)
 		}
 		if owner != "" {
 			return plan, fmt.Errorf("Already linked to %s. See stowaway storage switch --help.", owner)
+		}
+		if !opts.ReplaceSymlinks {
+			return plan, errExternal
 		}
 		plan.link, err = os.Readlink(plan.work)
 		if err != nil {
@@ -70,6 +95,19 @@ func inspect(p *worktree.Tree, store, key string) (plan, error) {
 		if err != nil {
 			return plan, fmt.Errorf("Cannot resolve the external link. Check its target and permissions: %w", err)
 		}
+	}
+	info, err := os.Lstat(plan.source)
+	if err != nil {
+		return plan, err
+	}
+	if info.IsDir() {
+		err = plan.inspectTree(p, store, opts)
+		return plan, err
+	}
+	if dir, e := p.Storage.IsDirectory(store, key); e != nil {
+		return plan, e
+	} else if dir {
+		return plan, errors.New("A shared directory occupies this path. Move the local file before linking.")
 	}
 	if err = filesystem.RequireFile(plan.source); err != nil {
 		return plan, err
@@ -88,6 +126,8 @@ func inspect(p *worktree.Tree, store, key string) (plan, error) {
 		if same {
 			plan.action = "preserve"
 		}
+	} else if err := p.Storage.CheckFile(key); err != nil {
+		return plan, err
 	}
 	return plan, nil
 }
@@ -108,8 +148,13 @@ func (a plan) checkChain(replaced map[string]bool) error {
 			return err
 		}
 		path = filepath.Join(parent, base)
-		if replaced[path] {
-			return fmt.Errorf("symlink source would also be replaced: %s", path)
+		for parent := path; ; parent = filepath.Dir(parent) {
+			if replaced[parent] {
+				return fmt.Errorf("symlink source would also be replaced: %s", parent)
+			}
+			if parent == filepath.Dir(parent) {
+				break
+			}
 		}
 		info, err := os.Lstat(path)
 		if err != nil {
