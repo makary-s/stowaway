@@ -60,7 +60,7 @@ func Run(script, version string) int {
 		issues, err := status.Remaining(p)
 		return max(result, issues), err
 	})
-	link.DefaultFlags(root)
+	root.Flags().Bool("dry-run", false, "Preview changes without writing files")
 	root.Version = version
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 	root.SilenceUsage, root.SilenceErrors = true, true

@@ -56,7 +56,7 @@ def exercise(base):
     cli("remove", "git", fail=True)
     cli("remove", installed / "alpha", fail=True)
     cli("add", installed / "alpha", fail=True)
-    other = '# Config\nauto_share:\n  enabled: false\n  patterns: ["**/.env"] # keep\n'
+    other = '# Config\ndefault_links: ["**/.env"] # keep\n'
     target = base / "personal.yaml"
     cfg.rename(target)
     cfg.symlink_to(target)

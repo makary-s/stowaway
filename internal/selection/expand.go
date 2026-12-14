@@ -148,7 +148,7 @@ func Configured(root, scope string, patterns []string, ignore Ignore) ([]string,
 	for _, pattern := range patterns {
 		pattern, directory := strings.CutSuffix(pattern, "/")
 		if filesystem.ValidKey(pattern) != nil || !doublestar.ValidatePattern(pattern) {
-			return nil, fmt.Errorf("invalid auto_share pattern %q. Use a project-relative path or glob", pattern)
+			return nil, fmt.Errorf("invalid pattern %q in default_links. Use a project-relative path or glob", pattern)
 		}
 		name, recursive := strings.CutPrefix(pattern, "**/")
 		if recursive && !directory && !strings.Contains(name, "/") {

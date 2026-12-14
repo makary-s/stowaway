@@ -148,7 +148,7 @@ func wrap(out *os.File, message string, indent int, commands bool) string {
 	lines := strings.Split(message, "\n")
 	size, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
 	for i, line := range lines {
-		if commands && strings.HasPrefix(line, "stowaway ") {
+		if commands && (line == "stowaway" || strings.HasPrefix(line, "stowaway ")) {
 			if i > 0 && lines[i-1] == "Example" {
 				lines[i] = exampleBlock(out, []Example{{Command: line}}, indent)
 				continue

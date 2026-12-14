@@ -15,15 +15,16 @@ stowaway status
 ```
 
 Cloning copies the store and leaves links in place. Switching redirects existing
-managed links under the current directory. Run `stowaway link --no-auto-share`
+managed links under the current directory. Run `stowaway`
 to restore additional files. To switch back, run `stowaway storage switch default`.
 
 ## Choose a store
 
 Stowaway infers the store from connected links. A fresh copy uses the default.
 Use `-s <store>` or `--storage <store>` with `link`, `unlink` or `diff` to select
-one explicitly. For example, `stowaway link -s dev --no-auto-share` restores
-files from an existing `dev` store into a fresh copy.
+one explicitly. For example, `stowaway link -s dev` restores
+missing links from the `dev` store without sharing new local files.
+Once connected, run `stowaway link` to share new matches in that store.
 
 | Goal | Command |
 | --- | --- |

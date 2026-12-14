@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
@@ -19,7 +21,7 @@ import (
 	"stowaway/internal/worktree"
 )
 
-func restore(p *worktree.Tree, store string, opts execution.Options, stop func() bool, setup bool) (int, error) {
+func restore(p *worktree.Tree, store string, opts execution.Options, stop func() bool, rootCommand bool) (int, error) {
 	keys, err := p.Storage.Keys(store)
 	if err != nil {
 		return 2, err
@@ -35,8 +37,13 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 	}
 	keys = append(keys, slices.Collect(maps.Keys(broken))...)
 	var fresh map[string]bool
-	if !opts.NoAutoShare {
-		fresh, err = autoShareCandidates(p, keys, store)
+	// EDGE_CASE: link -s <store> leaves new matches private.
+	// The CLI suggests it to restore an existing store in another worktree.
+	if !rootCommand && opts.Storage == "" && opts.Mode == "" && !opts.Prune {
+		if len(p.DefaultLinks) == 0 && !opts.JSON {
+			output.Hint("No default patterns configured. Check your settings with\nstowaway config")
+		}
+		fresh, err = defaultCandidates(p, keys, store)
 		if err != nil {
 			return 2, err
 		}
@@ -52,21 +59,22 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 			return change{}, err
 		}
 		if a.action != "create" || a.link != "" || a.tree != fresh[key] {
-			return change{}, errors.New("File changed before automatic sharing. Check stowaway status.")
+			return change{}, errors.New("File changed before sharing. Check stowaway status.")
 		}
-		return change{plan: a, actionName: "auto-share"}, nil
+		return change{plan: a, actionName: a.action}, nil
 	}
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
 	if opts.Mode != "" {
 		return selected(p, keys, store, opts, nil, stop, plan)
 	}
+	setup := rootCommand && !opts.DryRun
 	if setup && len(keys) == 0 {
 		output.Heading("No shared files here yet.")
-		output.Hint("Share an ignored file with\nstowaway link .env\nExplore commands with\nstowaway --help")
+		output.Hint(hints.Start(len(p.DefaultLinks) > 0))
 		return 0, nil
 	}
-	return batch.Run(p.Scope, "link", keys, false, stop, func(key string) (string, error) {
+	code, err := batch.Run(p.Scope, "link", keys, false, stop, func(key string) (string, error) {
 		c, err := plan(key)
 		if err != nil {
 			return "", err
@@ -80,7 +88,11 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 			return "reported-by-status", nil
 		}
 		return c.actionName, nil
-	}, describe(store, opts), nil, opts)
+	}, describe(p, store, opts), nil, opts)
+	if len(fresh) > 0 && code == 0 && !opts.JSON && !opts.DryRun && !stop() {
+		hintNextCopy(p, store)
+	}
+	return code, err
 }
 
 // Automatic linking only visits stored paths and confirmed broken links.
@@ -158,7 +170,15 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 	return c, err
 }
 
-func describe(store string, opts execution.Options) func(string, string) batch.Description {
+func describe(p *worktree.Tree, store string, opts execution.Options) func(string, string) batch.Description {
+	var linkedTo, sharedIn string
+	if !opts.JSON && (opts.Storage != "" || len(p.Storage.StoreNames()) > 1) {
+		name := "'" + store + "'"
+		if strings.ContainsRune(store, '\'') || strings.IndexFunc(store, unicode.IsControl) >= 0 {
+			name = strconv.Quote(store)
+		}
+		linkedTo, sharedIn = " to store "+name, " in store "+name
+	}
 	return func(action, path string) batch.Description {
 		switch action {
 		case "reported-by-status":
@@ -184,16 +204,13 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 			return batch.Description{Action: action, Title: "Broken external links", Unchanged: true, Issue: true, Hint: hints.BrokenExternal}
 		}
 		result := "linked"
-		title, future := "Linked to "+store, "link to "+store
+		title, future := "Linked"+linkedTo, "link"+linkedTo
 		switch action {
 		case "restore":
 			result = "restored"
-		case "auto-share":
-			result = "auto_shared"
-			title, future = "Auto-shared in "+store, "auto-share in "+store
 		case "create":
 			result = "shared"
-			title, future = "Shared in "+store, "share in "+store
+			title, future = "Shared"+sharedIn, "share"+sharedIn
 		case "replace":
 			result = "used_shared"
 			title, future = "Replaced local files with shared links", "replace local files with shared links"
@@ -211,16 +228,16 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 	}
 }
 
-func autoShareCandidates(p *worktree.Tree, keys []string, store string) (map[string]bool, error) {
-	fresh := map[string]bool{}
-	if len(p.AutoShare) == 0 {
+func defaultCandidates(p *worktree.Tree, keys []string, store string) (map[string]bool, error) {
+	if len(p.DefaultLinks) == 0 {
 		return nil, nil
 	}
+	fresh := map[string]bool{}
 	known := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		known[key] = true
 	}
-	matches, err := selection.Configured(p.Root, p.Scope, p.AutoShare, p.Ignored)
+	matches, err := selection.Configured(p.Root, p.Scope, p.DefaultLinks, p.Ignored)
 	if err != nil {
 		return nil, err
 	}

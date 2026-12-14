@@ -21,7 +21,7 @@ def exercise(base):
         (folder / ".gitignore").write_text("*.private\n")
     config = base / "config/stowaway/stowaway.yaml"
     with config.open("a") as out:
-        out.write('auto_share: {enabled: true, patterns: ["**/*.private"]}\n')
+        out.write('default_links: ["**/*.private"]\n')
 
     def cli(folder, command, *args, code=0):
         proc = subprocess.run([binary, command, "--json", *args], env=env, cwd=folder,

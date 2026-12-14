@@ -67,7 +67,7 @@ entire destination tree, including any files unique to it.** There is no merge.
 
 Omit paths to apply either direction to all ignored files and directories already in the
 selected store under this directory. Both modes restore missing links.
-Both modes also honor `auto_share` unless you pass `--no-auto-share`.
+To share new files by pattern, run `stowaway link` separately.
 Preview the scope before replacing files.
 
 ```sh

@@ -17,7 +17,7 @@ import (
 type Config struct {
 	Root, Scope, Project, Directory string
 	IgnoreFiles                     []string
-	AutoShare                       []string
+	DefaultLinks                    []string
 	Ignored                         func(string) (bool, error)
 	newConfig, pluginDir            string
 	tracked                         stringList
@@ -46,12 +46,9 @@ func (list *stringList) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type config struct {
-	pluginDir string
-	tracked   stringList
-	AutoShare struct {
-		Enabled  bool
-		Patterns stringList
-	} `yaml:"auto_share"`
+	pluginDir            string
+	tracked              stringList
+	DefaultLinks         stringList `yaml:"default_links"`
 	Storage              struct{ Directory *string }
 	Plugins              stringList
 	EnableBuiltinPlugins *bool `yaml:"enableBuiltinPlugins"`
@@ -162,11 +159,7 @@ func Resolve(lookup Lookup) (*Config, error) {
 	if root == "/" || directory == "/" || root == directory || strings.HasPrefix(root, directory+"/") || strings.HasPrefix(directory, root+"/") {
 		return nil, errors.New("Working tree and storage must be separate trees. Set storage.directory to a path outside your working copies.")
 	}
-	var patterns []string
-	if cfg.AutoShare.Enabled {
-		patterns = cfg.AutoShare.Patterns
-	}
-	return &Config{newConfig: newConfig, AutoShare: patterns, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, pluginDir: cfg.pluginDir, git: git, tracked: cfg.tracked}, nil
+	return &Config{newConfig: newConfig, DefaultLinks: cfg.DefaultLinks, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, pluginDir: cfg.pluginDir, git: git, tracked: cfg.tracked}, nil
 }
 
 func (c *Config) LoadRules() error {

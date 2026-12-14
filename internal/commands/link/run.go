@@ -179,7 +179,7 @@ func restoreOnly(p *worktree.Tree, keys []string, store string, opts execution.O
 			}
 		}
 		return c.actionName, nil
-	}, describe(store, opts), nil, opts)
+	}, describe(p, store, opts), nil, opts)
 }
 
 // Validate the complete selection, including external link chains,
@@ -267,18 +267,21 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			}
 		}
 		return c.actionName, nil
-	}, describe(store, opts), nil, opts)
+	}, describe(p, store, opts), nil, opts)
 	if code == 0 && !opts.JSON && !opts.DryRun && !stop() {
 		for _, c := range plans {
 			if c.actionName == "create" || c.actionName == "overwrite" {
-				target := store
-				if store == p.Storage.DefaultStore() {
-					target = ""
-				}
-				output.Hint(hints.Link("To connect files in another working copy, run", target))
+				hintNextCopy(p, store)
 				break
 			}
 		}
 	}
 	return code, err
+}
+
+func hintNextCopy(p *worktree.Tree, store string) {
+	if store == p.Storage.DefaultStore() {
+		store = ""
+	}
+	output.Hint(hints.Link("To connect files in another working copy, run", store))
 }

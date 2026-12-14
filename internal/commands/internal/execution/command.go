@@ -18,7 +18,7 @@ type Options struct {
 	Report                                      *Report
 	Mode, Storage                               string
 	DryRun, Keep, Forget, Prune                 bool
-	Quiet, NoAutoShare                          bool
+	Quiet                                       bool
 }
 
 type Handler func([]string, Options) (int, error)
@@ -125,8 +125,6 @@ func options(c *cobra.Command) (Options, error) {
 			opts.RestoreOnly = true
 		case "replace-symlinks":
 			opts.ReplaceSymlinks = true
-		case "no-auto-share":
-			opts.NoAutoShare = true
 		case "quiet":
 			opts.Quiet = true
 		case "dry-run":

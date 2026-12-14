@@ -1,4 +1,4 @@
-"""Exercise first-run configuration and implicit linking in disposable Git clones."""
+"""Exercise pattern selection and restoration in disposable Git clones."""
 import os
 from pathlib import Path
 import subprocess
@@ -32,7 +32,7 @@ def exercise(base):
     (base / "outside").write_text("external")
     (a / "shortcut").symlink_to(a / "services")
     help_text = cli(a, "--help")
-    assert "--no-auto-share" in help_text
+    assert "stowaway link .env" in help_text
     assert "stowaway.yaml" not in help_text
     assert cli(a, "help") == help_text
     env.pop("XDG_CONFIG_HOME")
@@ -48,20 +48,25 @@ def exercise(base):
     assert not cfg.exists()
     assert "No shared files" in cli(a, "status")
     cli(a, "shell-hook", "--check")
-    preview = cli(a, "--dry-run")
-    assert "Would auto-share in default (2)" in preview, preview
+    assert "services/app/.env.local" not in cli(a, "--dry-run")
+    preview = cli(a, "link", "--dry-run")
+    assert "Would share (2)" in preview, preview
     assert not cfg.exists() and not (base / "data").exists()
     assert not (a / ".env").is_symlink()
-    report = cli(a / "services")
-    assert "Auto-shared in default (1)" in report and "app/.env.local" in report, report
+    start = cli(a)
+    assert {"stowaway link .env", "stowaway link"} <= {line.strip() for line in start.splitlines()}
+    assert not (a / ".env").is_symlink() and not (a / "services/app/.env.local").is_symlink()
+    report = cli(a / "services", "link")
+    assert "Shared (1)" in report and "app/.env.local" in report, report
     original = cfg.read_text()
     assert defaults == original
-    assert "Defaults for new configs" not in guide and "auto_share:" not in guide
-    assert "auto_share.enabled" in guide and "auto_share.patterns" in guide
-    assert "enabled: true" in original and "**/.env.local" in original
+    assert "stowaway link --dry-run" in guide and "default_links:" not in guide
+    assert "default_links:" in original and "**/.env.local" in original
     assert not (a / ".env").is_symlink()
-    cli(a, "--no-auto-share")
-    cli(a, "link", "--no-auto-share")
+    cli(a)
+    for flags in [("-s", "default"), ("--prune",), ("--use-local",), ("--use-shared",)]:
+        cli(a, "link", *flags)
+        assert not (a / ".env").is_symlink(), flags
     cli(a, "link", "*.private")
     assert not (a / ".env").is_symlink()
     assert (a / "private.private").is_symlink()
@@ -70,7 +75,11 @@ def exercise(base):
     assert not (a / "public/.env").is_symlink() and not (a / ".hidden/.env").is_symlink()
     assert (a / "other/.env").readlink() == base / "outside"
     assert (base / "outside").read_text() == "external"
-    assert "Linked to default (3)" in cli(b)
+    (b / ".env.local").write_text("only here")
+    hints = {line.strip() for line in cli(b, "status", "--type", "missing").splitlines()}
+    assert "stowaway" in hints and "stowaway link" not in hints, hints
+    assert "Linked (3)" in cli(b)
+    assert (b / ".env").is_symlink() and not (b / ".env.local").is_symlink()
     cli(b, "unlink", "--keep", ".env")
     cli(b)
     assert not (b / ".env").is_symlink()
@@ -120,19 +129,20 @@ def exercise(base):
     cli(app, "link", "node_modules/*/.env")
     assert (dependency / ".env").is_symlink()
 
-    cfg.write_text('auto_share:\n  enabled: false\n  patterns: ["services/**/*.private", "**/*.private"]\n')
+    cfg.write_text("default_links: []\n")
     new = a / "services/app/new.private"
     new.write_text("new")
     cli(a, "link")
     assert not new.is_symlink()
-    cfg.write_text(cfg.read_text().replace("false", "true"))
+    cfg.write_text('default_links: ["services/**/*.private", "**/*.private"]\n')
     report = cli(a / "services/app", "link", "--dry-run")
-    assert "Would auto-share in default (1)" in report and not new.is_symlink(), report
+    assert "Would share (1)" in report and not new.is_symlink(), report
     cli(a / "services/app", "link")
     assert new.is_symlink()
-    cfg.write_text('auto_share: {enabled: true, patterns: ["../*.private"]}\n')
-    assert "invalid auto_share" in cli(a, "link", code=2)
-    cli(a, "link", "--no-auto-share")
+    cfg.write_text('default_links: ["../*.private"]\n')
+    assert "../*.private" in cli(a, "link", code=2)
+    cli(a, "link", "-s", "default")
+    cli(a)
     cli(a, "status")
     assert "../*.private" in cfg.read_text()
     cfg.write_text("invalid: [")

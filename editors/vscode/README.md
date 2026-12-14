@@ -2,7 +2,7 @@
 
 Open a working copy and choose **Restore All** to reconnect missing shared
 files and folders. **Show Missing** lets you review them first. Restoring
-leaves existing local items alone and skips automatic sharing.
+leaves existing local files and folders alone.
 
 Install the [Stowaway CLI](https://github.com/makary-s/stowaway/blob/main/docs/installation.md)
 with JSON schema 1 support on the machine where the workspace runs. For

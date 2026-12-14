@@ -21,8 +21,9 @@ func overview(root *cobra.Command, sections []section) {
 	output.Heading(root.Name() + " · " + root.Short)
 	output.Prose("Edits appear in every linked working copy.")
 	output.Say("")
-	output.Prose("Run " + output.Code("stowaway") + " to restore links, auto-share configured files and see remaining issues.")
-	output.Prose("Preview with " + output.Code("stowaway --dry-run") + " or skip new files with " + output.Code("stowaway --no-auto-share") + ".")
+	output.Prose("Run " + output.Code("stowaway") + " to restore missing links and see remaining issues.")
+	output.Prose("Use " + output.Code("stowaway link") + " to share files matching your settings or " + output.Code("stowaway link .env") + " for one file.")
+	output.Prose("Add " + output.Flag("--dry-run") + " to preview changes.")
 	for _, s := range sections {
 		commandList(s.title, s.commands)
 	}
@@ -61,14 +62,10 @@ func configCommand() *cobra.Command {
 			output.Field("Config", output.ShortPath(path))
 		}
 		output.Prose("The first run of stowaway or stowaway link in a project creates this file if missing.")
-		output.Rows("Automatic sharing", []output.Row{
-			{Name: "auto_share.enabled", Description: "Share matching ignored files and directories"},
-			{Name: "auto_share.patterns", Description: "Project-relative globs. End with / for whole directories."},
-		})
+		output.Prose("Set default_links to a list of project-relative patterns for stowaway link. End a pattern with / for whole directories.")
 		output.Rows("Try it", []output.Row{
 			{Name: "stowaway config --print-defaults", Description: "Print the default config as YAML"},
-			{Name: "stowaway --dry-run", Description: "Preview changes without writing files"},
-			{Name: "stowaway --no-auto-share", Description: "Skip automatic sharing once"},
+			{Name: "stowaway link --dry-run", Description: "Preview matching files and missing links"},
 		})
 		output.Rows("Other settings", []output.Row{
 			{Name: "storage.directory", Description: "Absolute path to the stores, outside working copies"},

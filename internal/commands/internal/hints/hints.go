@@ -11,10 +11,18 @@ func Status(path string) string {
 	return "stowaway status " + output.Arg(path)
 }
 
+func Start(hasDefaults bool) string {
+	message := "Share a specific ignored file.\nExample\nstowaway link .env"
+	if hasDefaults {
+		message += "\nShare files and folders matching your settings\nstowaway link"
+	}
+	return message
+}
+
 // A leading dash is valid after -- for a path, but -s rejects it even when quoted.
 func Link(lead, explicitStore string) string {
 	if explicitStore == "" {
-		return lead + "\nstowaway link"
+		return lead + "\nstowaway"
 	}
 	if strings.HasPrefix(explicitStore, "-") {
 		return "Rename this store without a leading dash before using it with link -s."

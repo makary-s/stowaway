@@ -30,6 +30,10 @@ without opening a project, use `stowaway config --path` (plain text).
 
 ## Change files
 
+With no paths, `stowaway link --json` shares new matches from your configured
+patterns and restores missing links. Use `--dry-run` to preview both. For
+restore-only scripts, pass the missing paths explicitly with `--restore-only`.
+
 ```sh
 stowaway link --json --restore-only -- .env services/api/.env
 stowaway link --json --literal --expect absent -- .env.local

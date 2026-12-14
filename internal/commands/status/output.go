@@ -130,7 +130,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		if ctx.onePath {
 			return "Restore this file with\nstowaway link " + arg
 		}
-		return "Restore missing links with\nstowaway link"
+		return "Restore missing links with\nstowaway"
 	case s.kind == missing:
 		return "No local or shared file here. Check the path and available stores.\nstowaway storage"
 	default:

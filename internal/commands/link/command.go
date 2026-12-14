@@ -27,17 +27,14 @@ func New(code *int) *cobra.Command {
 	c.Flags().Bool("literal", false, "Treat file names literally, without expanding globs")
 	c.Flags().Bool("restore-only", false, "Restore only the named missing files, leaving existing files alone")
 	c.Flags().StringArray("expect", nil, "Require a version from show --shared --json or absent for a new file")
-	DefaultFlags(c)
-	c.Long = `Link an ignored file or an entire directory with one symlink. Quote globs. Use a trailing / to match directories and ** to match individual files.
-
-Without paths, restore missing files and auto-share new ignored files matching your config. Existing local versions and external links stay in place. Direction flags apply to all ignored files already in the store under this directory. Replacing a directory replaces its entire tree. External links are protected unless you add --replace-symlinks. Use --dry-run to preview changes.`
-	c.Example = "stowaway link .env\nstowaway link\nstowaway link --use-shared 'services/*/.env'\nstowaway link --use-local --dry-run"
-	return c
-}
-
-func DefaultFlags(c *cobra.Command) {
 	c.Flags().Bool("dry-run", false, "Preview changes without writing files")
-	c.Flags().Bool("no-auto-share", false, "Skip automatic sharing of new files for this run")
+	c.Long = `Run stowaway link to share ignored files and folders matching your configured patterns and restore missing links. Matches can include secrets and entire folders. Preview with --dry-run. Run stowaway alone to restore missing links only.
+
+Paths limit the operation to your selection. Quote globs. Use a trailing / to match directories and ** to match individual files.
+
+Without paths, --storage, --prune, --use-local and --use-shared only act on known paths under this directory. Replacing a directory replaces its entire tree. External links are protected unless you add --replace-symlinks.`
+	c.Example = "stowaway link --dry-run\nstowaway link\nstowaway link .env\nstowaway link --use-shared 'services/*/.env'\nstowaway link --use-local --dry-run"
+	return c
 }
 
 func handle(args []string, opts execution.Options) (int, error) {
@@ -48,7 +45,7 @@ func handle(args []string, opts execution.Options) (int, error) {
 	return Run(p, args, opts, false)
 }
 
-func Run(p *worktree.Tree, args []string, opts execution.Options, setup bool) (int, error) {
+func Run(p *worktree.Tree, args []string, opts execution.Options, rootCommand bool) (int, error) {
 	if opts.ReplaceSymlinks && opts.Mode == "" {
 		return 2, errors.New("Choose --use-local or --use-shared with --replace-symlinks.")
 	}
@@ -92,7 +89,7 @@ func Run(p *worktree.Tree, args []string, opts execution.Options, setup bool) (i
 			return 2, errors.New("Store changed during file selection. Check stowaway status and retry.")
 		}
 		if len(args) == 0 {
-			return restore(p, store, opts, stop, setup && !opts.DryRun)
+			return restore(p, store, opts, stop, rootCommand)
 		}
 		if opts.RestoreOnly {
 			code, err := restoreOnly(p, keys, store, opts, stop)

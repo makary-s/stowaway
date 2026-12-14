@@ -5,50 +5,58 @@ It works outside a project and never reads or changes your config.
 Use `stowaway config --print-defaults` to print the original YAML template
 and copy selected patterns into your config.
 
-## Automatic sharing
+## Choose files by pattern
+
+Run `stowaway link` to share new ignored files and folders matching your
+patterns and restore missing links. Preview both with `stowaway link --dry-run`.
+Run `stowaway link` again to pick up new matches.
+
+In another worktree, run `stowaway` to restore missing links only.
+Use `stowaway --dry-run` to preview what will be restored.
 
 The first `stowaway` or `stowaway link` in a project creates
 `~/.config/stowaway/stowaway.yaml` (under `$XDG_CONFIG_HOME` if set).
-Existing configs stay untouched. Omitting `auto_share` disables automatic sharing. See the [full default list](../internal/project/defaults.yaml)
+Existing configs stay untouched. The `default_links` list controls which paths
+`link` selects. Omit it or set `default_links: []` to skip new matches.
+
+See the [full default list](../internal/project/defaults.yaml)
 for environment files, local application settings, Compose overrides,
 Gradle, Spring, .NET, Terraform, Helm and Claude Code. Review these rules
 before sharing credentials or settings that control how tools run.
-To enable just environment files in an existing config, add this block.
+To select just environment files, use this block in your config.
 
 ```yaml
-auto_share:
-  enabled: true
-  patterns:
-    - "**/.env"
-    - "**/.env.local"
-    - "**/.env.*.local"
+default_links:
+  - "**/.env"
+  - "**/.env.local"
+  - "**/.env.*.local"
 ```
 
 The last rule covers files like `.env.development.local`, `.env.test.local`
 and `.env.production.local`. It skips `.env.example` and `.env.production`.
 
-With no paths, both commands save matching ignored files and directories to the
-selected store and replace them with links. This includes files containing
-secrets. A stored version at the same path prevents automatic import, even
-if the contents match. External links are never imported automatically.
+For each new match, `link` saves the file or folder in the selected
+store and replaces it with a link. If a shared version already exists, a local
+copy stays separate even when the contents match. External links stay untouched.
+
 Patterns start at the project root and only the current subtree is searched.
 Write a leading dot explicitly for each hidden component. Wildcards stop
 at ignored directories. For example, `**/.claude/settings.local.json` can enter
 an ignored `.claude` directory but skips copies under an ignored `node_modules/`.
 Name an ignored directory explicitly in the pattern to search it. This rule
-only affects new automatic shares. Existing shared files still restore normally.
+only affects new matches. Existing shared files still restore normally.
 
 A trailing slash shares [whole directories](files.md#directories). New configs
-include patterns like these under `auto_share.patterns`. For an existing config,
-add the patterns you want to enable.
+include patterns like these. Add the ones you want to your `default_links` list.
 
 ```yaml
-    - "**/.claude/commands/"
-    - "**/.claude/commands/*"
-    - "**/.claude/commands/*/"
-    - "**/.cursor/skills/"
-    - "**/.cursor/skills/*/"
-    - "**/.vscode/"
+default_links:
+  - "**/.claude/commands/"
+  - "**/.claude/commands/*"
+  - "**/.claude/commands/*/"
+  - "**/.cursor/skills/"
+  - "**/.cursor/skills/*/"
+  - "**/.vscode/"
 ```
 
 When a repository tracks some Claude commands, `commands/*` selects ignored
@@ -66,12 +74,13 @@ over matching children regardless of pattern order. A parent that fails the
 ignore or tracked-file check leaves separately matched files eligible.
 Stowaway never combines existing individual shares into a directory automatically.
 
-Use `--no-auto-share` to skip discovery once or set `enabled: false` to
-keep the patterns disabled. An explicit path or glob limits `link` to that
-selection. Preview with `stowaway --dry-run` before making any changes.
+Passing [paths or globs](files.md#paths-and-globs) to `stowaway link` limits
+the command to those paths. With no paths, `-s`, `--prune`, `--use-local` and
+`--use-shared` operate on known paths only.
+
 Previews, help, status and the Bash hook never create this config.
 After `unlink --keep --forget`, a matching local copy can be shared again
-on the next run because its stored version is gone.
+by `stowaway link` because its stored version is gone.
 
 ## Storage and project settings
 

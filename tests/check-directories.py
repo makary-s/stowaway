@@ -87,13 +87,15 @@ def exercise(base):
     assert (a / ".env").is_symlink() and not (b / ".env").exists()
 
     cfg = base / "config/stowaway/stowaway.yaml"
-    cfg.write_text('auto_share: {enabled: true, patterns: ["**/.auto/item", "**/.auto/", "cache/"]}\n')
+    cfg.write_text('default_links: ["**/.auto/item", "**/.auto/", "cache/"]\n')
     (a / "cache/sub").mkdir(parents=True)
     cli(a / "cache/sub", "link")
     assert not (a / "cache").is_symlink()
     for path in (a / ".auto", a / "node_modules/pkg/.auto"):
         path.mkdir(parents=True)
         (path / "item").write_text("test")
+    cli(a)
+    assert not (a / ".auto").is_symlink() and not (a / "cache").is_symlink()
     cli(a, "link")
     assert (a / ".auto").is_symlink() and not (a / ".auto/item").is_symlink()
     assert not (a / "node_modules/pkg/.auto").is_symlink()

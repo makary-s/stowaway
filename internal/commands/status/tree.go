@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/worktree"
 )
@@ -93,7 +94,7 @@ func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inve
 			output.Heading("No files match the selected types.")
 		} else {
 			output.Heading("No shared files here yet.")
-			output.Hint("Start with an existing ignored file.\nExample\nstowaway link .env")
+			output.Hint(hints.Start(len(p.DefaultLinks) > 0))
 			output.Hint("Already shared it elsewhere? Compare the project and directory in both copies, then check stores.\nstowaway storage")
 		}
 		output.Say("")

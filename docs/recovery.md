@@ -6,8 +6,9 @@
 `stowaway unlink .env --forget` deletes it immediately, possibly removing the
 last copy. Preview with `stowaway unlink .env --keep --forget --dry-run`.
 Forgetting requires explicit paths and can address a stored object even when
-its local link is absent. Ordinary local files are preserved. A later run can [automatically share](configuration.md#automatic-sharing)
-a retained copy again if it matches your rules.
+its local link is absent. Ordinary local files are preserved. If a retained copy
+matches your [configured patterns](configuration.md#choose-files-by-pattern),
+the next `stowaway link` can share it again. Run `stowaway` to restore only.
 
 **For a directory, `--forget` removes the entire shared tree.** Preview
 `stowaway unlink .claude/commands --keep --forget --dry-run` before keeping
@@ -19,7 +20,7 @@ the same kind of object again at the same path reconnects surviving links. Writi
 through a broken link can also recreate the shared file.
 
 Run `stowaway status --type broken` to inspect broken links. Preview cleanup
-with `stowaway link --prune --no-auto-share --dry-run`. Removing `--dry-run`
+with `stowaway link --prune --dry-run`. Removing `--dry-run`
 also restores missing files. Limit cleanup to
 one path with `stowaway link .env --prune`. Stowaway checks the store, project,
 relative path and target before cleanup. Forget leaves parent directories
@@ -30,7 +31,7 @@ storage directory disappears, restore access before cleaning up links.
 ## Interruptions and recovery
 
 Stowaway expands explicit `link` globs before taking the writer lock.
-It searches for `auto_share` matches under the lock during a write.
+It searches for configured patterns under the lock when writing with `stowaway link`.
 Interrupting selection before the first write leaves working files untouched. During a batch
 write, SIGINT or SIGTERM finishes the current file or directory, prints the completed paths
 and stops. Repeat the command to continue. Exit codes are 130 for SIGINT and
