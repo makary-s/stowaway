@@ -44,7 +44,7 @@ stowaway
 This restores missing links and leaves existing local files alone.
 Run `stowaway link` again when you want to share new matches.
 
-Stowaway keeps one copy of each file in a local [store](#try-different-settings-in-one-worktree)
+Stowaway keeps one copy of each file in a local [store](docs/storage.md)
 and creates symbolic links to it in your worktrees.
 
 ## Install
@@ -61,62 +61,58 @@ Make sure `~/.local/bin` is on your `PATH`, then run `stowaway --version` to che
 
 ## Common tasks
 
-Add `--dry-run` to `stowaway`, `stowaway link` or `stowaway unlink` to preview changes.
+### Share and restore files
 
-| What you want to do | Command |
-| --- | --- |
-| Restore missing shared files | `stowaway` |
-| Share new matches and restore missing links | `stowaway link` |
-| Share a single file | `stowaway link .env` |
-| Combine files, folders and [glob patterns](docs/files.md#paths-and-globs) | `stowaway link .env.local .claude/commands/ 'services/*/.env'` |
-| See which files are linked, local or missing | `stowaway status` |
-| Compare local and shared versions | `stowaway diff .env` |
-| Keep an independent local copy | `stowaway unlink --keep .env` |
-| Find your configuration file | `stowaway config` |
+Run Stowaway inside a service to limit changes to that part of a monorepo.
+Add `--dry-run` to preview changes.
 
-Stowaway works in the current directory and its subdirectories. In a monorepo,
-run it inside a service to limit changes to that service.
+- `stowaway` restores missing links and leaves local files alone.
+- `stowaway link` also shares new files and folders matching your [patterns](docs/configuration.md#choose-files-by-pattern).
+- `stowaway link --restore-only .env` restores just the named file if missing.
 
-### Keep a local copy
-
-To use a different port or database connection in one worktree, make an
-independent copy there **before editing**.
+To share specific ignored paths, combine files, folders and [quoted globs](docs/files.md#paths-and-globs).
+A trailing `/` shares the whole folder as one link.
 
 ```sh
-stowaway unlink --keep .env
+stowaway link .env.local .claude/commands/ 'services/*/.env'
 ```
 
-Other worktrees continue using the shared file. Your copy stays independent
-even when you run `stowaway` or `stowaway link` again.
+### Check status and resolve conflicts
 
-### Resolve conflicting versions
+Run `stowaway status` to see what's linked, local or missing. Use `--issues`
+for paths that need attention or `--type missing,broken` to filter by state.
 
-If you already have a different `.env` in a worktree, Stowaway keeps both
-versions. Compare them with `stowaway diff .env`. **The output can reveal secrets.**
+If your local `.env` differs, compare both versions with `stowaway diff .env`.
+**The output can reveal secrets.** Keep them separate or choose one version.
 
-You can leave them separate or choose which version to keep.
+- `stowaway link .env --use-shared` discards local edits and reconnects this worktree.
+- `stowaway link .env --use-local` replaces the shared file with your copy in **every linked worktree**.
 
-| What you want to do | Command |
-| --- | --- |
-| Discard local edits and reconnect to the shared file | `stowaway link .env --use-shared` |
-| Update the shared file in every linked worktree with your local version | `stowaway link .env --use-local` |
+For [folders](docs/files.md#choosing-a-version), either choice replaces the entire
+destination folder without merging.
 
-For folders, either choice [replaces the entire destination folder](docs/files.md#choosing-a-version).
+### Keep changes local
 
-### Try different settings in one worktree
+**For one file**, run `stowaway unlink --keep .env` before editing. You can
+now change the port here without affecting other worktrees. Reconnect with
+`stowaway link .env`.
 
-Want to try a different database and Docker Compose setup together?
-Clone your shared files into a separate [store](docs/storage.md) and switch
-just this worktree to it. If your links use `default`, run these commands
-from the worktree root.
+**For a whole setup**, run these commands from the worktree root to clone
+the `default` [store](docs/storage.md) and redirect this worktree's links to the copy.
 
 ```sh
 stowaway storage clone default experiment
 stowaway storage switch experiment
 ```
 
-Edits you make in `experiment` leave worktrees using `default` untouched.
-Switch back with `stowaway storage switch default`.
+Switch back with `stowaway storage switch default`. In a fresh worktree,
+`stowaway link -s experiment` restores files from the experimental store.
+
+### Remove files and clean up links
+
+- `stowaway unlink .env` removes only this worktree's link. Run `stowaway` to restore it.
+- `stowaway unlink .env --keep --forget` keeps a local copy and **deletes the shared version**, breaking links elsewhere.
+- In each affected worktree, run `stowaway link .env --prune` to remove the [broken link](docs/recovery.md).
 
 ## FAQ
 
@@ -127,26 +123,13 @@ Running `stowaway` only restores missing links. With the
 ignored files and folders such as `.env`, `.env.local`, Docker Compose overrides,
 Claude Code settings, Codex skills, Cursor and Windsurf rules, and `.vscode/`.
 
-Preview the list with `stowaway link --dry-run` or
-[customize the patterns](docs/configuration.md#choose-files-by-pattern).
+Run `stowaway config` to find your settings or `stowaway config --print-defaults`
+to see the original [patterns](docs/configuration.md#choose-files-by-pattern).
 
 ### Can I choose which files to share once per repository?
 
-Yes. Run `stowaway link` with the files and folders you want to share, even
-if they aren't in the default patterns.
-
-```sh
-stowaway link .env config/dev.toml
-```
-
-Stowaway remembers your selection for this repository. In every new
-worktree, simply run
-
-```sh
-stowaway
-```
-
-You only need to specify paths again when you want to share additional files.
+Yes. Run `stowaway link .env config/dev.toml` once, then `stowaway` in each
+new worktree. Both files must be ignored, even when selected explicitly.
 
 ### What happens if I try to share a file Git already tracks?
 
@@ -167,10 +150,10 @@ Run `stowaway` in the other clone to restore the missing links.
 
 ## Integrations
 
-| Integration | What it does | Install |
-| --- | --- | --- |
-| [VS Code](editors/vscode/README.md) | Review and restore missing files when you open a worktree. Compare versions in the editor. | `stowaway integrations install vscode` (requires `code` on your `PATH`) |
-| [Bash](shell/README.md) | Get a reminder when you enter a worktree with missing files. | `stowaway integrations install bash`, then open a new shell |
+- [VS Code](editors/vscode/README.md) lets you review missing files, restore them and compare versions.
+  Run `stowaway integrations install vscode` with `code` on your `PATH`, then reload VS Code.
+- [Bash](shell/README.md) reminds you when you enter a worktree with missing files.
+  Run `stowaway integrations install bash`, then open a new shell.
 
 ## Guides
 
