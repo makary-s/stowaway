@@ -18,6 +18,8 @@ type Config struct {
 	Root, Scope, Project, Directory string
 	IgnoreFiles                     []string
 	Ignored                         func(string) (bool, error)
+	rules                           yaml.Node
+	git                             bool
 }
 
 // YAML decoding into []string silently converts numbers and booleans.
@@ -57,7 +59,7 @@ type ignoreConfig struct {
 	Command stringList
 }
 
-type repository struct {
+type Repository struct {
 	ID   string `json:"id"`
 	Root string `json:"root"`
 }
@@ -70,6 +72,15 @@ func xdgDir(key, fallback string) string {
 }
 
 func Load(needRules bool) (*Config, error) {
+	cfg, err := Resolve(nil)
+	if err == nil && needRules {
+		err = cfg.LoadRules()
+	}
+	return cfg, err
+}
+
+// Resolve identifies the project before any optional ignore commands run.
+func Resolve(lookup Lookup) (*Config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -104,7 +115,7 @@ func Load(needRules bool) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	repo, git, err := cfg.resolve(configDir, cwd, home)
+	repo, git, err := cfg.resolve(configDir, cwd, home, lookup)
 	if err != nil {
 		return nil, err
 	}
@@ -139,24 +150,27 @@ func Load(needRules bool) (*Config, error) {
 	if root == "/" || directory == "/" || root == directory || strings.HasPrefix(root, directory+"/") || strings.HasPrefix(directory, root+"/") {
 		return nil, errors.New("Working tree and storage must be separate trees. Set storage.directory to a path outside your working copies.")
 	}
+	return &Config{Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, git: git}, nil
+}
+
+func (c *Config) LoadRules() error {
 	var ignore ignoreConfig
-	if needRules {
-		if !cfg.Ignore.IsZero() {
-			if err := cfg.Ignore.Decode(&ignore); err != nil {
-				return nil, err
-			}
-			if ignore.Files == nil && ignore.Command == nil {
-				return nil, errors.New("Choose exactly one of ignore.files and ignore.command.")
-			}
-		} else if git {
-			ignore.Files = []string{".gitignore"}
+	if !c.rules.IsZero() {
+		if err := c.rules.Decode(&ignore); err != nil {
+			return err
 		}
+		if ignore.Files == nil && ignore.Command == nil {
+			return errors.New("Choose exactly one of ignore.files and ignore.command.")
+		}
+	} else if c.git {
+		ignore.Files = []string{".gitignore"}
 	}
-	ignored, err := selection.New(root, ignore.Files, ignore.Command, git)
+	ignored, err := selection.New(c.Root, ignore.Files, ignore.Command, c.git)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &Config{Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, IgnoreFiles: ignore.Files, Ignored: ignored}, nil
+	c.IgnoreFiles, c.Ignored = ignore.Files, ignored
+	return nil
 }
 
 // Encode the ID as one path component and preserve case on case-insensitive volumes.

@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-func gitRepository(cwd string) (repository, error) {
+func gitRepository(cwd string) (Repository, error) {
 	probe := exec.Command("git", "rev-parse", "--show-toplevel")
 	probe.Dir = cwd
 	probe.Env = append(probe.Environ(), "LC_ALL=C")
@@ -21,38 +21,38 @@ func gitRepository(cwd string) (repository, error) {
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 128 && strings.HasPrefix(string(exit.Stderr), "fatal: not a git repository (or any") {
-			return repository{}, nil
+			return Repository{}, nil
 		}
-		return repository{}, fmt.Errorf("git rev-parse failed: %w", err)
+		return Repository{}, fmt.Errorf("git rev-parse failed: %w", err)
 	}
 	root, err := filepath.EvalSymlinks(strings.TrimRight(string(out), "\r\n"))
 	if err != nil {
-		return repository{}, err
+		return Repository{}, err
 	}
 	remotes, err := runVCS(root, "git", "remote")
 	if err != nil {
-		return repository{}, err
+		return Repository{}, err
 	}
 	if slices.Contains(strings.Split(remotes, "\n"), "origin") {
 		address, err := runVCS(root, "git", "remote", "get-url", "origin")
 		if err != nil {
-			return repository{}, err
+			return Repository{}, err
 		}
 		id, err := gitOrigin(address, root)
-		return repository{id, root}, err
+		return Repository{id, root}, err
 	}
 	common, err := runVCS(root, "git", "rev-parse", "--git-common-dir")
 	if err != nil {
-		return repository{}, err
+		return Repository{}, err
 	}
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(root, common)
 	}
 	common, err = filepath.EvalSymlinks(common)
 	if err != nil {
-		return repository{}, err
+		return Repository{}, err
 	}
-	return repository{hashKey("common", common), root}, nil
+	return Repository{hashKey("common", common), root}, nil
 }
 
 func hashKey(kind, value string) string {

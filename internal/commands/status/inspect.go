@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"unicode"
 
+	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
@@ -82,110 +83,24 @@ func workingKind(root, path, store string) (entryKind, error) {
 	return externalLink, nil
 }
 
-// A directory inherits the closest unambiguous store. Mixed ancestors
-// must not contribute missing snapshots to an unrelated subtree.
-type directoryStores map[string]string
-
-func (sources directoryStores) record(dir, store string) {
-	for ; ; dir = filepath.Dir(dir) {
-		previous, ok := sources[dir]
-		if ok {
-			if previous == store || previous == "" {
-				return
-			}
-			sources[dir] = ""
-		} else {
-			sources[dir] = store
-		}
-		if dir == "." {
-			return
-		}
-	}
-}
-
-func (sources directoryStores) expected(key string) string {
-	for dir := filepath.Dir(key); ; dir = filepath.Dir(dir) {
-		if store, ok := sources[dir]; ok || dir == "." {
-			return store
-		}
-	}
-}
-
 type inventory struct {
-	visible    []string
-	useDefault bool
-	sources    directoryStores
-	snapshots  map[string][]string
-	broken     map[string]string
-	paths      map[string]bool
+	*inspection.Inventory
+	broken map[string]string
 }
 
 func discover(p *worktree.Tree) (*inventory, error) {
-	paths := map[string]bool{}
-	sources := directoryStores{}
-	snapshots := map[string][]string{}
-	var visible []string
-	for _, store := range p.Storage.StoreNames() {
-		dirs := map[string]bool{}
-		keys, err := p.Storage.Keys(store)
-		if err != nil {
-			return nil, err
-		}
-		for _, key := range keys {
-			linked, err := p.LinkedStore(key)
-			if err != nil {
-				return nil, err
-			}
-			if linked == store {
-				paths[key] = true
-				dirs[filepath.Dir(key)] = true
-			} else {
-				snapshots[key] = append(snapshots[key], store)
-			}
-		}
-		if len(dirs) > 0 {
-			visible = append(visible, store)
-			for dir := range dirs {
-				sources.record(dir, store)
-			}
-		}
-	}
-	slices.Sort(visible)
-	useDefault := len(visible) == 0
-	if useDefault {
-		visible = []string{p.Storage.DefaultStore()}
-	}
-	for key, stores := range snapshots {
-		owner := sources.expected(key)
-		if useDefault {
-			owner = visible[0]
-		}
-		if slices.Contains(stores, owner) {
-			paths[key] = true
-			continue
-		}
-		// After unlink --keep, the last link selecting a non-default store
-		// may be gone. Still report local files, never missing files from it.
-		_, info, err := p.Inspect(key)
-		if err == nil && info != nil && info.Mode()&os.ModeSymlink != 0 {
-			info, err = os.Stat(filepath.Join(p.Root, key))
-		}
-		if err == nil && info != nil && info.Mode().IsRegular() {
-			paths[key] = true
-		}
+	stored, err := inspection.Stored(p)
+	if err != nil {
+		return nil, err
 	}
 	broken, err := p.BrokenLinks()
 	if err != nil {
 		return nil, err
 	}
 	for key := range broken {
-		paths[key] = true
+		stored.Paths[key] = true
 	}
-
-	return &inventory{
-		visible: visible, useDefault: useDefault,
-		sources: sources, snapshots: snapshots, broken: broken, paths: paths,
-	}, nil
+	return &inventory{stored, broken}, nil
 }
 
 type fileState struct {
@@ -253,16 +168,12 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 		kind, owner = obsoleteLink, inv.broken[key]
 	}
 	if owner == "" {
-		if len(inv.visible) == 1 {
-			owner = inv.visible[0]
-		} else {
-			owner = inv.sources.expected(key)
-		}
+		owner = inv.Owner(key)
 	}
-	stores := inv.snapshots[key]
+	stores := inv.Snapshots[key]
 	stored := slices.Contains(stores, owner)
 	otherStore := false
-	if (kind == regularFile || kind == externalLink) && len(stores) > 0 && (!stored || inv.useDefault && len(stores) > 1) {
+	if (kind == regularFile || kind == externalLink) && len(stores) > 0 && (!stored || inv.UseDefault && len(stores) > 1) {
 		owner, stored, otherStore = "", false, true
 		if len(stores) == 1 {
 			owner, stored = stores[0], true

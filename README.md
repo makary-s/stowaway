@@ -44,8 +44,10 @@ with `stowaway status --type local` or `stowaway status services/ --type missing
 Types are `linked`, `local`, `missing`, `broken` and `other` (directories, special
 files or inspection errors). Counts and the silent check respect the filter.
 
-The silent `status --needs-attention` probe returns 0 when a path needs
-attention and 1 when everything is clear. A local file kept with
+`stowaway status --issues` shows only the paths counted under **Need attention**.
+Combine it with a directory, glob or `--type` to narrow the results.
+For scripts, `stowaway status --issues --quiet` returns 0 if any matching path
+needs attention and 1 if none do. A local file kept with
 `unlink --keep` does not trigger a reminder just because you edited it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for CLI writing and output guidelines.
@@ -85,6 +87,9 @@ example, `plugins/arc.yaml` contains:
 resolver: ["./arc-resolve"]
 ignore:
   files: [".arcignore"]
+hook:
+  marker: .arc
+  watch: .arc/HEAD
 ```
 
 A resolver runs in the current directory and receives its absolute path as the
@@ -234,5 +239,6 @@ directory is `$XDG_DATA_HOME/stowaway` or `~/.local/share/stowaway`.
 encoded path component. Keep the data directory outside your working copies.
 
 Use `stowaway shell-hook --on` or `stowaway shell-hook --off` to manage the hook in `~/.bashrc`.
-The optional [Bash hook](shell/README.md) prints `stowaway status` when a
-branch switch leaves files needing attention.
+The optional [Bash hook](shell/README.md) suggests how to restore missing shared
+files on the first prompt, on directory changes and after detected branch
+switches. Run `stowaway shell-hook --on` again after updating the binary.

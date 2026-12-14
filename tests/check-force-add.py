@@ -140,7 +140,7 @@ def scenario(base):
     assert (peer / "external-replace.local").read_bytes() == b"shared"
     assert source.read_bytes() == b"independent" and same.read_bytes() == old
     repeat = cli(work, "link", "--use-local", *resolvable)
-    assert "Already linked to default (4)" in repeat, repeat
+    assert repeat.strip() == "All 4 files are already linked", repeat
 
 
 if __name__ == "__main__":

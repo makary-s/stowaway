@@ -23,7 +23,7 @@ def exercise(base):
                                 env=env, timeout=20)
         assert result.returncode == code, (args, result)
         assert b"\x1b" not in result.stdout + result.stderr
-        if "--needs-attention" in args:
+        if "--quiet" in args and code != 2:
             assert not result.stdout and not result.stderr
         return result.stdout
 
@@ -40,6 +40,12 @@ def exercise(base):
     (b / names[1]).symlink_to(target)
     report = cli(b, "status").decode()
     assert "Files 3 · Need attention 1" in report, report
+    issues = cli(b, "status", "--issues")
+    assert issues.startswith(b"Issues 1") and b"stowaway link services/api/secret.local" in issues
+    assert b"key.local" not in issues and b"config.local" not in issues
+    assert cli(b, "status", "--issues", names[1]).decode() == "No issues found\n"
+    cli(b, "status", "--quiet", code=2)
+    cli(b, "status", "--needs-attention", code=2)
     assert report.index("✓ Linked 1   ○ Local 1   ! Missing 1") < report.index("── services/api")
     assert "├── ○ key.local → ~/external" in report and "└── ! secret.local · Missing" in report
     assert b"secret.local" in cli(b, "status", "services/**/*.local", "--type", "missing")
@@ -47,7 +53,7 @@ def exercise(base):
     local = cli(b, "status", "services/", "--type=local")
     assert b"services/api/key.local" in local and b"secret.local" not in local
     assert b"Need attention 0" in local and b"--use-shared services/api/key.local" in local
-    cli(b, "status", "--type", "local", "--needs-attention", code=1)
+    cli(b, "status", "--type", "local", "--issues", "--quiet", code=1)
     assert b"No files match" in cli(b, "status", "--type", "broken")
     cli(b, "status", "--type", "typo", code=2)
     preview = cli(b, "link", "--dry-run")
@@ -55,8 +61,12 @@ def exercise(base):
     assert b"+local" in cli(b, "diff", "services/*/key.local")
     assert b"+local" in cli(b, "diff")
     target.unlink()
-    cli(b, "status", "--type", "broken", "--needs-attention")
+    cli(b, "status", "--type", "broken", "--issues", "--quiet")
     issues = cli(b, "status", "--type", "missing,broken")
+    filtered = cli(b, "status", "services/", "--issues")
+    assert filtered.startswith(b"Issues 2") and b"Broken" in filtered and b"Missing" in filtered
+    assert b"config.local" not in filtered
+    assert cli(b, "status", "--issues", "--type", "missing").startswith(b"Issues 1")
     assert b"Need attention 2" in issues and b"config.local" not in issues
     assert issues == cli(b, "status", "--type", "missing", "--type", "broken")
     cli(b, "link", "--prune")
@@ -92,10 +102,10 @@ def exercise(base):
     x.write_bytes(b"one\x00two")
     x.chmod(0o600)
     cli(a, "link", x.name)
-    cli(b, "status", "--needs-attention")
+    cli(b, "status", "--issues", "--quiet")
     cli(b, "link")
     assert x.resolve() == y.resolve() and y.read_bytes() == b"one\x00two"
-    cli(b, "status", "--needs-attention", code=1)
+    cli(b, "status", "--issues", "--quiet", code=1)
     y.write_bytes(b"both")
     cli(b, "unlink", "--keep", y.name)
     assert not y.is_symlink() and x.read_bytes() == y.read_bytes() == b"both"
@@ -103,7 +113,7 @@ def exercise(base):
     cli(b, "link")
     assert not y.is_symlink()
     assert b"Local" in cli(b, "status")
-    cli(b, "status", "--needs-attention", code=1)
+    cli(b, "status", "--issues", "--quiet", code=1)
     cli(b, "link", y.name)
     assert y.is_symlink()
     target = x.resolve()
@@ -128,7 +138,7 @@ def exercise(base):
     assert not y.is_symlink() and y.read_bytes() == b"independent"
     cli(b, "link", y.name, "-s", "renamed")
     assert y.is_symlink() and y.read_bytes() == b"independent"
-    cli(b, "status", "--needs-attention", code=1)
+    cli(b, "status", "--issues", "--quiet", code=1)
 
     # A missing store must never be treated as a collection of obsolete links.
     directory = dev_target.parent
@@ -149,7 +159,7 @@ def exercise(base):
     cli(b, "link", other.name)
     cli(a, "unlink", "--forget", other.name)
     assert other.is_symlink() and not other.exists()
-    cli(b, "status", "--needs-attention")
+    cli(b, "status", "--issues", "--quiet")
     fresh = a / other.name
     fresh.write_bytes(b"next")
     cli(a, "link", fresh.name)

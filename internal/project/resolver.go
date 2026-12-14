@@ -15,25 +15,44 @@ import (
 	"stowaway/internal/filesystem"
 )
 
-func (c *config) resolve(dir, cwd, home string) (repository, bool, error) {
+// A Provider resolves a single candidate in the configured plugin order.
+type Provider struct {
+	Name     string
+	Manifest []byte
+	Builtin  bool
+	Resolve  func() (Repository, bool, error)
+}
+
+type Lookup func(cwd string, provider Provider) (Repository, bool, error)
+
+var ErrOutside = errors.New("Couldn't find a project here. Run inside a Git working copy.\n  Using another version control system? Check the plugins in stowaway.yaml.")
+
+func (c *config) resolve(dir, cwd, home string, lookup Lookup) (Repository, bool, error) {
+	if lookup == nil {
+		lookup = func(_ string, p Provider) (Repository, bool, error) {
+			return p.Resolve()
+		}
+	}
 	for _, name := range c.Plugins {
 		if filesystem.ValidKey(name) != nil || strings.Contains(name, "/") {
-			return repository{}, false, errors.New("plugins must be a list of plugin names.")
+			return Repository{}, false, errors.New("plugins must be a list of plugin names.")
 		}
 	}
 	plugins := filepath.Join(dir, "plugins")
 	for _, name := range c.Plugins {
 		data, err := os.ReadFile(filepath.Join(plugins, name+".yaml"))
 		if err != nil {
-			return repository{}, false, err
+			return Repository{}, false, err
 		}
 		var item plugin
 		if err := yaml.Unmarshal(data, &item); err != nil {
-			return repository{}, false, err
+			return Repository{}, false, err
 		}
-		repo, matched, err := runResolver(item.Resolver, plugins, cwd, home, name+".resolver")
+		repo, matched, err := lookup(cwd, Provider{Name: name, Manifest: data, Resolve: func() (Repository, bool, error) {
+			return runResolver(item.Resolver, plugins, cwd, home, name+".resolver")
+		}})
 		if err != nil {
-			return repository{}, false, err
+			return Repository{}, false, err
 		}
 		if matched {
 			c.Ignore = item.Ignore
@@ -41,17 +60,20 @@ func (c *config) resolve(dir, cwd, home string) (repository, bool, error) {
 		}
 	}
 	if c.EnableBuiltinPlugins == nil || *c.EnableBuiltinPlugins {
-		repo, err := gitRepository(cwd)
-		if err != nil || repo.Root != "" {
+		repo, matched, err := lookup(cwd, Provider{Name: "git", Builtin: true, Resolve: func() (Repository, bool, error) {
+			r, err := gitRepository(cwd)
+			return r, r.Root != "", err
+		}})
+		if err != nil || matched {
 			return repo, true, err
 		}
 	}
-	return repository{}, false, errors.New("Couldn't find a project here. Run inside a Git working copy.\n  Using another version control system? Check the plugins in stowaway.yaml.")
+	return Repository{}, false, ErrOutside
 }
 
-func runResolver(argv []string, dir, cwd, home, label string) (repository, bool, error) {
+func runResolver(argv []string, dir, cwd, home, label string) (Repository, bool, error) {
 	if len(argv) == 0 || slices.Contains(argv, "") {
-		return repository{}, false, fmt.Errorf("%s requires a nonempty list of strings", label)
+		return Repository{}, false, fmt.Errorf("%s requires a nonempty list of strings", label)
 	}
 	executable := argv[0]
 	if strings.HasPrefix(executable, "~/") {
@@ -65,13 +87,13 @@ func runResolver(argv []string, dir, cwd, home, label string) (repository, bool,
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return repository{}, false, nil
+			return Repository{}, false, nil
 		}
-		return repository{}, false, fmt.Errorf("%s failed: %w", label, err)
+		return Repository{}, false, fmt.Errorf("%s failed: %w", label, err)
 	}
-	var repo repository
+	var repo Repository
 	if json.Unmarshal(out, &repo) != nil || repo.ID == "" || !filepath.IsAbs(repo.Root) {
-		return repository{}, false, fmt.Errorf("%s must return {id, root} with an absolute root.", label)
+		return Repository{}, false, fmt.Errorf("%s must return {id, root} with an absolute root.", label)
 	}
 	return repo, true, nil
 }

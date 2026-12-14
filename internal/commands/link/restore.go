@@ -2,6 +2,7 @@ package link
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -117,7 +118,12 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 		case "local":
 			return batch.Description{Title: "Local files kept", Unchanged: true, Hint: hints.Local(path, opts.Storage)}
 		case "linked":
-			return batch.Description{Title: "Already linked to " + store, Unchanged: true}
+			return batch.Description{CountOnly: func(n int) string {
+				if n == 1 {
+					return "1 file is already linked"
+				}
+				return fmt.Sprintf("All %d files are already linked", n)
+			}}
 		case "broken":
 			return batch.Description{Title: "Broken links", Unchanged: true, Issue: true, Hint: hints.Broken(path, opts.Storage)}
 		case "external-broken":

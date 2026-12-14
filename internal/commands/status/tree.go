@@ -83,10 +83,10 @@ func (s fileStatus) row(prefix, path string, multiple bool) string {
 	return line
 }
 
-func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inventory, filtered bool) {
-	multiple := len(inv.visible) > 1
+func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inventory, filter statusFilter) {
+	multiple := len(inv.Visible) > 1
 	if len(files) == 0 {
-		if filtered {
+		if len(filter.types) > 0 {
 			output.Heading("No files match the selected types.")
 		} else {
 			output.Heading("No shared files here yet.")
@@ -114,7 +114,11 @@ func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inve
 		counts[label{s.kind.statusType(), s.category()}]++
 		groups[group(s.fileState)]++
 	}
-	output.Heading(fmt.Sprintf("Files %d · Need attention %d", len(files), attention))
+	if filter.issues {
+		output.Heading(fmt.Sprintf("Issues %d", attention))
+	} else {
+		output.Heading(fmt.Sprintf("Files %d · Need attention %d", len(files), attention))
+	}
 	var legend []string
 	for _, name := range statusTypes {
 		for _, c := range []category{shared, neutral, needsAttention} {
@@ -133,7 +137,7 @@ func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inve
 			continue
 		}
 		path := output.ScopedPath(p.Scope, s.key)
-		hint := s.hint(path, hintContext{onePath: groups[group(s.fileState)] == 1, multipleStores: multiple, connected: !inv.useDefault}, p.IgnoreFiles)
+		hint := s.hint(path, hintContext{onePath: groups[group(s.fileState)] == 1, multipleStores: multiple, connected: !inv.UseDefault}, p.IgnoreFiles)
 		if hint != "" && !seen[hint] {
 			output.Hint(hint)
 			seen[hint] = true

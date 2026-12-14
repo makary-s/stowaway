@@ -66,7 +66,7 @@ func Run[R comparable](scope, command string, keys []string, single bool, stop f
 		batch.groups[result] = append(batch.groups[result], key)
 	}
 
-	batch.report(scope, command, describe, describeFailure)
+	batch.report(scope, command, len(keys), describe, describeFailure)
 	if stop() {
 		interrupted(command)
 		return 0, nil

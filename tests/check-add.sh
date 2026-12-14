@@ -22,4 +22,17 @@ for file in service/{a,'two words'}/.env.local first.local; do
     test "$(grep -Fc -- "$file" <<< "$report")" -eq 1
 done
 repeat=$("$binary" link 'service/*/.env.local' first.local)
-grep -Fx 'Already linked to default (3)' <<< "$repeat"
+test "$repeat" = 'All 3 files are already linked'
+test "$("$binary" link first.local)" = '1 file is already linked'
+"$binary" unlink first.local
+preview=$("$binary" link --dry-run)
+grep -Fx 'Would change 1 · Unchanged 2 · Failed 0' <<< "$preview"
+mixed=$("$binary" link)
+grep -Fx 'Changed 1 · Unchanged 2 · Failed 0' <<< "$mixed"
+grep -F 'first.local' <<< "$mixed"
+if grep -E 'service/|Already linked' <<< "$preview$mixed"; then exit 1; fi
+test "$("$binary" link)" = 'All 3 files are already linked'
+"$binary" unlink --keep first.local
+kept=$("$binary" link)
+grep -F 'Local files kept' <<< "$kept"
+grep -F 'first.local' <<< "$kept"

@@ -60,9 +60,9 @@ func run(mode, script string) error {
 		output.Field("Bash hook", state)
 		output.Detail("Startup file: " + output.Code(output.ShortPath(rc)))
 		if start >= 0 {
-			output.Hint("To turn off branch reminders, run\nstowaway shell-hook --off")
+			output.Hint("To turn off missing file reminders, run\nstowaway shell-hook --off")
 		} else {
-			output.Hint("To get reminders after switching branches, run\nstowaway shell-hook --on")
+			output.Hint("To get missing file reminders, run\nstowaway shell-hook --on")
 		}
 		return nil
 	}
@@ -71,16 +71,15 @@ func run(mode, script string) error {
 	action := "disabled"
 	switch mode {
 	case "--on":
+		// Editors such as ble.sh capture PROMPT_COMMAND and draw the first
+		// prompt during startup. Register before they take over the terminal.
 		if start >= 0 {
-			next = strings.Join(slices.Replace(lines, start, end+1, block), "\n")
+			next = strings.Join(slices.Delete(lines, start, end+1), "\n")
 			action = "updated"
 		} else {
-			if next != "" && !strings.HasSuffix(next, "\n") {
-				next += "\n"
-			}
-			next += block + "\n"
 			action = "enabled"
 		}
+		next = block + "\n" + next
 	case "--off":
 		if start >= 0 {
 			next = strings.Join(slices.Delete(lines, start, end+1), "\n")

@@ -6,12 +6,17 @@ import (
 	"stowaway/internal/worktree"
 )
 
-func run(p *worktree.Tree, args []string, filter map[string]bool, quiet bool) (int, error) {
+type statusFilter struct {
+	types         map[string]bool
+	issues, quiet bool
+}
+
+func run(p *worktree.Tree, args []string, filter statusFilter) (int, error) {
 	inv, err := discover(p)
 	if err != nil {
 		return 2, err
 	}
-	keys, explicit, err := inspection.Select(p, args, inv.paths)
+	keys, explicit, err := inspection.Select(p, args, inv.Paths)
 	if err != nil {
 		return 2, err
 	}
@@ -22,16 +27,18 @@ func run(p *worktree.Tree, args []string, filter map[string]bool, quiet bool) (i
 		if err != nil {
 			return 2, err
 		}
-		if len(filter) > 0 && !filter[s.kind.statusType()] {
+		if len(filter.types) > 0 && !filter.types[s.kind.statusType()] {
+			continue
+		}
+		if s.category() == needsAttention {
+			attention++
+		} else if filter.issues {
 			continue
 		}
 		if s.inspectErr != nil {
 			exitCode = 1
 		}
-		if s.category() == needsAttention {
-			attention++
-		}
-		if quiet {
+		if filter.quiet {
 			continue
 		}
 		if len(keys) == 1 && explicit[key] {
@@ -42,20 +49,24 @@ func run(p *worktree.Tree, args []string, filter map[string]bool, quiet bool) (i
 		}
 		files = append(files, s)
 	}
-	if quiet {
+	if filter.quiet {
 		if attention > 0 {
 			return 0, nil
 		}
 		return 1, nil
 	}
-	printSummary(p, files, attention, inv, len(filter) > 0)
+	if filter.issues && attention == 0 {
+		output.Result("No issues found", output.SuccessMarker)
+		return 0, nil
+	}
+	printSummary(p, files, attention, inv, filter)
 	printProject(p, "")
-	for _, store := range inv.visible {
+	for _, store := range inv.Visible {
 		dir, err := p.Storage.StoreDir(store)
 		if err != nil {
 			return 2, err
 		}
-		printStore(store, dir, inv.useDefault)
+		printStore(store, dir, inv.UseDefault)
 	}
 	return exitCode, nil
 }
@@ -69,7 +80,7 @@ func showFile(p *worktree.Tree, inv *inventory, s fileStatus) error {
 	printFile(p, s)
 	context := hintContext{
 		detail: true, onePath: true, differentVersions: different,
-		multipleStores: len(inv.visible) > 1, connected: !inv.useDefault,
+		multipleStores: len(inv.Visible) > 1, connected: !inv.UseDefault,
 	}
 	printDetails(s.target, s.ignored)
 	printProject(p, "  ")
@@ -80,7 +91,7 @@ func showFile(p *worktree.Tree, inv *inventory, s fileStatus) error {
 		}
 		printOwner(s, dir, p.Project)
 	} else {
-		visible := inv.visible
+		visible := inv.Visible
 		if s.otherStore {
 			visible = s.candidates
 		}

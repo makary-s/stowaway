@@ -14,6 +14,7 @@ import (
 type Options struct {
 	Mode, Storage               string
 	DryRun, Keep, Forget, Prune bool
+	Quiet                       bool
 }
 
 type Handler func([]string, Options) (int, error)
@@ -88,6 +89,8 @@ func options(c *cobra.Command) (Options, error) {
 		}
 		seen[flag] = true
 		switch flag {
+		case "quiet":
+			opts.Quiet = true
 		case "dry-run":
 			opts.DryRun = true
 		case "keep":

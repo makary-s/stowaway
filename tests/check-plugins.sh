@@ -62,6 +62,7 @@ cmp "$a/local.private" "$b/local.private"
 mkdir "$scratch/tools"
 cat > "$scratch/tools/arc" <<'ARC'
 #!/bin/sh
+echo invoked >> "$MOCK_ARC_ROOT/calls"
 case "$*" in
     root) printf '%s\n' "$MOCK_ARC_ROOT" ;;
     'info --json --mount') printf '{"repository":"%s"}\n' "$MOCK_ARC_REPOSITORY" ;;
@@ -81,6 +82,19 @@ export MOCK_ARC_ROOT="$scratch/first" MOCK_ARC_REPOSITORY=arcadia
 printf arcadia > "$MOCK_ARC_ROOT/any/nesting/service.private"
 in_repo "$MOCK_ARC_ROOT/any/nesting" link service.private
 export MOCK_ARC_ROOT="$scratch/second"
+# Resolver calls stop after the first prompt until the signal changes.
+mkdir -p "$MOCK_ARC_ROOT/.arc"
+echo first > "$MOCK_ARC_ROOT/.arc/HEAD"
+(
+    cd "$MOCK_ARC_ROOT"
+    state=$("$binary" shell-hook --check </dev/null)
+    grep -Fx '1 missing file · stowaway status --type missing' <<< "$state"
+    grep -Fx "$(pwd -P)/.arc/HEAD" <<< "$state"
+    cd any
+    result=$("$binary" shell-hook --check <<< "${state%%$'\n'*}")
+    if grep -F 'stowaway status' <<< "$result"; then exit 1; fi
+    test "$(wc -l < "$MOCK_ARC_ROOT/calls")" -eq 2
+)
 in_repo "$MOCK_ARC_ROOT/any/nesting" link
 test "$(cat "$MOCK_ARC_ROOT/any/nesting/service.private")" = arcadia
 export MOCK_ARC_ROOT="$scratch/cloudia" MOCK_ARC_REPOSITORY=cloudia

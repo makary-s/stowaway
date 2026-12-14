@@ -120,7 +120,7 @@ test ! -e "$active_extra"
   test ! -e extra.local
   ln -s /nonexistent broken.local
   ln -s "$active_extra" wrong-key.local
-  s status --needs-attention
+  s status --issues --quiet
   s status extra.local | grep 'Broken link'
   s link > "$scratch/report"
   grep -F 'link --prune' "$scratch/report"

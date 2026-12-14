@@ -10,13 +10,16 @@ import (
 type Description struct {
 	Title, Hint               string
 	Unchanged, Issue, Preview bool
+	// CountOnly replaces routine unchanged paths with a single message
+	// when they cover the whole request, or just a count in a mixed batch.
+	CountOnly func(int) string
 }
 
 // FailureText receives the unquoted path relative to the invocation directory.
 // An empty string keeps the original error message.
 type FailureText func(path string, err error) string
 
-func (batch results[R]) report(scope, command string, describe func(R, string) Description, describeFailure FailureText) {
+func (batch results[R]) report(scope, command string, total int, describe func(R, string) Description, describeFailure FailureText) {
 	problems := make([]string, len(batch.failures))
 	for i, f := range batch.failures {
 		path := output.ScopedPath(scope, f.key)
@@ -32,6 +35,7 @@ func (batch results[R]) report(scope, command string, describe func(R, string) D
 	output.Failures("Failed to "+command, problems)
 	changed, unchanged := 0, 0
 	preview := false
+	countOnly := false
 	for _, result := range batch.order {
 		paths := output.ScopedPaths(scope, batch.groups[result])
 		var path string
@@ -39,6 +43,15 @@ func (batch results[R]) report(scope, command string, describe func(R, string) D
 			path = paths[0]
 		}
 		d := describe(result, path)
+		if d.CountOnly != nil {
+			if len(paths) == total {
+				output.Result(d.CountOnly(total), output.SuccessMarker)
+				return
+			}
+			unchanged += len(paths)
+			countOnly = true
+			continue
+		}
 		marker := output.SuccessMarker
 		if d.Unchanged {
 			marker = output.NeutralMarker
@@ -56,7 +69,7 @@ func (batch results[R]) report(scope, command string, describe func(R, string) D
 		output.Group(d.Title, paths, marker)
 		output.Hint(d.Hint)
 	}
-	if output.Interactive() && len(batch.order)+len(problems) > 1 {
+	if countOnly || (output.Interactive() && len(batch.order)+len(problems) > 1) {
 		label := "Changed"
 		if preview {
 			label = "Would change"
