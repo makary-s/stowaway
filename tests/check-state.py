@@ -1,4 +1,5 @@
 """Check shared state across two disposable working copies."""
+import json
 import os
 import shlex
 from pathlib import Path
@@ -191,6 +192,15 @@ def exercise(base):
         else:
             cli(a, args[0], "--dry-run", *args[1:])
     assert not path.is_symlink() and (b / name).read_text() == "first\n"
+
+    # A metadata write must never silently discard fields from another format.
+    metadata = base / "data/stowaway/.stowaway/state.json"
+    original = metadata.read_text()
+    outdated = dict(json.loads(original), detached=[], removed=[])
+    for invalid in (json.dumps(outdated), original + "{}"):
+        metadata.write_text(invalid)
+        cli(a, "storage", "rename", "renamed", "other", code=2)
+        assert metadata.read_text() == invalid
 
 
 if __name__ == "__main__":

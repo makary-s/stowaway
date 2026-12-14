@@ -27,11 +27,15 @@ function run(cwd, args) {
         return resolve(stdout.trimEnd())
       }
       let reply
-      try { reply = JSON.parse(stdout) } catch { /* Older CLI or invalid response */ }
+      try { reply = JSON.parse(stdout) } catch { /* Invalid response */ }
       if (reply?.schemaVersion !== 1) {
         return reject(Object.assign(new Error('Unsupported CLI response. Update Stowaway.'), { code: 'unsupported' }))
       }
       if (reply.error) return reject(Object.assign(new Error(reply.error.message), { code: reply.error.code }))
+      if (args[0] === 'status' && (!Array.isArray(reply.files) ||
+          reply.files.some(file => file?.kind !== 'file' && file?.kind !== 'directory'))) {
+        return reject(Object.assign(new Error('Invalid status response. Each entry must have kind "file" or "directory". Update the Stowaway CLI.'), { code: 'unsupported' }))
+      }
       if (err && !reply.results && !reply.files) return reject(new Error('The operation failed. Refresh to check the files.'))
       resolve(reply)
     })

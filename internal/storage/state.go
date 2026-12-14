@@ -1,8 +1,10 @@
 package storage
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -70,8 +72,13 @@ func (p *Catalog) Reload() error {
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(data, &state) != nil || state.Version != 1 || state.Names == nil {
-			return fmt.Errorf("Invalid storage metadata: %s", path)
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&state); err != nil {
+			return fmt.Errorf("Cannot read storage metadata %s: %w. Check the format or restore a valid backup.", path, err)
+		}
+		if decoder.Decode(new(json.RawMessage)) != io.EOF || state.Version != 1 || state.Names == nil {
+			return fmt.Errorf("Invalid storage metadata in %s. Expected a single JSON object with version 1 and a names list. Check the file or restore a valid backup.", path)
 		}
 	}
 	ids, names := map[string]string{}, map[string]string{}
