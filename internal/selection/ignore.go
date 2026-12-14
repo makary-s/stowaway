@@ -18,9 +18,12 @@ type rule struct {
 	directory, basename, negate bool
 }
 
+// Ignore checks a project-relative path. A trailing slash denotes a directory.
+type Ignore func(string) (bool, error)
+
 // New reads a command's rules once, or loads ignore files lazily as directories
-// are visited. The returned function takes a path relative to the project root.
-func New(root string, files, command []string, git bool) (func(string) (bool, error), error) {
+// are visited.
+func New(root string, files, command []string, git bool) (Ignore, error) {
 	if files == nil && command == nil {
 		return func(string) (bool, error) { return false, nil }, nil
 	}
@@ -72,6 +75,7 @@ func New(root string, files, command []string, git bool) (func(string) (bool, er
 	}
 
 	return func(key string) (bool, error) {
+		key, directory := strings.CutSuffix(key, "/")
 		if !filepath.IsLocal(key) || key == "." || filepath.Clean(key) != key {
 			return false, fmt.Errorf("invalid project path: %q", key)
 		}
@@ -87,7 +91,7 @@ func New(root string, files, command []string, git bool) (func(string) (bool, er
 			}
 			path := filepath.Join(dir, name)
 			// Excluded parents stop traversal before any rules inside them can apply.
-			if ignored(cache, path, i < len(parts)-1, fold) {
+			if ignored(cache, path, directory || i < len(parts)-1, fold) {
 				return true, nil
 			}
 			dir = path

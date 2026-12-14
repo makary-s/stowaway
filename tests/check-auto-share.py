@@ -103,6 +103,23 @@ def exercise(base):
     cli(configs, "link")
     assert all((configs / name).is_symlink() for name in shared)
     assert all(not (configs / name).is_symlink() for name in private)
+
+    app = a / "services/app"
+    (app / ".gitignore").write_text("node_modules/\n.claude/\n")
+    dependency = app / "node_modules/proposal-decimal"
+    for folder in (app, dependency):
+        (folder / ".claude").mkdir(parents=True)
+        (folder / ".claude/settings.local.json").write_text("settings")
+        (folder / ".env").write_text("local")
+    cli(app, "link")
+    assert (app / ".env").is_symlink()
+    assert (app / ".claude/settings.local.json").is_symlink()
+    cli(dependency, "link")
+    assert not (dependency / ".env").is_symlink()
+    assert not (dependency / ".claude/settings.local.json").is_symlink()
+    cli(app, "link", "node_modules/*/.env")
+    assert (dependency / ".env").is_symlink()
+
     cfg.write_text('auto_share:\n  enabled: false\n  patterns: ["services/**/*.private", "**/*.private"]\n')
     new = a / "services/app/new.private"
     new.write_text("new")

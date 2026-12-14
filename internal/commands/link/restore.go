@@ -200,7 +200,7 @@ func autoShareCandidates(p *worktree.Tree, keys []string) (map[string]bool, erro
 	for _, key := range keys {
 		known[key] = true
 	}
-	matches, err := selection.Configured(p.Root, p.Scope, p.AutoShare)
+	matches, err := selection.Configured(p.Root, p.Scope, p.AutoShare, p.Ignored)
 	if err != nil {
 		return nil, err
 	}

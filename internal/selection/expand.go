@@ -90,12 +90,12 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 		}
 	}
 
-	matches, err := glob(cwd, "", parts)
+	matches, err := glob(cwd, "", parts, nil)
 	if err != nil {
 		return nil, err
 	}
 	if includeStored && shared != "" {
-		stored, err := glob(shared, "", parts)
+		stored, err := glob(shared, "", parts, nil)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -109,7 +109,7 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 
 // Configured scans the current subtree once for recursive filename rules.
 // More specific patterns keep the usual glob traversal and its prefix pruning.
-func Configured(root, scope string, patterns []string) ([]string, error) {
+func Configured(root, scope string, patterns []string, ignore Ignore) ([]string, error) {
 	var matches, wildcards []string
 	names := map[string]bool{}
 	for _, pattern := range patterns {
@@ -125,7 +125,7 @@ func Configured(root, scope string, patterns []string) ([]string, error) {
 			}
 			continue
 		}
-		paths, err := glob(root, scope, strings.Split(pattern, "/"))
+		paths, err := glob(root, scope, strings.Split(pattern, "/"), ignore)
 		if err != nil {
 			return nil, err
 		}
@@ -142,6 +142,20 @@ func Configured(root, scope string, patterns []string) ([]string, error) {
 		name := entry.Name()
 		if entry.IsDir() {
 			if path != base && name[0] == '.' {
+				return filepath.SkipDir
+			}
+			if path == root {
+				return nil
+			}
+			key, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			skip, err := ignore(key + "/")
+			if err != nil {
+				return err
+			}
+			if skip {
 				return filepath.SkipDir
 			}
 			return nil
@@ -165,7 +179,7 @@ func Configured(root, scope string, patterns []string) ([]string, error) {
 	return matches, err
 }
 
-func glob(cwd, scope string, parts []string) ([]string, error) {
+func glob(cwd, scope string, parts []string, ignore Ignore) ([]string, error) {
 	type state struct {
 		dir   string
 		index int
@@ -180,6 +194,7 @@ func glob(cwd, scope string, parts []string) ([]string, error) {
 		}
 		visited[key] = true
 		segment := parts[index]
+		wildcard := strings.ContainsAny(segment, "*?[")
 		last := index == len(parts)-1
 		recursive := segment == "**"
 		if recursive && !last {
@@ -196,7 +211,7 @@ func glob(cwd, scope string, parts []string) ([]string, error) {
 				return err
 			}
 			names = []string{name}
-		} else if strings.ContainsAny(segment, "*?[") {
+		} else if wildcard {
 			entries, err := os.ReadDir(filepath.Join(cwd, dir))
 			if err != nil {
 				return err
@@ -229,6 +244,16 @@ func glob(cwd, scope string, parts []string) ([]string, error) {
 				return err
 			}
 			if info.IsDir() && (recursive || !last) {
+				// Automatic discovery may enter an ignored directory only by name.
+				if ignore != nil && wildcard {
+					skip, err := ignore(next + "/")
+					if err != nil {
+						return err
+					}
+					if skip {
+						continue
+					}
+				}
 				j := index + 1
 				if recursive {
 					j = index

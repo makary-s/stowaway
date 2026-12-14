@@ -32,8 +32,11 @@ selected store and replace them with links. This includes files containing
 secrets. A stored version at the same path prevents automatic import, even
 if the contents match. External links are never imported automatically.
 Patterns start at the project root and only the current subtree is searched.
-Write a leading dot explicitly for each hidden component. Recursive patterns
-can take time in large trees.
+Write a leading dot explicitly for each hidden component. Wildcards skip
+ignored directories. For example, `**/.claude/settings.local.json` can enter
+an ignored `.claude` directory but skips copies under an ignored `node_modules/`.
+Name an ignored directory explicitly in the pattern to search it. This rule
+only affects new automatic shares. Existing shared files still restore normally.
 
 Use `--no-auto-share` to skip discovery once or set `enabled: false` to
 keep the patterns disabled. An explicit path or glob limits `link` to that
