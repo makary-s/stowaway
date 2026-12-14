@@ -9,6 +9,7 @@ import (
 
 	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/filesystem"
+	"stowaway/internal/project"
 	"stowaway/internal/worktree"
 )
 
@@ -104,6 +105,7 @@ type fileState struct {
 	kind             entryKind
 	owner            string
 	stored, ignored  bool
+	trackedBy        string
 	otherStore, tree bool
 }
 
@@ -126,6 +128,8 @@ func (s fileStatus) category() category {
 	switch {
 	case s.inspectErr != nil:
 		return needsAttention
+	case s.trackedBy != "":
+		return neutral
 	case s.kind == regularFile || s.kind == externalLink:
 		return neutral
 	case s.kind == unknown || s.kind == obsoleteLink || s.kind == brokenLink:
@@ -146,6 +150,13 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 	store, err := p.LinkedStore(key)
 	if err != nil {
 		return fileStatus{}, err
+	}
+	if err := p.Paths.Check(key); err != nil {
+		kind := unknown
+		if store != "" {
+			kind = linkedFile
+		}
+		return fileStatus{fileState: fileState{kind: kind, owner: store}, key: key, inspectErr: err}, nil
 	}
 	path := filepath.Join(p.Root, key)
 	kind, inspectErr := workingKind(p.Root, path, store)
@@ -200,12 +211,37 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			tree = true
 		}
 	}
-	if tree && inspectErr == nil && kind != obsoleteLink {
-		inspectErr = p.CheckDirectory(key)
+	var trackedBy string
+	if inspectErr == nil {
+		if tree && kind != obsoleteLink {
+			inspectErr = p.CheckDirectory(key)
+			if inspectErr == nil && kind == regularFile {
+				inspectErr = p.Paths.CheckTree(path)
+			}
+			if inspectErr == nil && (stored || kind == linkedFile) {
+				inspectErr = p.CheckStoredTree(owner, key)
+			}
+		} else if kind != linkedFile {
+			inspectErr = p.CheckFile(key)
+		}
+		if inspectErr == nil && kind == externalLink {
+			source, e := filepath.EvalSymlinks(path)
+			if e != nil {
+				inspectErr = e
+			} else {
+				inspectErr = p.CheckTarget(source)
+				if inspectErr == nil && tree {
+					inspectErr = p.Paths.CheckTree(source)
+				}
+			}
+		}
+		if project.IsTracked(inspectErr) && kind != linkedFile {
+			trackedBy, inspectErr = p.VCSName, nil
+		}
 	}
 	return fileStatus{
 		fileState: fileState{
-			kind: kind, owner: owner, stored: stored, ignored: ignored,
+			kind: kind, owner: owner, stored: stored, ignored: ignored, trackedBy: trackedBy,
 			otherStore: otherStore, tree: tree,
 		},
 		key: key, target: target, inspectErr: inspectErr, candidates: stores,
@@ -214,7 +250,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 
 // Only read contents when the user explicitly inspects a local file.
 func (s fileStatus) differentVersions(p *worktree.Tree) (bool, error) {
-	if s.tree || s.inspectErr != nil || s.kind != regularFile || !s.stored {
+	if s.tree || s.trackedBy != "" || s.inspectErr != nil || s.kind != regularFile || !s.stored {
 		return false, nil
 	}
 	snap, err := p.Storage.SnapshotPath(s.owner, s.key, false)

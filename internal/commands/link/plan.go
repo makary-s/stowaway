@@ -34,6 +34,9 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 		if _, info, e := p.Inspect(key); e == nil && info != nil && info.IsDir() {
 			return plan, p.CheckDirectory(key)
 		}
+		if err := p.CheckFile(key); err != nil {
+			return plan, err
+		}
 		return plan, errNotIgnored
 	}
 	plan.work, err = filesystem.CheckedPath(p.Root, key, false)
@@ -54,7 +57,10 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 			if err := p.CheckDirectory(key); err != nil {
 				return plan, err
 			}
-			plan.sharedVersion, err = filesystem.TreeVersion(plan.snap, false)
+			plan.sharedVersion, err = p.Paths.TreeVersion(plan.snap, false)
+			return plan, err
+		}
+		if err := p.CheckFile(key); err != nil {
 			return plan, err
 		}
 		if err := filesystem.RequireFile(plan.snap); errors.Is(err, os.ErrNotExist) {
@@ -67,6 +73,11 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 	}
 	if err != nil {
 		return plan, err
+	}
+	if !local.IsDir() {
+		if err := p.CheckFile(key); err != nil {
+			return plan, err
+		}
 	}
 	if local.Mode()&os.ModeSymlink != 0 {
 		owner, err := p.LinkedStore(key)
@@ -94,6 +105,9 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 		plan.source, err = filepath.EvalSymlinks(plan.work)
 		if err != nil {
 			return plan, fmt.Errorf("Cannot resolve the external link. Check its target and permissions: %w", err)
+		}
+		if err := p.CheckTarget(plan.source); err != nil {
+			return plan, err
 		}
 	}
 	info, err := os.Lstat(plan.source)

@@ -11,7 +11,38 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 )
+
+func gitProvider(rules yaml.Node) Provider {
+	return Provider{
+		Name: "git", vcsName: "Git",
+		Resolve: func(cwd string) (Repository, bool, error) {
+			repo, err := gitRepository(cwd)
+			if err != nil || repo.Root == "" {
+				return repo, false, err
+			}
+			repo.IgnoreCase, err = gitIgnoreCase(repo.Root)
+			return repo, true, err
+		},
+		Hook: gitHook(),
+		ignore: func() (ignoreConfig, error) {
+			if rules.IsZero() {
+				return ignoreConfig{Files: stringList{".gitignore"}}, nil
+			}
+			return decodeRules(rules)
+		},
+		tracked: gitTracked,
+		displayID: func(id string) string {
+			digest := filepath.Base(id)
+			if len(digest) == 64 {
+				return strings.TrimSuffix(id, digest) + digest[:12]
+			}
+			return id
+		},
+	}
+}
 
 func gitIgnoreCase(root string) (bool, error) {
 	cmd := exec.Command("git", "config", "--type=bool", "--get", "core.ignoreCase")
@@ -25,11 +56,6 @@ func gitIgnoreCase(root string) (bool, error) {
 }
 
 func gitTracked(key string, fold bool) (*exec.Cmd, error) {
-	for part := range strings.SplitSeq(key, "/") {
-		if strings.EqualFold(part, ".git") {
-			return nil, errors.New("Cannot share a version control directory.")
-		}
-	}
 	// ls-files pathspec matching does not inherit core.ignoreCase.
 	magic := ":(literal)"
 	if fold {
@@ -64,7 +90,7 @@ func gitRepository(cwd string) (Repository, error) {
 			return Repository{}, err
 		}
 		id, err := gitOrigin(address, root)
-		return Repository{id, root}, err
+		return Repository{ID: id, Root: root}, err
 	}
 	common, err := runVCS(root, "git", "rev-parse", "--git-common-dir")
 	if err != nil {
@@ -77,7 +103,7 @@ func gitRepository(cwd string) (Repository, error) {
 	if err != nil {
 		return Repository{}, err
 	}
-	return Repository{hashKey("common", common), root}, nil
+	return Repository{ID: hashKey("common", common), Root: root}, nil
 }
 
 func hashKey(kind, value string) string {
@@ -155,4 +181,15 @@ func localOrigin(path, root string) (string, error) {
 		}
 	}
 	return hashKey("local", path), nil
+}
+
+func runVCS(dir, program string, args ...string) (string, error) {
+	cmd := exec.Command(program, args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	// Keep credentials embedded in remote URLs out of error reports.
+	if err != nil {
+		return "", fmt.Errorf("%s %s failed: %w", program, args[0], err)
+	}
+	return strings.TrimRight(string(out), "\r\n"), nil
 }

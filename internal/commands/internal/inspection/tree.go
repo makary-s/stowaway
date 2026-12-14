@@ -11,12 +11,12 @@ import (
 )
 
 // TreeSummary describes changes from before to after, including empty paths.
-func TreeSummary(afterPath, beforePath string) (string, error) {
-	left, err := filesystem.TreeEntries(beforePath)
+func TreeSummary(policy filesystem.PathPolicy, afterPath, beforePath string) (string, error) {
+	left, err := policy.TreeEntries(beforePath)
 	if err != nil {
 		return "", err
 	}
-	right, err := filesystem.TreeEntries(afterPath)
+	right, err := policy.TreeEntries(afterPath)
 	if err != nil {
 		return "", err
 	}

@@ -63,7 +63,9 @@ plugins="$scratch/source"
 mkdir -p "$plugins"
 cat > "$plugins/plugin.yaml" <<'YAML'
 name: workspace
+vcsName: Example VCS
 resolver: ["./resolve-workspace"]
+tracked: ["./tracked"]
 ignore:
   files: [".localignore"]
 hook:
@@ -87,7 +89,15 @@ for root in (here, *here.parents):
         sys.exit(0)
 sys.exit(1)
 RESOLVER
-chmod +x "$plugins/resolve-workspace"
+cat > "$plugins/tracked" <<'TRACKED'
+#!/bin/sh
+test -f .workspace/id || exit 2
+case "$1" in
+    any/nesting/kept.private) echo "$1" ;;
+    any/nesting/error.private) exit 2 ;;
+esac
+TRACKED
+chmod +x "$plugins/resolve-workspace" "$plugins/tracked"
 "$binary" plugin add "$plugins"
 for project in alpha beta; do
     for copy in first second; do
@@ -117,12 +127,32 @@ for project in alpha beta; do
     in_repo "$second/any/nesting" link
     test "$(cat "$second/$file")" = "$project"
 done
+# A plugin's index takes precedence over ignore rules, even in a subdirectory.
+sub="$first/any/nesting"
+printf indexed > "$sub/kept.private"
+printf local > "$sub/error.private"
+if in_repo "$sub" link kept.private; then exit 1; fi
+in_repo "$sub" status --json kept.private | grep -q '"trackedBy":"Example VCS"'
+if in_repo "$sub" link error.private; then exit 1; fi
+test ! -L "$sub/kept.private"
+test ! -L "$sub/error.private"
+
+# A plugin without tracked can still inspect and detach existing links.
+sed '/^tracked:/d' "$plugins/plugin.yaml" > "$scratch/legacy.yaml"
+cp "$scratch/legacy.yaml" "$plugins/plugin.yaml"
+"$binary" plugin add "$plugins"
+in_repo "$first" status "$file"
+in_repo "$first" unlink --keep "$file"
+if in_repo "$first" link "$file"; then exit 1; fi
+test ! -L "$first/$file"
+
 # Relative ignore commands belong to the plugin, even in a different working copy.
-printf 'name: workspace\nresolver: ["./resolve-workspace"]\nignore:\n  command: ["./rules"]\n' > "$plugins/plugin.yaml"
+printf 'name: workspace\nresolver: ["./resolve-workspace"]\ntracked: ["./tracked"]\nignore:\n  command: ["./rules"]\n' > "$plugins/plugin.yaml"
 printf '#!/bin/sh\necho "*.custom"\n' > "$plugins/rules"
 chmod +x "$plugins/rules"
 "$binary" plugin add "$plugins"
 echo custom > "$first/file.custom"
 in_repo "$first" link file.custom
 test -L "$first/file.custom"
+in_repo "$sub" status --json kept.private | grep -q '"trackedBy":"version control"'
 printf 'Git and external plugin checks passed\n'

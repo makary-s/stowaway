@@ -22,7 +22,12 @@ func TestDirectoryEligibility(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("cache/\nlocal*\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := Config{Root: root, git: true}
+	provider := gitProvider(config{}.Ignore)
+	repo, matched, err := provider.Resolve(root)
+	if err != nil || !matched {
+		t.Fatalf("resolve Git: %v", err)
+	}
+	c := Config{Root: root, provider: provider, fold: repo.IgnoreCase}
 	if err := c.LoadRules(); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +56,8 @@ func TestDirectoryEligibility(t *testing.T) {
 
 func TestPluginDirectoryCheck(t *testing.T) {
 	root := t.TempDir()
-	c := Config{Root: root, pluginDir: t.TempDir(), Ignored: func(string) (bool, error) { return true, nil }}
+	dir := t.TempDir()
+	c := Config{Root: root, provider: externalProvider(dir, manifest{}, nil), Ignored: func(string) (bool, error) { return true, nil }}
 	if err := c.CheckDirectory("settings"); err == nil {
 		t.Fatal("plugin with no tracking command allowed directory sharing")
 	}
@@ -63,13 +69,13 @@ case "$1" in
     *) exit 2 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(c.pluginDir, "tracked"), []byte(script), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "tracked"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "marker"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c.tracked = stringList{"./tracked"}
+	c.provider = externalProvider(dir, manifest{Tracked: stringList{"./tracked"}}, nil)
 	if err := c.CheckDirectory("local settings"); err != nil {
 		t.Fatal(err)
 	}

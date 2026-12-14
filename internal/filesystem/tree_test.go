@@ -9,6 +9,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+var policy PathPolicy
+
 func writeTree(t *testing.T, path, text string) string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(path, "nested", "empty"), 0750); err != nil {
@@ -22,7 +24,7 @@ func writeTree(t *testing.T, path, text string) string {
 
 func versionOfTree(t *testing.T, path string) string {
 	t.Helper()
-	v, err := TreeVersion(path, false)
+	v, err := policy.TreeVersion(path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,8 +35,8 @@ func TestDirectoryRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	work, snap := filepath.Join(dir, "work"), filepath.Join(dir, "snap")
 	want := writeTree(t, work, "initial")
-	err := PublishTree(work, snap, want, "", false, func() error {
-		return InstallTree(work, snap, want, want, false)
+	err := policy.PublishTree(work, snap, want, "", false, func() error {
+		return policy.InstallTree(work, snap, want, want, false)
 	})
 	if err != nil || !PointsTo(work, snap) {
 		t.Fatalf("link: %v", err)
@@ -42,10 +44,10 @@ func TestDirectoryRoundTrip(t *testing.T) {
 	if versionOfTree(t, snap) != want {
 		t.Fatal("snapshot differs from original")
 	}
-	if err := MaterializeTree(work, snap, snap); err != nil {
+	if err := policy.MaterializeTree(work, snap, snap); err != nil {
 		t.Fatal(err)
 	}
-	if err := ForgetTree(snap, want, false); err != nil {
+	if err := policy.ForgetTree(snap, want, false); err != nil {
 		t.Fatal(err)
 	}
 	if versionOfTree(t, work) != want {
@@ -69,27 +71,27 @@ func TestNestedSymlinkProtection(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := InstallTree(work, snap, stale, versionOfTree(t, snap), false); !errors.Is(err, ErrTreeSymlink) {
+	if err := policy.InstallTree(work, snap, stale, versionOfTree(t, snap), false); !errors.Is(err, ErrTreeSymlink) {
 		t.Fatalf("unexpected result for changed local tree: %v", err)
 	}
-	entries, err := TreeEntries(work)
+	entries, err := policy.TreeEntries(work)
 	if err != nil || entries["nested/alias"].Digest != target {
 		t.Fatalf("link text not captured: %v", err)
 	}
 	if _, ok := entries["nested/alias/nested"]; ok {
 		t.Fatal("diff traversed symlink")
 	}
-	allowed, err := TreeVersion(work, true)
+	allowed, err := policy.TreeVersion(work, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ReplaceTree(work, snap, allowed, versionOfTree(t, snap), true); !errors.Is(err, ErrTreeSymlink) {
+	if err := policy.ReplaceTree(work, snap, allowed, versionOfTree(t, snap), true); !errors.Is(err, ErrTreeSymlink) {
 		t.Fatalf("copied tree containing a link: %v", err)
 	}
-	if err := ForgetTree(work, allowed, false); !errors.Is(err, ErrTreeSymlink) || !PointsTo(link, target) {
+	if err := policy.ForgetTree(work, allowed, false); !errors.Is(err, ErrTreeSymlink) || !PointsTo(link, target) {
 		t.Fatalf("unprotected removal: %v", err)
 	}
-	if err := InstallTree(work, snap, allowed, versionOfTree(t, snap), true); err != nil {
+	if err := policy.InstallTree(work, snap, allowed, versionOfTree(t, snap), true); err != nil {
 		t.Fatal(err)
 	}
 	if !PointsTo(work, snap) || versionOfTree(t, target) != external {
@@ -103,14 +105,14 @@ func TestPublishTreePreservesConcurrentEdits(t *testing.T) {
 	local := writeTree(t, work, "local")
 	old := writeTree(t, snap, "shared")
 	var edited string
-	err := PublishTree(work, snap, local, old, false, func() error {
+	err := policy.PublishTree(work, snap, local, old, false, func() error {
 		edited = writeTree(t, work, "new edit")
-		return InstallTree(work, snap, local, local, false)
+		return policy.InstallTree(work, snap, local, local, false)
 	})
 	if err == nil || versionOfTree(t, work) != edited || versionOfTree(t, snap) != old {
 		t.Fatalf("failed to restore both versions: %v", err)
 	}
-	err = PublishTree(work, snap, edited, old, false, func() error {
+	err = policy.PublishTree(work, snap, edited, old, false, func() error {
 		edited = writeTree(t, snap, "different working copy")
 		return errors.New("connection failed")
 	})
@@ -128,7 +130,7 @@ func TestTreeRejectsSpecialFilesAndNestedMetadata(t *testing.T) {
 	if err := unix.Mkfifo(filepath.Join(root, "pipe"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := TreeVersion(root, true); err == nil {
+	if _, err := policy.TreeVersion(root, true); err == nil {
 		t.Fatal("accepted a named pipe")
 	}
 	for _, name := range []string{".git", ".stowaway"} {
@@ -136,7 +138,7 @@ func TestTreeRejectsSpecialFilesAndNestedMetadata(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(tree, name), 0755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := TreeVersion(tree, false); err == nil {
+		if _, err := policy.TreeVersion(tree, false); err == nil {
 			t.Fatalf("accepted %s", name)
 		}
 	}
@@ -161,13 +163,13 @@ func TestTreeReadOnlyDirectory(t *testing.T) {
 			return nil
 		})
 	})
-	if err := InstallTree(work, snap, version, version, false); err != nil {
+	if err := policy.InstallTree(work, snap, version, version, false); err != nil {
 		t.Fatal(err)
 	}
 	if versionOfTree(t, snap) != version {
 		t.Fatal("snapshot permissions changed")
 	}
-	if err := ForgetTree(snap, version, false); err != nil {
+	if err := policy.ForgetTree(snap, version, false); err != nil {
 		t.Fatal(err)
 	}
 }

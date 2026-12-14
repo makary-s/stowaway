@@ -20,6 +20,7 @@ echo 'plugins: [fixture]' > "$config/stowaway.yaml"
 cat > "$config/plugins/fixture/plugin.yaml" <<'YAML'
 name: fixture
 resolver: ["./resolve"]
+tracked: ["true"]
 ignore:
   files: [".localignore"]
 YAML

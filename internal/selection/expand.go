@@ -21,7 +21,7 @@ type ExpansionError struct {
 
 // Expand evaluates every argument before the writer lock is acquired.
 // Results are project-relative and sorted even for overlapping patterns.
-func Expand(root, cwd, shared string, args []string, includeStored bool, storedDirs []string, directories map[string]bool) (keys []string, problems []ExpansionError) {
+func Expand(policy filesystem.PathPolicy, root, cwd, shared string, args []string, includeStored bool, storedDirs []string, directories map[string]bool) (keys []string, problems []ExpansionError) {
 	prefix, err := filepath.Rel(root, cwd)
 	if err != nil || !filepath.IsLocal(prefix) {
 		return nil, []ExpansionError{{cwd, errors.New("Current directory is outside the project")}}
@@ -29,7 +29,11 @@ func Expand(root, cwd, shared string, args []string, includeStored bool, storedD
 	selected := map[string]bool{}
 	for _, arg := range args {
 		directory := strings.HasSuffix(arg, "/")
-		matches, err := expandOne(cwd, shared, arg, includeStored)
+		if err := policy.Check(prefix); err != nil {
+			problems = append(problems, ExpansionError{arg, err})
+			continue
+		}
+		matches, err := expandOne(policy, cwd, shared, arg, includeStored)
 		if directory && includeStored && strings.ContainsAny(arg, "*?[") && (err == nil || errors.Is(err, errNoMatch)) {
 			pattern := filepath.Clean(arg)
 			for _, key := range storedDirs {
@@ -60,7 +64,7 @@ func Expand(root, cwd, shared string, args []string, includeStored bool, storedD
 
 var errNoMatch = errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
 
-func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
+func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeStored bool) ([]string, error) {
 	directory := strings.HasSuffix(arg, "/")
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
@@ -72,6 +76,9 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 	}
 	if !filepath.IsLocal(local) || local == "." || strings.ContainsRune(arg, 0) {
 		return nil, errors.New("choose a file under this directory or retry from the file’s directory")
+	}
+	if err := policy.Check(local); err != nil {
+		return nil, err
 	}
 	wildcard := strings.ContainsAny(local, "*?[")
 	if wildcard && slices.Contains(strings.Split(arg, "/"), "..") {
@@ -123,12 +130,12 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 		}
 	}
 
-	matches, err := glob(cwd, "", parts, nil, directory)
+	matches, err := glob(policy, cwd, "", parts, nil, directory)
 	if err != nil {
 		return nil, err
 	}
 	if includeStored && shared != "" && !directory {
-		stored, err := glob(shared, "", parts, nil, false)
+		stored, err := glob(policy, shared, "", parts, nil, false)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -142,7 +149,10 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 
 // Configured scans the current subtree once for recursive filename rules.
 // More specific patterns keep the usual glob traversal and its prefix pruning.
-func Configured(root, scope string, patterns []string, ignore Ignore) ([]string, error) {
+func Configured(policy filesystem.PathPolicy, root, scope string, patterns []string, ignore Ignore) ([]string, error) {
+	if policy.Check(scope) != nil {
+		return nil, nil
+	}
 	var matches, wildcards []string
 	names := map[string]bool{}
 	for _, pattern := range patterns {
@@ -159,7 +169,7 @@ func Configured(root, scope string, patterns []string, ignore Ignore) ([]string,
 			}
 			continue
 		}
-		paths, err := glob(root, scope, strings.Split(pattern, "/"), ignore, directory)
+		paths, err := glob(policy, root, scope, strings.Split(pattern, "/"), ignore, directory)
 		if err != nil {
 			return nil, err
 		}
@@ -174,6 +184,12 @@ func Configured(root, scope string, patterns []string, ignore Ignore) ([]string,
 			return err
 		}
 		name := entry.Name()
+		if path != base && policy.Protects(name) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if entry.IsDir() {
 			if path != base && name[0] == '.' {
 				return filepath.SkipDir
@@ -213,7 +229,7 @@ func Configured(root, scope string, patterns []string, ignore Ignore) ([]string,
 	return matches, err
 }
 
-func glob(cwd, scope string, parts []string, ignore Ignore, directories bool) ([]string, error) {
+func glob(policy filesystem.PathPolicy, cwd, scope string, parts []string, ignore Ignore, directories bool) ([]string, error) {
 	type state struct {
 		dir   string
 		index int
@@ -270,6 +286,12 @@ func glob(cwd, scope string, parts []string, ignore Ignore, directories bool) ([
 		}
 		for _, name := range names {
 			next := filepath.Join(dir, name)
+			if policy.Protects(name) {
+				if ignore != nil {
+					continue
+				}
+				return policy.Check(next)
+			}
 			info, err := os.Lstat(filepath.Join(cwd, next))
 			if errors.Is(err, os.ErrNotExist) {
 				continue

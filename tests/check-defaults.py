@@ -1,4 +1,5 @@
 """Exercise pattern selection and restoration in disposable Git clones."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -128,6 +129,40 @@ def exercise(base):
     assert not (dependency / ".claude/settings.local.json").is_symlink()
     cli(app, "link", "node_modules/*/.env")
     assert (dependency / ".env").is_symlink()
+
+    # A later ignore rule must not turn a tracked file into a sharing candidate.
+    tracked = a / "tracked/.env"
+    tracked.parent.mkdir()
+    rules = tracked.parent / ".gitignore"
+    rules.write_text("!.env\n")
+    tracked.write_text("indexed")
+    subprocess.run(["git", "add", "tracked/.env"], cwd=a, env=env, check=True)
+    rules.write_text(".env\n")
+    tracked.write_text("local edits")
+    sibling = tracked.with_name(".env.local")
+    sibling.write_text("private")
+    cli(tracked.parent, "link", ".env.local", ".env", code=2)
+    assert not sibling.is_symlink()
+    cli(tracked.parent, "link")
+    assert sibling.is_symlink() and not tracked.is_symlink()
+    assert tracked.read_text() == "local edits"
+
+    # Another clone can share that path. Never overwrite or restore it in this index.
+    peer = b / "tracked/.env"
+    peer.parent.mkdir()
+    peer.write_text("shared")
+    cli(b, "link", "tracked/.env")
+    for mode in ("--use-shared", "--use-local"):
+        report = json.loads(cli(a, "link", "--json", mode, "tracked/.env", code=2))
+        assert report["results"][0]["error"]["code"] == "tracked", report
+    assert not tracked.is_symlink() and tracked.read_text() == "local edits"
+    assert peer.read_text() == "shared"
+    tracked.unlink()
+    cli(tracked.parent)
+    assert not tracked.is_symlink() and not tracked.exists()
+    item = json.loads(cli(a, "status", "--json", "tracked/.env"))["files"][0]
+    assert item["trackedBy"] == "Git" and not item["actions"] and not item["needsAttention"]
+    assert subprocess.check_output(["git", "show", ":tracked/.env"], cwd=a, env=env) == b"indexed"
 
     cfg.write_text("default_links: []\n")
     new = a / "services/app/new.private"

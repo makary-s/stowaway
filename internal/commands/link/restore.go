@@ -17,6 +17,7 @@ import (
 	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
 
+	"stowaway/internal/project"
 	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
@@ -55,6 +56,9 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 		}
 		// Never promote a changed candidate to replacement or symlink import.
 		a, err := inspect(p, store, key, execution.Options{})
+		if project.IsTracked(err) {
+			return change{actionName: "tracked"}, nil
+		}
 		if err != nil {
 			return change{}, err
 		}
@@ -74,6 +78,7 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 		output.Hint(hints.Start(len(p.DefaultLinks) > 0))
 		return 0, nil
 	}
+	sharedNew := false
 	code, err := batch.Run(p.Scope, "link", keys, false, stop, func(key string) (string, error) {
 		c, err := plan(key)
 		if err != nil {
@@ -83,13 +88,14 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 			if err := c.applyTo(p, store, nil); err != nil {
 				return "", err
 			}
+			sharedNew = sharedNew || c.actionName == "create"
 		}
 		if setup && (c.actionName == "broken" || c.actionName == "external-broken") {
 			return "reported-by-status", nil
 		}
 		return c.actionName, nil
 	}, describe(p, store, opts), nil, opts)
-	if len(fresh) > 0 && code == 0 && !opts.JSON && !opts.DryRun && !stop() {
+	if sharedNew && code == 0 && !opts.JSON && !stop() {
 		hintNextCopy(p, store)
 	}
 	return code, err
@@ -98,6 +104,12 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 // Automatic linking only visits stored paths and confirmed broken links.
 // A result without a work path reports an unchanged entry.
 func automatic(p *worktree.Tree, key, store string, opts execution.Options, broken string) (change, error) {
+	if err := p.Paths.Check(key); err != nil {
+		if opts.RestoreOnly {
+			return change{}, err
+		}
+		return change{actionName: "metadata"}, nil
+	}
 	if broken != "" {
 		if !opts.Prune {
 			return change{actionName: "broken"}, nil
@@ -150,6 +162,11 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 			return change{}, execution.Problem{Code: "path_occupied", Message: "Local and shared types differ. Move the local entry before linking."}
 		}
 		if opts.Mode == "" {
+			if tracked, err := p.Tracked(key); err != nil {
+				return change{}, err
+			} else if tracked {
+				return change{actionName: "tracked"}, nil
+			}
 			if _, e := os.Readlink(work); e == nil {
 				return change{actionName: "protected"}, nil
 			}
@@ -161,6 +178,9 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 		opts.Mode = ""
 	}
 	c, err := prepare(p, key, store, opts)
+	if project.IsTracked(err) && !opts.RestoreOnly {
+		return change{actionName: "tracked"}, nil
+	}
 	if !opts.ReplaceSymlinks && (errors.Is(err, errExternal) || errors.Is(err, errNested)) {
 		return change{actionName: "protected"}, nil
 	}
@@ -185,6 +205,10 @@ func describe(p *worktree.Tree, store string, opts execution.Options) func(strin
 			return batch.Description{Action: action, Unchanged: true}
 		case "ignored":
 			return batch.Description{Action: action, Title: "Outside ignore rules", Unchanged: true, Hint: hints.OutsideRules}
+		case "metadata":
+			return batch.Description{Action: action, Title: "Protected metadata, left unchanged", Unchanged: true}
+		case "tracked":
+			return batch.Description{Action: action, Title: "Tracked by " + p.VCSName + ", left unchanged", Unchanged: true}
 		case "covered":
 			return batch.Description{Action: action, Title: "Already shared through a parent directory", Unchanged: true}
 		case "protected":
@@ -237,7 +261,7 @@ func defaultCandidates(p *worktree.Tree, keys []string, store string) (map[strin
 	for _, key := range keys {
 		known[key] = true
 	}
-	matches, err := selection.Configured(p.Root, p.Scope, p.DefaultLinks, p.Ignored)
+	matches, err := selection.Configured(p.Paths, p.Root, p.Scope, p.DefaultLinks, p.Ignored)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +300,10 @@ func defaultCandidates(p *worktree.Tree, keys []string, store string) (map[strin
 		}
 		if dir {
 			if err := p.CheckDirectory(key); err != nil {
-				continue
+				if project.IsTracked(err) || errors.Is(err, project.ErrDirectoryNotIgnored) {
+					continue
+				}
+				return nil, fmt.Errorf("%s: %w", key, err)
 			}
 			// Never fold existing individual shares into a directory.
 			if _, err := p.Storage.DirectoryPath(store, key, false); err != nil {

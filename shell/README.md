@@ -17,8 +17,9 @@ WARN [stowaway] 1 missing file · stowaway status --type missing
 ```
 
 Warnings go to stderr. With ble.sh they appear before the prompt theme runs.
-Set `NO_COLOR=1` to disable color. Only missing, ignored files in the
-applicable store trigger reminders.
+Set `NO_COLOR=1` to disable color. Reminders cover missing, ignored files and folders
+in the applicable store. Stowaway skips tracked paths, protected metadata
+and paths whose tracking status it cannot verify.
 Working files, external links and broken links stay quiet. For a full diagnosis
 run `stowaway status`. No files are restored automatically. Errors during a
 prompt check are silent and leave the previous command's exit code intact.

@@ -13,6 +13,7 @@ def environment(base, project_id="fixture", ignore=None):
     (plugins / "plugin.yaml").write_text(json.dumps({
         "name": "fixture",
         "resolver": [sys.executable, str(Path(__file__).resolve()), project_id],
+        "tracked": ["true"],  # These disposable copies have no indexed paths.
         "ignore": ignore or {"files": [".gitignore"]},
     }))
     return dict(os.environ, XDG_CONFIG_HOME=str(config.parent), XDG_DATA_HOME=str(base / "data"))

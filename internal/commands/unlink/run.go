@@ -57,6 +57,12 @@ type result struct {
 
 func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (result, error) {
 	var none result
+	// Detaching a managed link is safe even if a plugin now protects its name.
+	if opts.Keep || opts.Forget {
+		if err := p.Paths.Check(key); err != nil {
+			return none, err
+		}
+	}
 	if parent, err := p.Storage.DirectoryOwner(key); err != nil {
 		return none, err
 	} else if parent != "" {
@@ -109,7 +115,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 		return none, err
 	}
 	if dir {
-		return updateDirectory(work, snap, store, local, owner != "", opts)
+		return updateDirectory(p.Paths, work, snap, store, local, owner != "", opts)
 	}
 	r := result{store: store, linked: owner != "", keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun}
 	kept := ""
@@ -169,7 +175,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 	return r, nil
 }
 
-func updateDirectory(work, snap, store string, local os.FileInfo, linked bool, opts execution.Options) (result, error) {
+func updateDirectory(policy filesystem.PathPolicy, work, snap, store string, local os.FileInfo, linked bool, opts execution.Options) (result, error) {
 	r := result{store: store, linked: linked, keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun, directory: true}
 	if !linked && local != nil && !local.IsDir() {
 		return result{}, errUnlinked
@@ -177,13 +183,13 @@ func updateDirectory(work, snap, store string, local os.FileInfo, linked bool, o
 	var version string
 	var err error
 	if opts.Keep || opts.Forget {
-		version, err = filesystem.TreeVersion(snap, false)
+		version, err = policy.TreeVersion(snap, false)
 		if err != nil {
 			return result{}, err
 		}
 	}
 	if !linked && opts.Keep {
-		v, e := filesystem.TreeVersion(work, false)
+		v, e := policy.TreeVersion(work, false)
 		if e != nil {
 			return result{}, e
 		}
@@ -196,7 +202,7 @@ func updateDirectory(work, snap, store string, local os.FileInfo, linked bool, o
 	}
 	if linked {
 		if opts.Keep {
-			err = filesystem.MaterializeTree(work, snap, snap)
+			err = policy.MaterializeTree(work, snap, snap)
 		} else {
 			err = filesystem.Unlink(work, snap)
 		}
@@ -206,12 +212,12 @@ func updateDirectory(work, snap, store string, local os.FileInfo, linked bool, o
 	}
 	if opts.Forget {
 		if opts.Keep {
-			v, e := filesystem.TreeVersion(work, false)
+			v, e := policy.TreeVersion(work, false)
 			if e != nil || v != version {
 				return result{}, fmt.Errorf("%s. Local copy changed. Shared directory kept.", r.localOutcome())
 			}
 		}
-		if err := filesystem.ForgetTree(snap, version, false); err != nil {
+		if err := policy.ForgetTree(snap, version, false); err != nil {
 			return result{}, fmt.Errorf("%s. Could not forget the shared directory: %w", r.localOutcome(), err)
 		}
 	}

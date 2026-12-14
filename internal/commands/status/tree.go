@@ -72,7 +72,9 @@ func (s fileStatus) row(prefix, path string, multiple bool) string {
 	default:
 		line += " · " + s.title()
 	}
-	if !s.ignored {
+	if s.trackedBy != "" {
+		line += " · tracked by " + s.trackedBy
+	} else if !s.ignored {
 		line += " · outside ignore rules"
 	}
 	if (multiple || s.otherStore || s.kind == obsoleteLink) && s.owner != "" {

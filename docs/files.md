@@ -30,6 +30,10 @@ With `--use-shared`, a file pattern also finds stored files missing locally.
 Each link pattern must match. Explicit selections are checked for conflicts and
 ignore rules before linking. Enter a directory to restore its missing links.
 
+Stowaway checks version control even when a file matches an ignore rule.
+Tracked files stay untouched, including files deleted from disk but still
+in the index. Neither `--use-local` nor `--use-shared` overrides this check.
+
 ## Directories
 
 | Selection | Effect |
@@ -45,6 +49,8 @@ confirm that version control tracks nothing inside it. Share individual
 ignored files instead if the directory also contains tracked files.
 
 The tree to be shared may contain ordinary files and directories only.
+Stowaway refuses the whole directory if it contains `.git`, `.stowaway` or
+metadata reserved by your project plugin.
 Stowaway rejects overlapping shares, including an attempt to share a
 parent of an individually shared file. Once linked, all changes under that
 directory are shared, including new files, renames and deletions. To edit a

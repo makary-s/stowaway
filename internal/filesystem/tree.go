@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -17,8 +16,8 @@ var ErrTreeSymlink = errors.New("directory contains a symbolic link")
 
 // TreeVersion fingerprints a directory, including empty directories and permissions.
 // For a tree being displaced, allowLinks includes link text, never target contents.
-func TreeVersion(path string, allowLinks bool) (string, error) {
-	return scanTree(path, "", allowLinks, nil)
+func (policy PathPolicy) TreeVersion(path string, allowLinks bool) (string, error) {
+	return policy.scanTree(path, "", allowLinks, nil)
 }
 
 type TreeEntry struct {
@@ -27,13 +26,14 @@ type TreeEntry struct {
 }
 
 // TreeEntries reports file digests and link text without opening link targets.
-func TreeEntries(path string) (map[string]TreeEntry, error) {
+func (policy PathPolicy) TreeEntries(path string) (map[string]TreeEntry, error) {
 	entries := make(map[string]TreeEntry)
-	_, err := scanTree(path, "", true, entries)
+	_, err := policy.scanTree(path, "", true, entries)
 	return entries, err
 }
 
 type treeScan struct {
+	policy     PathPolicy
 	allowLinks bool
 	entries    map[string]TreeEntry
 	hash       io.Writer
@@ -42,14 +42,14 @@ type treeScan struct {
 // scanTree can also produce a private copy while computing the version.
 // Open children relative to the parent descriptor so changing a directory
 // to a symlink mid-scan cannot redirect reads to another tree.
-func scanTree(src, dst string, allowLinks bool, entries map[string]TreeEntry) (string, error) {
+func (policy PathPolicy) scanTree(src, dst string, allowLinks bool, entries map[string]TreeEntry) (string, error) {
 	root, err := os.OpenFile(src, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
 	hash := sha256.New()
-	scan := treeScan{allowLinks, entries, hash}
+	scan := treeScan{policy, allowLinks, entries, hash}
 	if err := scan.directory(root, ".", dst); err != nil {
 		return "", err
 	}
@@ -93,9 +93,8 @@ func (s treeScan) directory(dir *os.File, key, dst string) error {
 
 func (s treeScan) child(parent *os.File, name, key, dst string) error {
 	path := filepath.Join(parent.Name(), name)
-	switch strings.ToLower(name) {
-	case ".git", ".stowaway":
-		return fmt.Errorf("cannot share nested repository or storage metadata: %s", path)
+	if s.policy.Protects(name) {
+		return fmt.Errorf("Cannot share a folder containing %w at %q.", ErrProtected, key)
 	}
 	fd := int(parent.Fd())
 	var stat unix.Stat_t

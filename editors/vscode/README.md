@@ -30,6 +30,8 @@ extension without changing shared files, run `stowaway integrations remove vscod
   status bar item. Search by file name or directory.
 - Right-click an ignored file or folder in Explorer and select
   **Stowaway → Manage File or Folder**. Choose **Link** to share it.
+  If version control tracks the file or anything in the folder, Stowaway
+  shows which system tracks it and leaves it alone.
   A shared folder uses one link. Files you create or delete inside it
   change in every connected working copy. **Unlink and Keep Local Copy**
   makes future edits independent. **Unlink** removes the local link.

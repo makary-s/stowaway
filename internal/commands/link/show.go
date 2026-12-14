@@ -40,6 +40,9 @@ func show(args []string, opts execution.Options) (int, error) {
 	if err != nil {
 		return 2, err
 	}
+	if err := p.Paths.Check(key); err != nil {
+		return 2, err
+	}
 	store, err := batch.Store(p, opts.Storage, false)
 	if err != nil {
 		return 2, err
@@ -84,6 +87,11 @@ func show(args []string, opts execution.Options) (int, error) {
 			a.source, err = filepath.EvalSymlinks(work)
 			if err != nil {
 				return 2, err
+			}
+			if a.source != snap {
+				if err := p.CheckTarget(a.source); err != nil {
+					return 2, err
+				}
 			}
 		}
 		reply.Version, reply.LocalHash, err = a.comparison(a.source, bytes.NewReader(reply.Content))

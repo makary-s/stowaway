@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -16,11 +17,13 @@ import (
 )
 
 type manifest struct {
-	Name     string
-	Resolver stringList
-	Tracked  stringList
-	Ignore   yaml.Node
-	Hook     struct{ Marker, Watch string }
+	Name      string
+	VCSName   string `yaml:"vcsName"`
+	Resolver  stringList
+	Tracked   stringList
+	Protected stringList
+	Ignore    yaml.Node
+	Hook      struct{ Marker, Watch string }
 }
 
 var pluginName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
@@ -46,6 +49,14 @@ func readManifest(dir, expected string) (manifest, []byte, error) {
 	}
 	if !validPluginName(m.Name) || expected != "" && m.Name != expected {
 		return m, nil, fmt.Errorf("invalid or mismatched plugin name %q in %s", m.Name, path)
+	}
+	if strings.TrimSpace(m.VCSName) != m.VCSName || strings.IndexFunc(m.VCSName, unicode.IsControl) >= 0 {
+		return m, nil, fmt.Errorf("invalid vcsName in %s", path)
+	}
+	for _, name := range m.Protected {
+		if filesystem.ValidKey(name) != nil || strings.ContainsAny(name, "/\\*?[]{}") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return m, nil, fmt.Errorf("invalid protected name %q in %s. Use a single literal name", name, path)
+		}
 	}
 	if len(m.Resolver) == 0 || slices.Contains(m.Resolver, "") {
 		return m, nil, fmt.Errorf("expected a resolver command in %s", path)

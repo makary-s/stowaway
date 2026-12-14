@@ -10,35 +10,36 @@ import (
 
 // CopyTree publishes a new, independent tree without replacing an existing entry.
 func CopyTree(src, dst string) error {
-	version, err := TreeVersion(src, false)
+	var policy PathPolicy
+	version, err := policy.TreeVersion(src, false)
 	if err != nil {
 		return err
 	}
-	return ReplaceTree(src, dst, version, "", false)
+	return policy.ReplaceTree(src, dst, version, "", false)
 }
 
 // ReplaceTree copies ordinary files and directories only. An empty dstVersion
 // requires a new destination. allowLinks only applies to the displaced tree.
-func ReplaceTree(src, dst, srcVersion, dstVersion string, allowLinks bool) error {
-	return PublishTree(src, dst, srcVersion, dstVersion, allowLinks, nil)
+func (policy PathPolicy) ReplaceTree(src, dst, srcVersion, dstVersion string, allowLinks bool) error {
+	return policy.PublishTree(src, dst, srcVersion, dstVersion, allowLinks, nil)
 }
 
 // PublishTree keeps the displaced snapshot until the working link is installed.
-func PublishTree(src, dst, srcVersion, dstVersion string, allowLinks bool, connect func() error) error {
+func (policy PathPolicy) PublishTree(src, dst, srcVersion, dstVersion string, allowLinks bool, connect func() error) error {
 	var check func(string) error
 	if dstVersion != "" {
-		check = treeCheck(dstVersion, allowLinks)
+		check = policy.treeCheck(dstVersion, allowLinks)
 	}
-	return copyAndInstall(src, dst, srcVersion, check, connect)
+	return policy.copyAndInstall(src, dst, srcVersion, check, connect)
 }
 
 // MaterializeTree replaces a managed link with a copy of the shared directory.
-func MaterializeTree(work, snap, previous string) error {
-	version, err := TreeVersion(snap, false)
+func (policy PathPolicy) MaterializeTree(work, snap, previous string) error {
+	version, err := policy.TreeVersion(snap, false)
 	if err != nil {
 		return err
 	}
-	return copyAndInstall(snap, work, version, func(path string) error {
+	return policy.copyAndInstall(snap, work, version, func(path string) error {
 		if !PointsTo(path, previous) {
 			return fmt.Errorf("link changed: %s", work)
 		}
@@ -46,34 +47,34 @@ func MaterializeTree(work, snap, previous string) error {
 	}, nil)
 }
 
-func copyAndInstall(src, dst, version string, check func(string) error, connect func() error) error {
+func (policy PathPolicy) copyAndInstall(src, dst, version string, check func(string) error, connect func() error) error {
 	if err := disjointTrees(src, dst); err != nil {
 		return err
 	}
 	prepare := func(stage string) error {
-		copied, err := scanTree(src, stage, false, nil)
+		copied, err := policy.scanTree(src, stage, false, nil)
 		if err != nil {
 			return err
 		}
 		if copied != version {
 			return fmt.Errorf("directory changed while copying %s", src)
 		}
-		return treeCheck(version, false)(src)
+		return policy.treeCheck(version, false)(src)
 	}
-	return swapTree(dst, prepare, check, version, connect)
+	return policy.swapTree(dst, prepare, check, version, connect)
 }
 
 // InstallTree connects an ordinary directory after checking its full contents.
-func InstallTree(work, snap, workVersion, snapVersion string, allowLinks bool) error {
+func (policy PathPolicy) InstallTree(work, snap, workVersion, snapVersion string, allowLinks bool) error {
 	if err := disjointTrees(work, snap); err != nil {
 		return err
 	}
-	if err := treeCheck(snapVersion, false)(snap); err != nil {
+	if err := policy.treeCheck(snapVersion, false)(snap); err != nil {
 		return err
 	}
 	prepare := func(stage string) error { return os.Symlink(snap, stage) }
-	return swapTree(work, prepare, treeCheck(workVersion, allowLinks), "", func() error {
-		return treeCheck(snapVersion, false)(snap)
+	return policy.swapTree(work, prepare, policy.treeCheck(workVersion, allowLinks), "", func() error {
+		return policy.treeCheck(snapVersion, false)(snap)
 	})
 }
 
@@ -99,9 +100,9 @@ func disjointTrees(a, b string) error {
 	return nil
 }
 
-func treeCheck(version string, allowLinks bool) func(string) error {
+func (policy PathPolicy) treeCheck(version string, allowLinks bool) func(string) error {
 	return func(path string) error {
-		got, err := TreeVersion(path, allowLinks)
+		got, err := policy.TreeVersion(path, allowLinks)
 		if err != nil {
 			return err
 		}
@@ -161,7 +162,7 @@ func discardTree(root *os.Root) error {
 	return root.RemoveAll("entry")
 }
 
-func swapTree(path string, prepare, check func(string) error, version string, connect func() error) error {
+func (policy PathPolicy) swapTree(path string, prepare, check func(string) error, version string, connect func() error) error {
 	return withTreeStage(path, func(stage string) (bool, error) {
 		if err := prepare(stage); err != nil {
 			return true, err
@@ -173,7 +174,7 @@ func swapTree(path string, prepare, check func(string) error, version string, co
 		unchanged := func(at string) bool {
 			info, err := os.Lstat(at)
 			return err == nil && os.SameFile(info, replacement) &&
-				(!info.IsDir() || treeCheck(version, false)(at) == nil)
+				(!info.IsDir() || policy.treeCheck(version, false)(at) == nil)
 		}
 		if check == nil {
 			err = moveNew(stage, path)
@@ -218,12 +219,12 @@ func swapTree(path string, prepare, check func(string) error, version string, co
 }
 
 // ForgetTree displaces and rechecks the tree before deleting anything in it.
-func ForgetTree(path, version string, allowLinks bool) error {
+func (policy PathPolicy) ForgetTree(path, version string, allowLinks bool) error {
 	return withTreeStage(path, func(stage string) (bool, error) {
 		if err := moveNew(path, stage); err != nil {
 			return false, err
 		}
-		if err := treeCheck(version, allowLinks)(stage); err != nil {
+		if err := policy.treeCheck(version, allowLinks)(stage); err != nil {
 			if restore := moveNew(stage, path); restore != nil {
 				return false, fmt.Errorf("%w. Could not restore %s (%v). Entry retained at %s", err, path, restore, stage)
 			}

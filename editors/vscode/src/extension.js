@@ -287,6 +287,10 @@ function activate(context) {
     const file = result.files.find(f => f.path === relative)
     if (!file) throw new Error('Path no longer available. Refresh to check the folder.')
     const directory = file.kind === 'directory'
+    if (file.trackedBy && !file.actions.length) {
+      const reason = directory ? 'Folder or contents tracked by ' : 'Tracked by '
+      return window.showInformationMessage('Stowaway: ' + relative + ' · ' + reason + file.trackedBy)
+    }
     file.store ||= result.store
     if (!action) {
       const items = file.actions.filter(a => ACTIONS[a] && !['useLocal', 'useShared'].includes(a))

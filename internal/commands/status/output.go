@@ -1,12 +1,13 @@
 package status
 
 import (
-	"net/url"
+	"errors"
 	"path/filepath"
 	"strings"
 
 	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
 
@@ -40,13 +41,23 @@ type hintContext struct {
 func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) string {
 	arg := output.Arg(path)
 	switch {
-	case s.inspectErr != nil && s.tree:
+	case errors.Is(s.inspectErr, filesystem.ErrProtected):
+		if s.kind == linkedFile {
+			return "To detach this link and keep the shared copy, run\nstowaway unlink " + arg
+		}
+		return ""
+	case s.trackedBy != "":
+		if s.tree {
+			return "This folder or its contents are tracked by " + s.trackedBy + ". Share individual ignored, untracked files instead."
+		}
+		return "This path is tracked by " + s.trackedBy + ". Stowaway will leave it unchanged."
+	case s.kind == unknown:
+		return "Check access to the file and its parent directories."
+	case s.inspectErr != nil:
 		if s.kind == linkedFile {
 			return "Edits are still shared. To keep a local directory, run\nstowaway unlink --keep " + arg
 		}
 		return ""
-	case s.kind == unknown:
-		return "Check access to the file and its parent directories."
 	case s.kind == obsoleteLink:
 		if ctx.multipleStores {
 			return "Run stowaway link --prune inside a directory that uses just one store."
@@ -176,12 +187,9 @@ func printDetails(target string, ignored bool) {
 }
 
 func printProject(p *worktree.Tree, indent string) {
-	id, err := url.PathUnescape(p.Project)
-	if err != nil || strings.ContainsAny(id, "\r\n\x1b") {
+	id := p.DisplayID
+	if strings.ContainsAny(id, "\r\n\x1b") {
 		id = p.Project
-	}
-	if digest := filepath.Base(id); strings.HasPrefix(id, "git/") && len(digest) == 64 {
-		id = strings.TrimSuffix(id, digest) + digest[:12]
 	}
 	output.Detail(indent + "Project: " + id + " · " + filepath.Clean(p.Scope))
 }

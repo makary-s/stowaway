@@ -6,26 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
-
-	"go.yaml.in/yaml/v3"
 
 	"stowaway/internal/project"
 )
-
-// A marker is a promise by a plugin that its root identifies a worktree.
-// Plugins without one still participate in the normal resolver chain.
-type adapter struct {
-	Marker string
-	Watch  string
-}
 
 type context struct {
 	Repository project.Repository
 	Provider   string
 	Stamp      string
-	Watch      string
-	Common     string
+	project.HookPaths
 }
 
 func boundary(dir, marker string) (string, error) {
@@ -51,24 +40,8 @@ func boundary(dir, marker string) (string, error) {
 	}
 }
 
-func identity(path string) string {
-	info, err := os.Stat(path)
-	if err != nil {
-		return ""
-	}
-	stat := info.Sys().(*syscall.Stat_t)
-	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
-}
-
 func (c *context) lookup(cwd string, provider project.Provider) (project.Repository, bool, error) {
-	var config struct{ Hook adapter }
-	if err := yaml.Unmarshal(provider.Manifest, &config); err != nil {
-		return project.Repository{}, false, err
-	}
-	a := config.Hook
-	if provider.Builtin {
-		a = gitAdapter()
-	}
+	a := provider.Hook
 	root, err := boundary(cwd, a.Marker)
 	if err != nil || (a.Marker != "" && root == "") {
 		return project.Repository{}, false, err
@@ -76,20 +49,17 @@ func (c *context) lookup(cwd string, provider project.Provider) (project.Reposit
 
 	stamp := ""
 	if root != "" {
-		if id := identity(filepath.Join(root, a.Marker)); id != "" {
+		if id := project.MarkerIdentity(filepath.Join(root, a.Marker)); id != "" {
 			stamp = fmt.Sprintf("%x:%s", sha256.Sum256(provider.Manifest), id)
 		}
 	}
 	if stamp != "" && c.Provider == provider.Name && c.Repository.Root == root {
-		current := stamp
-		if provider.Builtin {
-			current = c.gitStamp(stamp)
-		}
+		current := a.CacheStamp(root, c.HookPaths, stamp)
 		if current != "" && current == c.Stamp {
 			return c.Repository, true, nil
 		}
 	}
-	repo, ok, err := provider.Resolve()
+	repo, ok, err := provider.Resolve(cwd)
 	if err != nil || !ok {
 		return repo, ok, err
 	}
@@ -98,13 +68,8 @@ func (c *context) lookup(cwd string, provider project.Provider) (project.Reposit
 	if err != nil {
 		return project.Repository{}, false, err
 	}
-	*c = context{Repository: repo, Provider: provider.Name, Stamp: stamp}
-	if provider.Builtin {
-		c.gitPaths()
-		c.Stamp = c.gitStamp(stamp)
-	} else if filepath.IsLocal(a.Watch) {
-		c.Watch = filepath.Join(repo.Root, a.Watch)
-	}
+	paths := a.Paths(repo.Root)
+	*c = context{Repository: repo, Provider: provider.Name, HookPaths: paths, Stamp: a.CacheStamp(repo.Root, paths, stamp)}
 	if strings.ContainsAny(c.Watch, "\r\n") {
 		c.Watch = ""
 	}

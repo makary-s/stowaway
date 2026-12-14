@@ -33,7 +33,7 @@ func (a *plan) inspectTree(p *worktree.Tree, store string, opts execution.Option
 	if err != nil {
 		return err
 	}
-	a.localVersion, err = filesystem.TreeVersion(a.source, opts.ReplaceSymlinks && opts.Mode == "use-shared")
+	a.localVersion, err = p.Paths.TreeVersion(a.source, opts.ReplaceSymlinks && opts.Mode == "use-shared")
 	if err != nil {
 		return treeError(err, opts.Mode == "use-shared")
 	}
@@ -41,7 +41,7 @@ func (a *plan) inspectTree(p *worktree.Tree, store string, opts execution.Option
 	if err != nil || info == nil {
 		return err
 	}
-	a.sharedVersion, err = filesystem.TreeVersion(a.snap, opts.ReplaceSymlinks && opts.Mode == "use-local")
+	a.sharedVersion, err = p.Paths.TreeVersion(a.snap, opts.ReplaceSymlinks && opts.Mode == "use-local")
 	if err != nil {
 		return treeError(err, opts.Mode == "use-local")
 	}
@@ -96,7 +96,7 @@ func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bo
 		if c.actionName == "replace" {
 			target = c.sharedVersion
 		}
-		return filesystem.InstallTree(c.work, c.snap, c.localVersion, target, c.allowLinks)
+		return p.Paths.InstallTree(c.work, c.snap, c.localVersion, target, c.allowLinks)
 	}
 	if c.actionName == "replace" || c.action == "preserve" {
 		return connect()
@@ -108,5 +108,5 @@ func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bo
 	if dst != c.snap {
 		return execution.ErrStale
 	}
-	return filesystem.PublishTree(c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, connect)
+	return p.Paths.PublishTree(c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, connect)
 }

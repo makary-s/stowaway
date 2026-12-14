@@ -24,6 +24,9 @@ type change struct {
 }
 
 func prepare(p *worktree.Tree, key, store string, opts execution.Options) (change, error) {
+	if err := p.Paths.Check(key); err != nil {
+		return change{}, err
+	}
 	path := output.ScopedPath(p.Scope, key)
 	arg := output.Arg(path)
 	if opts.Storage != "" {
@@ -49,6 +52,9 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		}
 		if !opts.Prune {
 			return change{}, errors.New(hints.Broken(path, opts.Storage))
+		}
+		if err := p.CheckFile(key); err != nil {
+			return change{}, err
 		}
 		work := filepath.Join(p.Root, key)
 		target, err := os.Readlink(work)
@@ -251,7 +257,7 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			if c.link != "" && c.actionName == "replace" {
 				output.Warn("Redirecting the external link at " + path + ". Its target stays in place.")
 			} else if opts.DryRun {
-				summary, err := inspection.TreeSummary(after, before)
+				summary, err := inspection.TreeSummary(p.Paths, after, before)
 				if err != nil {
 					return "", err
 				}

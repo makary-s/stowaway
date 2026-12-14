@@ -25,6 +25,9 @@ type switchPath struct {
 }
 
 func prepareSwitch(p *worktree.Tree, key, target, current string) (switchPath, error) {
+	if err := p.Paths.Check(key); err != nil {
+		return switchPath{}, err
+	}
 	next, err := p.Storage.SnapshotPath(target, key, false)
 	if err != nil {
 		return switchPath{}, err
@@ -58,12 +61,14 @@ func prepareSwitch(p *worktree.Tree, key, target, current string) (switchPath, e
 		return switchPath{}, errors.New("source and target have different types")
 	}
 	if dir {
-		if _, err := filesystem.TreeVersion(next, false); err != nil {
+		if _, err := p.Paths.TreeVersion(next, false); err != nil {
 			return switchPath{}, err
 		}
 		if err := p.CheckDirectory(key); err != nil {
 			return switchPath{}, err
 		}
+	} else if err := p.CheckFile(key); err != nil {
+		return switchPath{}, err
 	}
 	if !dir && !snapshot.Mode().IsRegular() {
 		return switchPath{}, errors.New("target snapshot is not a regular file")

@@ -39,6 +39,8 @@ func ProblemFor(err error) *Problem {
 	}
 	code := "operation_failed"
 	switch {
+	case project.IsTracked(err):
+		code = "tracked"
 	case errors.Is(err, project.ErrOutside):
 		code = "outside_project"
 	case errors.Is(err, ErrStale):

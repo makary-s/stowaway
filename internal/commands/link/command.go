@@ -163,7 +163,7 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 			return nil, nil, "", err
 		}
 	}
-	keys, failures := selection.Expand(p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared", directories, opts.Directories)
+	keys, failures := selection.Expand(p.Paths, p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared", directories, opts.Directories)
 	problems := make([]string, 0, len(failures))
 	for _, failure := range failures {
 		problems = append(problems, failure.Argument+": "+failure.Err.Error())

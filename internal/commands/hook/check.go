@@ -64,6 +64,9 @@ func (s *session) reminder(p *worktree.Tree) (string, error) {
 	// Only forget a previous reminder after observing the path again. A
 	// neighbouring scope can select a different store for the same key.
 	for key := range inv.Paths {
+		if p.Paths.Check(key) != nil {
+			continue
+		}
 		_, info, err := p.Inspect(key)
 		if err != nil {
 			return "", err
@@ -93,10 +96,12 @@ func (s *session) reminder(p *worktree.Tree) (string, error) {
 			return "", err
 		}
 		if tree {
-			if p.CheckDirectory(key) != nil {
+			if p.CheckDirectory(key) != nil || p.CheckStoredTree(owner, key) != nil {
 				continue
 			}
 			hasDirectory = true
+		} else if p.CheckFile(key) != nil {
+			continue
 		}
 		dir, err := p.Storage.StoreDir(owner)
 		if err != nil {

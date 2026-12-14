@@ -60,6 +60,10 @@ func run(args []string, opts execution.Options) (int, error) {
 	var problems []string
 	for _, key := range keys {
 		path := output.ScopedPath(p.Scope, key)
+		if err := p.Paths.Check(key); err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
 		var shared string
 		if !known[key] && explicit[key] {
 			parent, e := p.Storage.DirectoryOwner(key)
@@ -111,6 +115,10 @@ func run(args []string, opts execution.Options) (int, error) {
 				}
 				local, err = filepath.EvalSymlinks(local)
 				if err == nil {
+					if e := p.CheckTarget(local); e != nil {
+						problems = append(problems, path+": "+e.Error())
+						continue
+					}
 					info, err = os.Lstat(local)
 				}
 				if err != nil {
@@ -133,7 +141,7 @@ func run(args []string, opts execution.Options) (int, error) {
 			continue
 		}
 		if info.IsDir() {
-			summary, version, e := directoryDiff(work, local, link, shared)
+			summary, version, e := directoryDiff(p.Paths, work, local, link, shared)
 			if e != nil {
 				return 2, e
 			}
@@ -205,13 +213,13 @@ func compare(path, shared, local string) (bool, error) {
 	return true, nil
 }
 
-func directoryDiff(work, local, link, shared string) (string, string, error) {
+func directoryDiff(policy filesystem.PathPolicy, work, local, link, shared string) (string, string, error) {
 	version := func() (string, error) {
-		left, e := filesystem.TreeVersion(local, true)
+		left, e := policy.TreeVersion(local, true)
 		if e != nil {
 			return "", e
 		}
-		right, e := filesystem.TreeVersion(shared, true)
+		right, e := policy.TreeVersion(shared, true)
 		if e != nil {
 			return "", e
 		}
@@ -221,7 +229,7 @@ func directoryDiff(work, local, link, shared string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	summary, err := inspection.TreeSummary(local, shared)
+	summary, err := inspection.TreeSummary(policy, local, shared)
 	if err != nil {
 		return "", "", err
 	}

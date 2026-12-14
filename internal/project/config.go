@@ -16,13 +16,15 @@ import (
 
 type Config struct {
 	Root, Scope, Project, Directory string
+	VCSName                         string
 	IgnoreFiles                     []string
 	DefaultLinks                    []string
 	Ignored                         func(string) (bool, error)
-	newConfig, pluginDir            string
-	tracked                         stringList
-	rules                           yaml.Node
-	git, fold                       bool
+	DisplayID                       string
+	Paths                           filesystem.PathPolicy
+	newConfig                       string
+	provider                        Provider
+	fold                            bool
 }
 
 // YAML decoding into []string silently converts numbers and booleans.
@@ -46,8 +48,6 @@ func (list *stringList) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type config struct {
-	pluginDir            string
-	tracked              stringList
 	DefaultLinks         stringList `yaml:"default_links"`
 	Storage              struct{ Directory *string }
 	Plugins              stringList
@@ -61,8 +61,9 @@ type ignoreConfig struct {
 }
 
 type Repository struct {
-	ID   string `json:"id"`
-	Root string `json:"root"`
+	ID         string `json:"id"`
+	Root       string `json:"root"`
+	IgnoreCase bool   `json:"ignoreCase,omitempty"`
 }
 
 func xdgDir(key, fallback string) string {
@@ -124,7 +125,7 @@ func Resolve(lookup Lookup) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	repo, git, err := cfg.resolve(configDir, cwd, lookup)
+	repo, provider, err := cfg.resolve(configDir, cwd, lookup)
 	if err != nil {
 		return nil, err
 	}
@@ -159,34 +160,25 @@ func Resolve(lookup Lookup) (*Config, error) {
 	if root == "/" || directory == "/" || root == directory || strings.HasPrefix(root, directory+"/") || strings.HasPrefix(directory, root+"/") {
 		return nil, errors.New("Working tree and storage must be separate trees. Set storage.directory to a path outside your working copies.")
 	}
-	return &Config{newConfig: newConfig, DefaultLinks: cfg.DefaultLinks, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, pluginDir: cfg.pluginDir, git: git, tracked: cfg.tracked}, nil
+	displayID := repo.ID
+	if provider.displayID != nil {
+		displayID = provider.displayID(repo.ID)
+	}
+	vcsName := provider.vcsName
+	if vcsName == "" {
+		vcsName = "version control"
+	}
+	return &Config{
+		newConfig: newConfig, DefaultLinks: cfg.DefaultLinks, Root: root, Scope: scope,
+		Project: projectComponent(repo.ID), Directory: directory, DisplayID: displayID,
+		provider: provider, VCSName: vcsName, fold: repo.IgnoreCase, Paths: provider.protected,
+	}, nil
 }
 
 func (c *Config) LoadRules() error {
-	var ignore ignoreConfig
-	if !c.rules.IsZero() {
-		if err := c.rules.Decode(&ignore); err != nil {
-			return err
-		}
-		if ignore.Files == nil && ignore.Command == nil {
-			return errors.New("Choose exactly one of ignore.files and ignore.command.")
-		}
-	} else if c.git {
-		ignore.Files = []string{".gitignore"}
-	}
-	if c.pluginDir != "" && len(ignore.Command) > 0 {
-		path, err := pluginExecutable(c.pluginDir, ignore.Command[0])
-		if err != nil {
-			return err
-		}
-		ignore.Command[0] = path
-	}
-	if c.git {
-		fold, err := gitIgnoreCase(c.Root)
-		if err != nil {
-			return err
-		}
-		c.fold = fold
+	ignore, err := c.provider.ignore()
+	if err != nil {
+		return err
 	}
 	ignored, err := selection.New(c.Root, ignore.Files, ignore.Command, c.fold)
 	if err != nil {

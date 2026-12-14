@@ -1,10 +1,12 @@
 package status
 
 import (
+	"errors"
 	"path/filepath"
 
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
 
@@ -15,6 +17,7 @@ type jsonFile struct {
 	NeedsAttention bool               `json:"needsAttention"`
 	Ignored        bool               `json:"ignored"`
 	Stored         bool               `json:"stored"`
+	TrackedBy      string             `json:"trackedBy,omitempty"`
 	Store          string             `json:"store,omitempty"`
 	ImportVersion  string             `json:"importVersion,omitempty"`
 	Target         string             `json:"target,omitempty"`
@@ -27,9 +30,12 @@ type jsonFile struct {
 func (s fileStatus) actions(store string, useDefault bool) []string {
 	actions := []string{}
 	if s.kind == linkedFile {
+		if errors.Is(s.inspectErr, filesystem.ErrProtected) {
+			return []string{"unlink"}
+		}
 		return []string{"unlink", "unlinkKeep"}
 	}
-	if s.inspectErr != nil {
+	if s.inspectErr != nil || s.trackedBy != "" {
 		return actions
 	}
 	if s.kind == externalLink || s.kind == brokenLink {
@@ -69,7 +75,7 @@ func writeJSON(p *worktree.Tree, inv *inventory, files []fileStatus) error {
 	items := make([]jsonFile, 0, len(files))
 	for _, s := range files {
 		var version string
-		if s.kind == externalLink && !s.stored && s.ignored {
+		if s.kind == externalLink && !s.stored && s.ignored && s.trackedBy == "" && s.inspectErr == nil {
 			source, err := filepath.EvalSymlinks(filepath.Join(p.Root, s.key))
 			if err != nil {
 				s.inspectErr = err
@@ -84,7 +90,7 @@ func writeJSON(p *worktree.Tree, inv *inventory, files []fileStatus) error {
 		items = append(items, jsonFile{Kind: kind,
 			ImportVersion: version,
 			Path:          output.ScopedPath(p.Scope, s.key), Type: s.kind.statusType(), NeedsAttention: s.category() == needsAttention,
-			Ignored: s.ignored, Stored: s.stored || s.kind == linkedFile, Store: s.owner, Target: s.target,
+			Ignored: s.ignored, TrackedBy: s.trackedBy, Stored: s.stored || s.kind == linkedFile, Store: s.owner, Target: s.target,
 			Actions: s.actions(store, inv.UseDefault), Error: execution.ProblemFor(s.inspectErr),
 		})
 	}

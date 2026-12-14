@@ -15,7 +15,7 @@ def scenario(base):
     for directory in (work, peer, external):
         directory.mkdir()
     for mount in (work, peer):
-        (mount / ".gitignore").write_text("*.local\n.env\n")
+        (mount / ".gitignore").write_text("*.local\n!*.local/\n.env\n")
 
     env = environment(base)
 

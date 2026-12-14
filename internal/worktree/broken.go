@@ -61,6 +61,9 @@ func (p *Tree) BrokenLinks() (map[string]string, error) {
 			return nil, err
 		}
 		for _, key := range keys {
+			if p.Paths.Check(key) != nil {
+				continue
+			}
 			parent := filepath.Dir(filepath.Join(p.Root, key))
 			if blocked, err := filesystem.BlockedDirectory(p.Root, parent); err != nil {
 				return nil, err
@@ -100,6 +103,9 @@ func (p *Tree) BrokenLinks() (map[string]string, error) {
 			if err != nil {
 				return err
 			}
+			if p.Paths.Check(rel) != nil {
+				return fs.SkipDir
+			}
 			if seen[rel] {
 				return nil
 			}
@@ -118,7 +124,7 @@ func (p *Tree) BrokenLinks() (map[string]string, error) {
 				return err
 			}
 			for _, entry := range entries {
-				if entry.Type()&os.ModeSymlink == 0 {
+				if entry.Type()&os.ModeSymlink == 0 || p.Paths.Protects(entry.Name()) {
 					continue
 				}
 				key := filepath.Join(rel, entry.Name())

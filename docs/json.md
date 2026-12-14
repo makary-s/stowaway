@@ -22,6 +22,12 @@ relative to the invocation directory, ignore and storage flags,
 a symlink `target` and an inspection `error`. Use the file's store with
 `-s` for subsequent operations. Do not infer the on-disk layout from project IDs.
 
+When version control tracks a path or a file inside a directory, `trackedBy`
+identifies the version control system (for example, `"Git"`). A path can have
+both `"ignored": true` and `"trackedBy": "Git"` if an ignore rule was added
+later. A failed check is reported in `error`. Use `actions` to decide what
+to offer, even when `trackedBy` is absent.
+
 Treat actions as hints. Skip unknown actions and let the CLI verify each write.
 Use `--literal` to suppress glob and directory expansion in `status` and
 `diff`, and glob expansion in `link`. Place `--` before names that could look like flags.
@@ -50,7 +56,9 @@ confirmation, use `--use-local --replace-symlinks --expect TOKEN` with its
 Each mutation reports `dryRun` and a list of `results`. Each result includes
 `path`, `result` (changed, planned, unchanged or failed), and an action or error.
 A failed preflight can report only the rejected paths without attempting the
-rest. A bulk restore can still complete some files. Refresh after any write.
+rest. Explicitly linking a tracked path fails with error code `tracked`.
+Automatic linking can report it as `unchanged` with action `tracked`.
+A bulk restore can still complete some files. Refresh after any write.
 
 Errors have a `code` and human-readable `message`. Examples include
 `outside_project`, `invalid_arguments`, `not_ignored`, `conflict`, `path_occupied`
