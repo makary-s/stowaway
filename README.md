@@ -34,18 +34,16 @@ it in place. To experiment with your own copy, run `stowaway unlink --keep .env`
 
 ## Installation
 
-On macOS or Linux (arm64 or amd64), install the latest published release
-with an authenticated [GitHub CLI](https://cli.github.com/) that can access
-this repository. Release installs need no Go toolchain.
+On macOS or Linux (arm64 or amd64), install the latest release with curl
+and Bash. You don't need Go or GitHub CLI.
 
 ```sh
-gh api repos/makary-s/stowaway/contents/install.sh -H 'Accept: application/vnd.github.raw+json' | bash
+curl -fsSL https://raw.githubusercontent.com/makary-s/stowaway/main/install.sh | bash
 stowaway --version
 ```
 
 The installer verifies SHA-256 and installs to `~/.local/bin/stowaway`.
-Run it again to update. Before the first release, use
-[`./install-dev.sh` from a checkout](CONTRIBUTING.md#development-installation).
+Run the same command to update.
 
 [Pin a version or uninstall](docs/installation.md)
 
@@ -167,8 +165,10 @@ VS Code offers to restore missing files and folders when you open a working copy
 Review them with **Stowaway: Show Status** or use **Stowaway → Manage File or
 Folder…** in Explorer to compare versions. A folder comparison lists changes
 across the tree.
-The installer uses `gh` and `code` to fetch the latest stable extension
-from GitHub Releases. To install from a checkout, run `./editors/vscode/install-dev.sh`.
+
+Stowaway downloads the latest stable extension from GitHub Releases and
+installs it with `code`. Make sure `code` is on your PATH.
+To install from a checkout, run `./editors/vscode/install-dev.sh`.
 
 ## Project plugins
 

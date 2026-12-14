@@ -61,7 +61,7 @@ func New(code *int, script string) *cobra.Command {
 	c.Long = "Check which integrations are installed. Choose bash for missing file reminders or vscode for the editor extension."
 	c.Example = "stowaway integrations\nstowaway integrations install bash\nstowaway integrations install vscode"
 	install := execution.Command(code, "install <name>", "Install or update an integration", cobra.ExactArgs(1), change(true))
-	install.Long = "Install Bash reminders in ~/.bashrc or install the latest stable VS Code extension from GitHub Releases. VS Code installation requires code and an authenticated gh CLI."
+	install.Long = "Install Bash reminders in ~/.bashrc or install the latest stable VS Code extension from GitHub Releases. VS Code installation requires the 'code' command on PATH."
 	install.Example = "stowaway integrations install bash\nstowaway integrations install vscode"
 	remove := execution.Command(code, "remove <name>", "Remove an integration and keep shared files", cobra.ExactArgs(1), change(false))
 	remove.Example = "stowaway integrations remove bash\nstowaway integrations remove vscode"

@@ -16,9 +16,8 @@ path in your user settings. Only trusted, filesystem-backed folders are supporte
 stowaway integrations install vscode
 ```
 
-This installs the latest stable extension from GitHub Releases. It requires
-GitHub CLI (`gh auth login`) with access to `makary-s/stowaway` and the
-`code` command on PATH. If needed, run
+This installs the latest stable extension from GitHub Releases. Make sure the
+`code` command is on your PATH. If needed, run
 **Shell Command: Install 'code' command in PATH** in the Command Palette
 and reopen the terminal. Reload any open VS Code window after installation.
 

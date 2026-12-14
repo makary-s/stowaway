@@ -7,15 +7,7 @@ run `type -a stowaway` and put `~/.local/bin` first on your `PATH`.
 ## Get the installer
 
 From a checkout, use [install.sh](../install.sh) directly. Otherwise, download
-it into an empty directory. For a private repository, sign in with
-`gh auth login` using an account that has access.
-
-```sh
-gh api repos/makary-s/stowaway/contents/install.sh \
-  -H 'Accept: application/vnd.github.raw+json' > install.sh
-```
-
-If both the script and release assets are public, you can use curl instead.
+it into an empty directory with curl.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/makary-s/stowaway/main/install.sh -o install.sh
@@ -35,8 +27,7 @@ Review the downloaded script. Run one of the following commands.
 For a pinned installation from stdin, pass the tag to Bash like this.
 
 ```sh
-gh api repos/makary-s/stowaway/contents/install.sh \
-  -H 'Accept: application/vnd.github.raw+json' | bash -s -- --version v1.2.3
+curl -fsSL https://raw.githubusercontent.com/makary-s/stowaway/main/install.sh | bash -s -- --version v1.2.3
 ```
 
 The tag selects the binary. The installer itself comes from the default
@@ -54,8 +45,7 @@ in the checkout intact.
 
 ## Optional VS Code extension
 
-With `code` and GitHub CLI on PATH, run `gh auth login` if needed. Your account
-must have access to `makary-s/stowaway`. Run `stowaway integrations install vscode`
+With `code` on your PATH, run `stowaway integrations install vscode`
 to download the most recently published stable extension, verify its SHA-256
 checksum and install it. Repeat to update independently of the Stowaway CLI.
 For local builds, see the [extension guide](../editors/vscode/README.md#local-development).
