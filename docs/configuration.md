@@ -7,17 +7,17 @@ and copy selected patterns into your config.
 
 ## Choose files by pattern
 
-Run `stowaway link` to share new ignored files and folders matching your
-patterns and restore missing links. Preview both with `stowaway link --dry-run`.
-Run `stowaway link` again to pick up new matches.
+Run `stowaway --auto --dry-run` to see which ignored files and folders match
+your patterns and which missing links will be restored. Run `stowaway --auto`
+to apply the changes. Repeat it when you want to share new matches.
 
 In another worktree, run `stowaway` to restore missing links only.
 Use `stowaway --dry-run` to preview what will be restored.
 
-The first `stowaway` or `stowaway link` in a project creates
+The first time you share or restore files in a project, Stowaway creates
 `~/.config/stowaway/stowaway.yaml` (under `$XDG_CONFIG_HOME` if set).
 Existing configs stay untouched. The `default_links` list controls which paths
-`link` selects. Omit it or set `default_links: []` to skip new matches.
+`--auto` selects. Omit it or set `default_links: []` to skip new matches.
 
 See the [full default list](../internal/project/defaults.yaml)
 for environment files, local application settings, Compose overrides,
@@ -35,7 +35,7 @@ default_links:
 The last rule covers files like `.env.development.local`, `.env.test.local`
 and `.env.production.local`. It skips `.env.example` and `.env.production`.
 
-For each new match, `link` saves the file or folder in the selected
+For each new match, Stowaway saves the file or folder in the selected
 store and replaces it with a link. If a shared version already exists, a local
 copy stays separate even when the contents match. External links stay untouched.
 
@@ -74,13 +74,14 @@ over matching children regardless of pattern order. A parent that fails the
 ignore or tracked-file check leaves separately matched files eligible.
 Stowaway never combines existing individual shares into a directory automatically.
 
-Passing [paths or globs](files.md#paths-and-globs) to `stowaway link` limits
-the command to those paths. With no paths, `-s`, `--prune`, `--use-local` and
-`--use-shared` operate on known paths only.
+To choose specific [paths or globs](files.md#paths-and-globs), pass them
+instead of `--auto`, as in `stowaway .env`. You can combine `--auto` with
+`--dry-run` and `--json`. To [choose a store](storage.md#choose-a-store),
+restore its links first with `stowaway -s <store>`.
 
 Previews, help, status and the Bash hook never create this config.
-After `unlink --keep --forget`, a matching local copy can be shared again
-by `stowaway link` because its stored version is gone.
+After `stowaway drop .env --keep --forget`, a matching local copy can be shared again
+by `stowaway --auto` because its stored version is gone.
 
 ## Storage and project settings
 

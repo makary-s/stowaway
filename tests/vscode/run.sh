@@ -16,7 +16,7 @@ with open(sys.argv[1], 'w') as f:
 PY
 git init -q "$tmp/repo"
 touch "$tmp/repo/.stowaway-disposable"
-echo '*.private' > "$tmp/repo/.gitignore"
+printf '*.private\ndrop\n' > "$tmp/repo/.gitignore"
 printf original > "$tmp/repo/test[1].private"
 printf unrelated > "$tmp/repo/test1.private"
 extension="$root/editors/vscode"

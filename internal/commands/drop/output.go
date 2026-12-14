@@ -1,10 +1,10 @@
-package unlink
+package drop
 
 import (
+	"strings"
+
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/hints"
-	"stowaway/internal/commands/internal/output"
-	"strings"
 )
 
 func failureText(path string, err error) string {
@@ -12,7 +12,7 @@ func failureText(path string, err error) string {
 	case errUnlinked:
 		return "No matching Stowaway link. Check the file with\n" + hints.Status(path)
 	case errBroken:
-		return "Broken Stowaway link. To clean it up, run\nstowaway link --prune " + output.Arg(path)
+		return "Broken Stowaway link. To clean it up, run\nstowaway --prune " + hints.PathArg(path)
 	}
 	return ""
 }

@@ -89,7 +89,7 @@ func Stored(p *worktree.Tree) (*Inventory, error) {
 			paths[key] = true
 			continue
 		}
-		// After unlink --keep, the last link selecting a non-default store
+		// After drop --keep, the last link selecting a non-default store
 		// may be gone. Still report local files, never missing files from it.
 		_, info, err := p.Inspect(key)
 		if err == nil && info != nil && info.Mode()&os.ModeSymlink != 0 {

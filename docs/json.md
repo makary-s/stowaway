@@ -29,21 +29,24 @@ later. A failed check is reported in `error`. Use `actions` to decide what
 to offer, even when `trackedBy` is absent.
 
 Treat actions as hints. Skip unknown actions and let the CLI verify each write.
+The `link` action maps to `stowaway <path>`, `unlink` to `stowaway drop <path>`
+and `unlinkKeep` to `stowaway drop <path> --keep`.
 Use `--literal` to suppress glob and directory expansion in `status` and
-`diff`, and glob expansion in `link`. Place `--` before names that could look like flags.
-Unlink and show already take literal paths. To locate the personal configuration
+`diff`, and glob expansion when sharing files. Place `--` before paths to
+protect names that could look like commands or flags.
+`drop` and `show` already take literal paths. To locate the personal configuration
 without opening a project, use `stowaway config --path` (plain text).
 
 ## Change files
 
-With no paths, `stowaway link --json` shares new matches from your configured
-patterns and restores missing links. Use `--dry-run` to preview both. For
-restore-only scripts, pass the missing paths explicitly with `--restore-only`.
+`stowaway --json` restores missing links. `stowaway --auto --json` also
+shares new matches from your configured patterns. Use `--dry-run` to
+preview either operation. To restore only selected paths, use `--restore-only`.
 
 ```sh
-stowaway link --json --restore-only -- .env services/api/.env
-stowaway link --json --literal --expect absent -- .env.local
-stowaway unlink --json --keep -- .env
+stowaway --json --restore-only -- .env services/api/.env
+stowaway --json --literal --expect absent -- .env.local
+stowaway drop --json --keep -- .env
 ```
 
 Restore only the exact paths offered to the user. `--restore-only` requires
@@ -88,9 +91,10 @@ The response contains a text `summary` from shared to local and an opaque
 `version` for both trees. An empty summary means they match. Replacing a
 directory affects the entire tree. Confirm that scope before writing.
 
-After comparing, pass the returned token to `link --use-local --expect TOKEN -- .env`
-to update the shared version or `link --use-shared --expect TOKEN -- .env` to
-discard local changes. Use the directory path for a tree comparison. Add
+After comparing, pass the returned token to
+`stowaway --json --use-local --expect TOKEN -- .env` to update the shared
+version or `stowaway --json --use-shared --expect TOKEN -- .env` to discard
+local changes. Use the directory path for a tree comparison. Add
 `--replace-symlinks` only after explicit consent to replace external links.
 If either side changed, compare again. Never retry
 without the token.

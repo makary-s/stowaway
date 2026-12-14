@@ -36,23 +36,23 @@ def exercise(base):
     names = ["-a[1].private", "-a1.private", "new file.private", "blocked.private"]
     for name in names:
         (first / name).write_bytes(b"secret_shared")
-    cli(first, "link", "--literal", "--", *names)
+    cli(first, "--literal", "--", *names)
     missing = cli(second, "status", "--issues", "--type", "missing")["files"]
     assert {f["path"] for f in missing if f["actions"] == ["restore"]} == set(names)
     (second / names[2]).write_bytes(b"secret_shared")
     (second / names[3]).mkdir()
     (second / "unrelated.private").write_bytes(b"secret_auto")
     restore = ["--restore-only", "--literal", "--", names[0], *names[2:]]
-    preview = cli(second, "link", "--dry-run", *restore, code=1)
+    preview = cli(second, "--dry-run", *restore, code=1)
     assert preview["dryRun"] and not (second / names[0]).exists()
-    reply = cli(second, "link", *restore, code=1)
+    reply = cli(second, *restore, code=1)
     assert {r["path"]: r["result"] for r in reply["results"]} == {
         names[0]: "changed", names[2]: "unchanged", names[3]: "failed"}
     local = second / names[0]
     assert local.is_symlink() and not (second / names[1]).exists()
     assert not (second / names[2]).is_symlink() and not (second / "unrelated.private").is_symlink()
     assert cli(second, "status", "--literal", "--", "-a*.private")["files"][0]["actions"] == []
-    cli(second, "unlink", "--keep", "--", names[0])
+    cli(second, "drop", "--keep", "--", names[0])
     assert not local.is_symlink()
     local.write_bytes(b"secret_local")
     shared = first / names[0]
@@ -62,15 +62,15 @@ def exercise(base):
         assert before["localHash"] == hashlib.sha256(local.read_bytes()).hexdigest()
         changed.write_bytes(changed.read_bytes() + b"!")
         contents = local.read_bytes(), shared.read_bytes()
-        result = cli(second, "link", direction, "--expect", before["version"], "--", names[0], code=2)
+        result = cli(second, direction, "--expect", before["version"], "--", names[0], code=2)
         assert result["results"][0]["error"]["code"] == "stale_version"
         assert not local.is_symlink() and contents == (local.read_bytes(), shared.read_bytes())
         version = cli(second, "show", "--shared", "--", names[0])["version"]
-        cli(second, "link", direction, "--expect", version, "--", names[0])
+        cli(second, direction, "--expect", version, "--", names[0])
         expected = contents[1] if direction == "--use-shared" else contents[0]
         assert local.is_symlink() and shared.read_bytes() == expected
-        cli(second, "unlink", "--keep", "--", names[0])
-    cli(second, "link", "--literal", "--prune", "--", names[0], code=2)
+        cli(second, "drop", "--keep", "--", names[0])
+    cli(second, "--literal", "--prune", "--", names[0], code=2)
     assert not local.is_symlink()
     # The target shown in the confirmation must still be the target at import.
     external = second / "external.private"
@@ -79,10 +79,10 @@ def exercise(base):
     external.unlink()
     external.symlink_to(first / names[0])
     args = ["--use-local", "--replace-symlinks", "--expect", info["importVersion"], "--", external.name]
-    failure = cli(second, "link", *args, code=2)["results"][0]
+    failure = cli(second, *args, code=2)["results"][0]
     assert failure["error"]["code"] == "stale_version"
     assert external.readlink() == first / names[0]
-    assert cli(second, "link", "--restore-only", code=2)["error"]
+    assert cli(second, "--restore-only", code=2)["error"]
     assert cli(second, "status", "--bad-option", code=2)["error"]["code"] == "invalid_arguments"
 
 

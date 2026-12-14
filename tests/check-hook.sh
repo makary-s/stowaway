@@ -22,7 +22,7 @@ git -c user.email=fixture@example.invalid -c user.name=Fixture commit -qm fixtur
 git worktree add -q -b second ../b
 mkdir -p ../b/services/app/src
 printf shared > services/app/key.local
-"$binary" link services/app/key.local
+"$binary" services/app/key.local
 cat > "$HOME/rc" <<'RC'
 captured_prompt=${PROMPT_COMMAND-}
 # >>> stowaway shell-hook >>>
@@ -80,7 +80,7 @@ prompt
 # Another copy publishes a file under a previously empty subtree.
 mkdir -p "$HOME/a/services/app/src"
 printf another > "$HOME/a/services/app/src/new.local"
-(cd "$HOME/a" && "$binary" link services/app/src/new.local)
+(cd "$HOME/a" && "$binary" services/app/src/new.local)
 builtin cd ..
 prompt '1 missing file'
 builtin cd src

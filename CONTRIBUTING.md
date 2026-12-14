@@ -72,17 +72,17 @@ values explicitly, even for familiar filenames like `.env`.
 
 ```text
   To share an ignored file
-    stowaway link <file>
+    stowaway <file>
 
   Example
-    stowaway link .env
+    stowaway .env
 ```
 
 When the user supplied a path, show the actual command without an example.
 
 ```text
   To share this file, run
-    stowaway link 'my settings.env'
+    stowaway 'my settings.env'
 ```
 
 Style filenames, flags and command names mentioned in prose as inline code.
@@ -112,10 +112,12 @@ the editor checks on the contents of the actual package.
 ## Checking the experience
 
 Use disposable working copies and isolated config and data directories.
-Start with an empty store. Share an ignored file, restore it elsewhere,
-use `unlink --keep`, edit it and try to reconnect. Can you tell which version is safe
-and how to proceed? Try `unlink --keep --forget` and verify the local file survives. In the
-other copy, check that only `link --prune` removes the broken link.
+Start with an empty store. Run `stowaway --auto --dry-run` to preview matches,
+share an ignored `.env` and restore it elsewhere. Run `stowaway drop .env --keep`,
+edit it and try to reconnect. Can you tell which version is safe and how
+to proceed? After reconnecting, try `stowaway drop .env --keep --forget`
+and verify the local file survives. In the other copy, check that only
+`stowaway .env --prune` removes the broken link.
 
 Read the output at 80 columns, with color disabled and through a pipe.
 Try a typo, an omitted argument and a filename with spaces and a quote.

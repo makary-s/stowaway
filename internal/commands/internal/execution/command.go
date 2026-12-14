@@ -17,7 +17,7 @@ type Options struct {
 	Expect                                      string
 	Report                                      *Report
 	Mode, Storage                               string
-	DryRun, Keep, Forget, Prune                 bool
+	Auto, DryRun, Keep, Forget, Prune           bool
 	Quiet                                       bool
 }
 
@@ -74,6 +74,9 @@ func JSONFlag(c *cobra.Command) {
 }
 
 func Usage(c *cobra.Command) string {
+	if !c.HasParent() {
+		return c.UseLine() + "\n" + c.CommandPath() + " <command> [flags]"
+	}
 	if c.HasAvailableSubCommands() {
 		return c.CommandPath() + " [command]"
 	}
@@ -117,6 +120,8 @@ func options(c *cobra.Command) (Options, error) {
 		}
 		seen[flag] = true
 		switch flag {
+		case "auto":
+			opts.Auto = true
 		case "json":
 			opts.JSON = true
 		case "literal":

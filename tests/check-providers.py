@@ -48,14 +48,14 @@ def exercise(base):
     for folder in ("State", "state-local"):
         (a / folder).mkdir()
         (a / folder / "secret.private").write_text("private")
-    cli(a, "link")
+    cli(a, "--auto")
     assert not (a / ".ENV").is_symlink()
     assert not (a / "State/secret.private").is_symlink()
     assert (a / "state-local/secret.private").is_symlink()
     for path in ("State/secret.private", "Sta*/secret.private", ".workspace/id", ".git/config", ".Stowaway/x"):
-        assert "protected metadata" in cli(a, "link", path, code=2)
+        assert "protected metadata" in cli(a, path, code=2)
     (a / "alias.private").symlink_to("State/secret.private")
-    assert "protected metadata" in cli(a, "link", "--replace-symlinks", "--use-local", "alias.private", code=2)
+    assert "protected metadata" in cli(a, "--replace-symlinks", "--use-local", "alias.private", code=2)
     assert (a / "alias.private").readlink() == Path("State/secret.private")
 
     # Git must still find a missing index entry under a different spelling.
@@ -71,10 +71,10 @@ def exercise(base):
     # A name reserved by one provider can be ordinary data in another project.
     (git / "settings/state").mkdir(parents=True)
     (git / "settings/state/data").write_text("ordinary")
-    cli(git, "link", "settings")
+    cli(git, "./settings")
     (a / "settings").mkdir()
     (a / "settings/value").write_text("safe")
-    cli(a, "link", "settings")
+    cli(a, "./settings")
     cli(a, "storage", "clone", "default", "clean")
     cli(git, "storage", "switch", "clean")
     assert (git / "settings/state/data").read_text() == "ordinary"
@@ -85,23 +85,23 @@ def exercise(base):
     item = json.loads(cli(a, "status", "--json", "--literal", "settings", code=1))["files"][0]
     assert item["actions"] == ["unlink"] and "protected metadata" in item["error"]["message"]
     for flag in ("--keep", "--forget"):
-        assert "protected metadata" in cli(a, "unlink", flag, "settings", code=2)
+        assert "protected metadata" in cli(a, "drop", flag, "settings", code=2)
     # Only the unrelated file is restorable. The folder must stay out of reminders.
     hook = cli(b, "shell-hook", "--check")
     assert "1 missing file" in hook, hook
-    assert "protected metadata" in cli(b, "link", "--restore-only", "settings", code=2)
+    assert "protected metadata" in cli(b, "--restore-only", "./settings", code=2)
     assert not (b / "settings").exists()
-    cli(b, "link", "-s", "clean", "settings")
+    cli(b, "-s", "clean", "./settings")
     before = (b / "settings").readlink()
     assert "protected metadata" in cli(b, "storage", "switch", "default", code=2)
     assert (b / "settings").readlink() == before
     shared = protected.resolve()
-    cli(a, "unlink", "settings")
+    cli(a, "drop", "settings")
     assert not (a / "settings").is_symlink() and shared.read_text() == "metadata"
     (a / "settings").mkdir()
     (a / "settings/state").write_text("local")
     for flag in ("--use-local", "--use-shared"):
-        assert "protected metadata" in cli(a, "link", flag, "settings", code=2)
+        assert "protected metadata" in cli(a, flag, "./settings", code=2)
     assert (a / "settings/state").read_text() == "local" and shared.read_text() == "metadata"
 
 

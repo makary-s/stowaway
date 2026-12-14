@@ -20,13 +20,19 @@ type section struct {
 func overview(root *cobra.Command, sections []section) {
 	output.Heading(root.Name() + " · " + root.Short)
 	output.Prose("Edits appear in every linked working copy.")
+	output.Rows("Get started", []output.Row{
+		{Name: output.Code("stowaway --auto --dry-run"), Description: "See which files Stowaway can share automatically"},
+		{Name: output.Code("stowaway --auto"), Description: "Share matching files and restore missing links"},
+		{Name: output.Code("stowaway .env"), Description: "Share one ignored file"},
+		{Name: output.Code("stowaway"), Description: "Restore missing links and report issues"},
+	})
 	output.Say("")
-	output.Prose("Run " + output.Code("stowaway") + " to restore missing links and see remaining issues.")
-	output.Prose("Use " + output.Code("stowaway link") + " to share files matching your settings or " + output.Code("stowaway link .env") + " for one file.")
-	output.Prose("Add " + output.Flag("--dry-run") + " to preview changes.")
+	output.Prose("Automatic sharing can include secrets and entire folders.")
+	output.Prose("Quote globs. For a name like status, run stowaway ./status or stowaway -- status.")
 	for _, s := range sections {
 		commandList(s.title, s.commands)
 	}
+	commandFlags(root)
 	output.Say("")
 	output.Prose("Run " + output.Code("stowaway") + " " + output.Argument("<command>") + " " + output.Flag("--help") + " for examples and options.")
 	output.Prose("Check the installed version with " + output.Code("stowaway --version") + ".")
@@ -61,11 +67,11 @@ func configCommand() *cobra.Command {
 		if path, err := project.ConfigPath(); err == nil {
 			output.Field("Config", output.ShortPath(path))
 		}
-		output.Prose("The first run of stowaway or stowaway link in a project creates this file if missing.")
-		output.Prose("Set default_links to a list of project-relative patterns for stowaway link. End a pattern with / for whole directories.")
+		output.Prose("The first run of stowaway in a project creates this file if missing.")
+		output.Prose("Set default_links to a list of project-relative patterns for stowaway --auto. End a pattern with / for whole directories.")
 		output.Rows("Try it", []output.Row{
 			{Name: "stowaway config --print-defaults", Description: "Print the default config as YAML"},
-			{Name: "stowaway link --dry-run", Description: "Preview matching files and missing links"},
+			{Name: "stowaway --auto --dry-run", Description: "Preview matching files and missing links"},
 		})
 		output.Rows("Other settings", []output.Row{
 			{Name: "storage.directory", Description: "Absolute path to the stores, outside working copies"},
@@ -115,9 +121,18 @@ func commandHelp(c *cobra.Command) {
 		}
 		output.Examples(rows...)
 	}
+	commandFlags(c)
+	if safety != "" {
+		output.Say("")
+		output.Heading("Safety")
+		output.Indented(safety)
+	}
+}
+
+func commandFlags(c *cobra.Command) {
 	var options, conflicts []output.Row
 	c.Flags().VisitAll(func(f *pflag.Flag) {
-		if f.Hidden || f.Name == "help" {
+		if f.Hidden || f.Name == "help" || f.Name == "version" {
 			return
 		}
 		name := "--" + f.Name
@@ -141,9 +156,4 @@ func commandHelp(c *cobra.Command) {
 	})
 	output.Rows("Conflicts", conflicts)
 	output.Rows("Options", options)
-	if safety != "" {
-		output.Say("")
-		output.Heading("Safety")
-		output.Indented(safety)
-	}
 }

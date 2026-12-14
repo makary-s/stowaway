@@ -1,4 +1,4 @@
-package unlink
+package drop
 
 import (
 	"errors"
@@ -40,7 +40,7 @@ func run(p *worktree.Tree, args []string, opts execution.Options, stop func() bo
 	if opts.Forget && !opts.JSON {
 		output.Warn("Warning: --forget can delete the last copy and break links in other working copies.")
 	}
-	return batch.Run(p.Scope, "unlink", keys, len(keys) == 1 && len(args) > 0, stop, func(key string) (result, error) {
+	return batch.Run(p.Scope, "drop", keys, len(keys) == 1 && len(args) > 0, stop, func(key string) (result, error) {
 		return update(p, key, opts, len(args) == 0)
 	}, describe, failureText, opts)
 }
@@ -66,7 +66,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 	if parent, err := p.Storage.DirectoryOwner(key); err != nil {
 		return none, err
 	} else if parent != "" {
-		return none, fmt.Errorf("Part of shared directory %s/. To keep a local copy, run\nstowaway unlink --keep %s", parent, output.Arg(output.ScopedPath(p.Scope, parent)))
+		return none, fmt.Errorf("Part of shared directory %s/. To keep a local copy, run\nstowaway drop --keep %s", parent, output.Arg(output.ScopedPath(p.Scope, parent)))
 	}
 	owner, err := p.LinkedStore(key)
 	if err != nil {

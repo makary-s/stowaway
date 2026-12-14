@@ -29,17 +29,17 @@ if in_repo "$a" status >/dev/null 2>&1; then exit 1; fi
 rm "$cfg"
 git -C "$a" worktree add --quiet --detach "$scratch/linked"
 printf first > "$a/token.private"
-in_repo "$a" link token.private
-in_repo "$scratch/linked" link
+in_repo "$a" token.private
+in_repo "$scratch/linked" --auto
 cmp "$a/token.private" "$scratch/linked/token.private"
-in_repo "$b" link
+in_repo "$b" --auto
 test ! -e "$b/token.private"
 
 git -C "$a" remote add origin https://unused:synthetic@example.test/org/project.git
 git -C "$b" remote add origin git@example.test:org/project
 printf remote > "$a/shared.private"
-in_repo "$a" link shared.private
-in_repo "$b" link
+in_repo "$a" shared.private
+in_repo "$b" --auto
 cmp "$a/shared.private" "$b/shared.private"
 git -C "$b" remote set-url origin ssh://git@example.test:22/org/project.git
 in_repo "$b" status shared.private | grep -q 'Linked · default'
@@ -51,11 +51,11 @@ in_repo "$b" status shared.private | grep -q 'shared.private · Local'
 mkdir "$scratch/a/local-remote"
 git -C "$a" remote set-url origin ../local-remote
 printf local > "$a/local.private"
-in_repo "$a" link local.private
-in_repo "$scratch/linked" link
+in_repo "$a" local.private
+in_repo "$scratch/linked" --auto
 cmp "$a/local.private" "$scratch/linked/local.private"
 git -C "$b" remote set-url origin "file://$scratch/a/local-remote"
-in_repo "$b" link
+in_repo "$b" --auto
 cmp "$a/local.private" "$b/local.private"
 
 # An external resolver identifies copies by a marker, independent of Git.
@@ -110,10 +110,10 @@ for project in alpha beta; do
     first="$scratch/$project/first"
     second="$scratch/$project/second"
     file=any/nesting/service.private
-    in_repo "$first" link
+    in_repo "$first" --auto
     test ! -e "$first/$file"
     echo "$project" > "$first/$file"
-    in_repo "$first/any/nesting" link service.private
+    in_repo "$first/any/nesting" service.private
     (
         cd "$second"
         state=$("$binary" shell-hook --check </dev/null)
@@ -124,16 +124,16 @@ for project in alpha beta; do
         if grep -F 'stowaway status' <<< "$result"; then exit 1; fi
         test "$(wc -l < "$second/.workspace/calls")" -eq 1
     )
-    in_repo "$second/any/nesting" link
+    in_repo "$second/any/nesting" --auto
     test "$(cat "$second/$file")" = "$project"
 done
 # A plugin's index takes precedence over ignore rules, even in a subdirectory.
 sub="$first/any/nesting"
 printf indexed > "$sub/kept.private"
 printf local > "$sub/error.private"
-if in_repo "$sub" link kept.private; then exit 1; fi
+if in_repo "$sub" kept.private; then exit 1; fi
 in_repo "$sub" status --json kept.private | grep -q '"trackedBy":"Example VCS"'
-if in_repo "$sub" link error.private; then exit 1; fi
+if in_repo "$sub" error.private; then exit 1; fi
 test ! -L "$sub/kept.private"
 test ! -L "$sub/error.private"
 
@@ -142,8 +142,8 @@ sed '/^tracked:/d' "$plugins/plugin.yaml" > "$scratch/legacy.yaml"
 cp "$scratch/legacy.yaml" "$plugins/plugin.yaml"
 "$binary" plugin add "$plugins"
 in_repo "$first" status "$file"
-in_repo "$first" unlink --keep "$file"
-if in_repo "$first" link "$file"; then exit 1; fi
+in_repo "$first" drop --keep "$file"
+if in_repo "$first" "$file"; then exit 1; fi
 test ! -L "$first/$file"
 
 # Relative ignore commands belong to the plugin, even in a different working copy.
@@ -152,7 +152,7 @@ printf '#!/bin/sh\necho "*.custom"\n' > "$plugins/rules"
 chmod +x "$plugins/rules"
 "$binary" plugin add "$plugins"
 echo custom > "$first/file.custom"
-in_repo "$first" link file.custom
+in_repo "$first" file.custom
 test -L "$first/file.custom"
 in_repo "$sub" status --json kept.private | grep -q '"trackedBy":"version control"'
 printf 'Git and external plugin checks passed\n'

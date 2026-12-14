@@ -43,7 +43,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 	switch {
 	case errors.Is(s.inspectErr, filesystem.ErrProtected):
 		if s.kind == linkedFile {
-			return "To detach this link and keep the shared copy, run\nstowaway unlink " + arg
+			return "To detach this link and keep the shared copy, run\nstowaway drop " + arg
 		}
 		return ""
 	case s.trackedBy != "":
@@ -55,12 +55,12 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		return "Check access to the file and its parent directories."
 	case s.inspectErr != nil:
 		if s.kind == linkedFile {
-			return "Edits are still shared. To keep a local directory, run\nstowaway unlink --keep " + arg
+			return "Edits are still shared. To keep a local directory, run\nstowaway drop --keep " + arg
 		}
 		return ""
 	case s.kind == obsoleteLink:
 		if ctx.multipleStores {
-			return "Run stowaway link --prune inside a directory that uses just one store."
+			return "Run stowaway --prune inside a directory that uses just one store."
 		}
 		if !ctx.onePath {
 			path = ""
@@ -72,7 +72,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		return "Stowaway needs a regular file. Check what occupies this path."
 	case s.kind == linkedFile:
 		if ctx.detail {
-			return "Edits are shared. To edit privately, run\nstowaway unlink --keep " + arg
+			return "Edits are shared. To edit privately, run\nstowaway drop --keep " + arg
 		}
 		if !s.ignored {
 			return "Edits are still shared. Inspect a file before editing it privately.\n" + hints.Status(path)
@@ -87,7 +87,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			rules = strings.Join(ignoreFiles, ", ")
 		}
 		if s.kind == regularFile && ctx.detail && !ctx.multipleStores && !s.otherStore && !s.stored {
-			return "Only ignored files can be shared. Update " + rules + " to ignore this file, then run\nstowaway link " + arg
+			return "Only ignored files can be shared. Update " + rules + " to ignore this file, then run\nstowaway " + hints.PathArg(path)
 		}
 		return "Only ignored files can be shared. Check " + rules + "."
 	case s.otherStore && s.owner == "":
@@ -130,25 +130,25 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			}
 			return hints.Local(path, store)
 		}
-		return "Contents match. Edits stay here until you reconnect with\nstowaway link" + selector + " " + arg
+		return "Contents match. Edits stay here until you reconnect with\nstowaway" + selector + " " + hints.PathArg(path)
 	case s.kind == externalLink:
-		return "The target stays in place. Preview importing its contents with\nstowaway link --use-local --replace-symlinks --dry-run " + arg
+		return "The target stays in place. Preview importing its contents with\nstowaway --use-local --replace-symlinks --dry-run " + hints.PathArg(path)
 	case ctx.multipleStores:
 		return "Run this command inside a directory that uses just one store.\nstowaway status"
 	case s.kind == missing && s.stored && s.tree:
-		return "Restore this directory with\nstowaway link " + arg
+		return "Restore this directory with\nstowaway " + hints.PathArg(path)
 	case s.kind == missing && s.stored:
 		if ctx.onePath {
-			return "Restore this file with\nstowaway link " + arg
+			return "Restore this file with\nstowaway " + hints.PathArg(path)
 		}
 		return "Restore missing links with\nstowaway"
 	case s.kind == missing:
 		return "No local or shared file here. Check the path and available stores.\nstowaway storage"
 	default:
 		if s.tree {
-			return "To share this entire directory, run\nstowaway link " + arg
+			return "To share this entire directory, run\nstowaway " + hints.PathArg(path)
 		}
-		return "To share this file, run\nstowaway link " + arg
+		return "To share this file, run\nstowaway " + hints.PathArg(path)
 	}
 }
 

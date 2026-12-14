@@ -33,7 +33,7 @@ def exercise(base):
     (base / "outside").write_text("external")
     (a / "shortcut").symlink_to(a / "services")
     help_text = cli(a, "--help")
-    assert "stowaway link .env" in help_text
+    assert "stowaway .env" in help_text
     assert "stowaway.yaml" not in help_text
     assert cli(a, "help") == help_text
     env.pop("XDG_CONFIG_HOME")
@@ -50,44 +50,58 @@ def exercise(base):
     assert "No shared files" in cli(a, "status")
     cli(a, "shell-hook", "--check")
     assert "services/app/.env.local" not in cli(a, "--dry-run")
-    preview = cli(a, "link", "--dry-run")
+    preview = cli(a, "--auto", "--dry-run")
     assert "Would share (2)" in preview, preview
     assert not cfg.exists() and not (base / "data").exists()
     assert not (a / ".env").is_symlink()
+    for args in [("--auto", ".env"), ("--auto", "-s", "default"), ("--auto", "--prune"),
+                 ("--auto", "--use-local"), ("--use-local",), ("--use-shared",),
+                 ("link", ".env"), ("unlink", ".env"), ("--auto=false",), ("--auto", "--auto")]:
+        cli(a, *args, code=2)
+    assert not cfg.exists() and not (base / "data").exists()
     start = cli(a)
-    assert {"stowaway link .env", "stowaway link"} <= {line.strip() for line in start.splitlines()}
+    commands = [line.strip() for line in start.splitlines() if line.strip().startswith("stowaway ")]
+    assert commands[:3] == ["stowaway --auto --dry-run", "stowaway --auto", "stowaway .env"]
     assert not (a / ".env").is_symlink() and not (a / "services/app/.env.local").is_symlink()
-    report = cli(a / "services", "link")
+    report = cli(a / "services", "--auto")
     assert "Shared (1)" in report and "app/.env.local" in report, report
     original = cfg.read_text()
     assert defaults == original
-    assert "stowaway link --dry-run" in guide and "default_links:" not in guide
+    assert "stowaway --auto --dry-run" in guide and "default_links:" not in guide
     assert "default_links:" in original and "**/.env.local" in original
     assert not (a / ".env").is_symlink()
     cli(a)
-    for flags in [("-s", "default"), ("--prune",), ("--use-local",), ("--use-shared",)]:
-        cli(a, "link", *flags)
+    for flags in [("-s", "default"), ("--prune",)]:
+        cli(a, *flags)
         assert not (a / ".env").is_symlink(), flags
-    cli(a, "link", "*.private")
+    # A cleanup command must never start sharing an ordinary local file.
+    cli(a, ".env", "--prune", code=2)
+    assert not (a / ".env").is_symlink() and (a / ".env").read_text() == "local"
+    cli(a, "*.private")
     assert not (a / ".env").is_symlink()
     assert (a / "private.private").is_symlink()
-    cli(a, "link")
+    cli(a, "--auto")
     assert (a / ".env").is_symlink() and (a / "services/app/.env.local").is_symlink()
     assert not (a / "public/.env").is_symlink() and not (a / ".hidden/.env").is_symlink()
     assert (a / "other/.env").readlink() == base / "outside"
     assert (base / "outside").read_text() == "external"
     (b / ".env.local").write_text("only here")
     hints = {line.strip() for line in cli(b, "status", "--type", "missing").splitlines()}
-    assert "stowaway" in hints and "stowaway link" not in hints, hints
+    assert "stowaway" in hints and "stowaway --auto" not in hints, hints
     assert "Linked (3)" in cli(b)
     assert (b / ".env").is_symlink() and not (b / ".env.local").is_symlink()
-    cli(b, "unlink", "--keep", ".env")
+    cli(b, "drop", ".env")
+    cli(b, ".env", "--prune", code=2)
+    assert not (b / ".env").is_symlink()
+    cli(b, "--prune")
+    assert (b / ".env").is_symlink()
+    cli(b, "drop", "--keep", ".env")
     cli(b)
     assert not (b / ".env").is_symlink()
     (b / ".env").write_text("different")
-    cli(b, "link")
+    cli(b, "--auto")
     assert (a / ".env").read_text() == "local" and (b / ".env").read_text() == "different"
-    cli(b, "unlink", "--forget", "private.private")
+    cli(b, "drop", "--forget", "private.private")
     broken = cli(a)
     assert "Issues 1" in broken and "--prune" in broken, broken
     assert (a / "private.private").is_symlink()
@@ -97,7 +111,7 @@ def exercise(base):
     (variants / ".gitignore").write_text(".env.*\n")
     for name in ("development.local", "test.local", "production.local", "example", "production"):
         (variants / (".env." + name)).write_text("local")
-    cli(variants, "link")
+    cli(variants, "--auto")
     assert {f.name for f in variants.iterdir() if f.is_symlink()} == {
         ".env.development.local", ".env.test.local", ".env.production.local"
     }
@@ -110,7 +124,7 @@ def exercise(base):
     private = ["settings.local.yml", "config.json", "service-account.json", "private.key"]
     for name in shared + private:
         (configs / name).write_text("fixture")
-    cli(configs, "link")
+    cli(configs, "--auto")
     assert all((configs / name).is_symlink() for name in shared)
     assert all(not (configs / name).is_symlink() for name in private)
 
@@ -121,13 +135,13 @@ def exercise(base):
         (folder / ".claude").mkdir(parents=True)
         (folder / ".claude/settings.local.json").write_text("settings")
         (folder / ".env").write_text("local")
-    cli(app, "link")
+    cli(app, "--auto")
     assert (app / ".env").is_symlink()
     assert (app / ".claude/settings.local.json").is_symlink()
-    cli(dependency, "link")
+    cli(dependency, "--auto")
     assert not (dependency / ".env").is_symlink()
     assert not (dependency / ".claude/settings.local.json").is_symlink()
-    cli(app, "link", "node_modules/*/.env")
+    cli(app, "node_modules/*/.env")
     assert (dependency / ".env").is_symlink()
 
     # A later ignore rule must not turn a tracked file into a sharing candidate.
@@ -141,9 +155,9 @@ def exercise(base):
     tracked.write_text("local edits")
     sibling = tracked.with_name(".env.local")
     sibling.write_text("private")
-    cli(tracked.parent, "link", ".env.local", ".env", code=2)
+    cli(tracked.parent, ".env.local", ".env", code=2)
     assert not sibling.is_symlink()
-    cli(tracked.parent, "link")
+    cli(tracked.parent, "--auto")
     assert sibling.is_symlink() and not tracked.is_symlink()
     assert tracked.read_text() == "local edits"
 
@@ -151,9 +165,9 @@ def exercise(base):
     peer = b / "tracked/.env"
     peer.parent.mkdir()
     peer.write_text("shared")
-    cli(b, "link", "tracked/.env")
+    cli(b, "tracked/.env")
     for mode in ("--use-shared", "--use-local"):
-        report = json.loads(cli(a, "link", "--json", mode, "tracked/.env", code=2))
+        report = json.loads(cli(a, "--json", mode, "tracked/.env", code=2))
         assert report["results"][0]["error"]["code"] == "tracked", report
     assert not tracked.is_symlink() and tracked.read_text() == "local edits"
     assert peer.read_text() == "shared"
@@ -167,19 +181,31 @@ def exercise(base):
     cfg.write_text("default_links: []\n")
     new = a / "services/app/new.private"
     new.write_text("new")
-    cli(a, "link")
+    cli(a, "--auto")
     assert not new.is_symlink()
     cfg.write_text('default_links: ["services/**/*.private", "**/*.private"]\n')
-    report = cli(a / "services/app", "link", "--dry-run")
+    report = cli(a / "services/app", "--auto", "--dry-run")
     assert "Would share (1)" in report and not new.is_symlink(), report
-    cli(a / "services/app", "link")
+    cli(a / "services/app", "--auto")
     assert new.is_symlink()
     cfg.write_text('default_links: ["../*.private"]\n')
-    assert "../*.private" in cli(a, "link", code=2)
-    cli(a, "link", "-s", "default")
+    assert "../*.private" in cli(a, "--auto", code=2)
+    cli(a, "-s", "default")
     cli(a)
     cli(a, "status")
     assert "../*.private" in cfg.read_text()
+    # A typo cannot silently publish a file. Commands and paths can share names.
+    with (a / ".gitignore").open("a") as rules:
+        rules.write("\nstatsu\nstatus\ndrop\n")
+    for name in ("statsu", "status", "drop"):
+        (a / name).write_text("private")
+    cli(a, "statsu", code=2)
+    cli(a, "status")
+    assert not (a / "statsu").is_symlink() and not (a / "status").is_symlink()
+    cli(a, "./statsu", "status")
+    cli(a, "--", "drop")
+    cli(a, "drop", "--", code=2)
+    assert all((a / name).is_symlink() for name in ("statsu", "status", "drop"))
     cfg.write_text("invalid: [")
     assert cli(base, "config", "--print-defaults") == defaults
     assert cli(base, "config") == guide and cfg.read_text() == "invalid: ["

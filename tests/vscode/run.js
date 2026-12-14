@@ -39,7 +39,8 @@ async function exercise() {
   assert.equal(tab.input.modified.fsPath, file.fsPath)
   assert.equal((await vscode.workspace.openTextDocument(tab.input.original)).getText(), 'original')
 
-  const folder = vscode.Uri.file(path.join(root, 'folder.private'))
+  // A folder named after a command must still be passed as a literal path.
+  const folder = vscode.Uri.file(path.join(root, 'drop'))
   const child = path.join(folder.fsPath, 'settings.json')
   fs.mkdirSync(folder.fsPath)
   fs.writeFileSync(child, '{}')

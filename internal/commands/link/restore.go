@@ -22,7 +22,7 @@ import (
 	"stowaway/internal/worktree"
 )
 
-func restore(p *worktree.Tree, store string, opts execution.Options, stop func() bool, rootCommand bool) (int, error) {
+func restore(p *worktree.Tree, store string, opts execution.Options, stop func() bool, showIssues bool) (int, error) {
 	keys, err := p.Storage.Keys(store)
 	if err != nil {
 		return 2, err
@@ -38,9 +38,7 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 	}
 	keys = append(keys, slices.Collect(maps.Keys(broken))...)
 	var fresh map[string]bool
-	// EDGE_CASE: link -s <store> leaves new matches private.
-	// The CLI suggests it to restore an existing store in another worktree.
-	if !rootCommand && opts.Storage == "" && opts.Mode == "" && !opts.Prune {
+	if opts.Auto {
 		if len(p.DefaultLinks) == 0 && !opts.JSON {
 			output.Hint("No default patterns configured. Check your settings with\nstowaway config")
 		}
@@ -69,10 +67,7 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 	}
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
-	if opts.Mode != "" {
-		return selected(p, keys, store, opts, nil, stop, plan)
-	}
-	setup := rootCommand && !opts.DryRun
+	setup := showIssues && !opts.DryRun
 	if setup && len(keys) == 0 {
 		output.Heading("No shared files here yet.")
 		output.Hint(hints.Start(len(p.DefaultLinks) > 0))
@@ -143,9 +138,6 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 			if owner != "" {
 				return change{}, errors.New("This link belongs to another store. Check stowaway status.")
 			}
-			if !opts.ReplaceSymlinks && opts.Mode != "" {
-				return change{actionName: "protected"}, nil
-			}
 			local, err = os.Stat(work)
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 				return change{actionName: "external-broken"}, nil
@@ -161,30 +153,26 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 		if local.IsDir() != dir || !local.Mode().IsRegular() && !local.IsDir() {
 			return change{}, execution.Problem{Code: "path_occupied", Message: "Local and shared types differ. Move the local entry before linking."}
 		}
-		if opts.Mode == "" {
-			if tracked, err := p.Tracked(key); err != nil {
-				return change{}, err
-			} else if tracked {
-				return change{actionName: "tracked"}, nil
-			}
-			if _, e := os.Readlink(work); e == nil {
-				return change{actionName: "protected"}, nil
-			}
-			return change{actionName: "local"}, nil
+		if tracked, err := p.Tracked(key); err != nil {
+			return change{}, err
+		} else if tracked {
+			return change{actionName: "tracked"}, nil
 		}
+		if _, e := os.Readlink(work); e == nil {
+			return change{actionName: "protected"}, nil
+		}
+		return change{actionName: "local"}, nil
 	}
-	// A missing file has no local edits to publish. Restore it in either mode.
-	if local == nil {
-		opts.Mode = ""
-	}
+	// Bulk --prune also restores missing files. An explicit path only prunes.
+	opts.Prune = false
 	c, err := prepare(p, key, store, opts)
 	if project.IsTracked(err) && !opts.RestoreOnly {
 		return change{actionName: "tracked"}, nil
 	}
-	if !opts.ReplaceSymlinks && (errors.Is(err, errExternal) || errors.Is(err, errNested)) {
+	if errors.Is(err, errExternal) || errors.Is(err, errNested) {
 		return change{actionName: "protected"}, nil
 	}
-	if err == nil && (c.actionName == "create" || local == nil && c.actionName != "restore") {
+	if err == nil && c.actionName != "restore" {
 		return change{}, errors.New("File changed during selection. Check stowaway status.")
 	}
 	return c, err

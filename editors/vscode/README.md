@@ -5,7 +5,8 @@ files and folders. **Show Missing** lets you review them first. Restoring
 leaves existing local files and folders alone.
 
 Install the [Stowaway CLI](https://github.com/makary-s/stowaway/blob/main/docs/installation.md)
-with JSON schema 1 support on the machine where the workspace runs. For
+with support for `stowaway <path>`, `stowaway drop` and JSON schema 1
+on the machine where the workspace runs. For
 Remote SSH and Dev Containers, install it in that environment. If VS Code
 cannot find the command, set **Stowaway: Executable Path** to its absolute
 path in your user settings. Only trusted, filesystem-backed folders are supported.
@@ -29,12 +30,13 @@ extension without changing shared files, run `stowaway integrations remove vscod
 - Open **Stowaway: Show Status** from the Command Palette or click the
   status bar item. Search by file name or directory.
 - Right-click an ignored file or folder in Explorer and select
-  **Stowaway → Manage File or Folder**. Choose **Link** to share it.
+  **Stowaway → Manage File or Folder**. Choose **Share**.
   If version control tracks the file or anything in the folder, Stowaway
   shows which system tracks it and leaves it alone.
   A shared folder uses one link. Files you create or delete inside it
-  change in every connected working copy. **Unlink and Keep Local Copy**
-  makes future edits independent. **Unlink** removes the local link.
+  change in every connected working copy. **Drop and Keep Local Copy**
+  makes future edits independent. **Drop from Working Copy** removes the
+  local link and keeps the shared version available for restoration.
 - In a comparison, the shared file is read-only on the left. Save or revert
   local edits and compare again before choosing **Use Local Version** or
   **Use Shared Version** in the editor toolbar. Review the confirmation carefully.

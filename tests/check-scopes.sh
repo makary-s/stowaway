@@ -31,44 +31,44 @@ cd "$scratch/one/apps/shop"
 s storage create dev
 s storage create secrets
 printf left > one.local
-s link -s dev one.local
+s -s dev one.local
 cd ../shop-api
 printf right > two.local
-s link -s secrets two.local
+s -s secrets two.local
 # Bulk replacement must stay under the current directory even in the same store.
 (
   cd "$scratch/two/apps/shop-api"
   printf sibling > sibling.local
-  s link -s dev sibling.local
-  s unlink sibling.local
+  s -s dev sibling.local
+  s drop sibling.local
 )
 printf private > "$scratch/two/apps/shop-api/sibling.local"
 (
   cd "$scratch/two/apps/shop"
   printf edited > one.local
-  s link -s dev --use-shared
+  s -s dev --use-shared one.local
   test "$(cat one.local)" = left
   test ! -L ../shop-api/sibling.local
   test "$(cat ../shop-api/sibling.local)" = private
 )
-(cd "$scratch/two/apps/shop-api" && s unlink -s dev --forget sibling.local)
+(cd "$scratch/two/apps/shop-api" && s drop -s dev --forget sibling.local)
 rm "$scratch/two/apps/shop-api/sibling.local"
 cd "$scratch/two/apps/shop"
-s link -s dev
+s -s dev
 test -L one.local
 test ! -e ../shop-api/two.local
 cd ../shop-api
-s link -s secrets
+s -s secrets
 test -L two.local
-fails s unlink --forget ../shop/one.local -s dev
+fails s drop --forget ../shop/one.local -s dev
 # A snapshot from dev in the secrets-connected subtree is not a missing file there.
 # Model a snapshot added in a separate worktree after these links were connected.
 mkdir -p "$scratch/other/apps/shop-api"
 cp "$scratch/one/.repo" "$scratch/other/.repo"
 cp "$scratch/one/.localignore" "$scratch/other/.localignore"
-(cd "$scratch/other/apps/shop-api" && printf extra > unexpected.local && s link -s dev unexpected.local)
+(cd "$scratch/other/apps/shop-api" && printf extra > unexpected.local && s -s dev unexpected.local)
 # A missing snapshot from the area's own store must still be reported.
-(cd "$scratch/one/apps/shop-api" && printf expected > expected.local && s link expected.local)
+(cd "$scratch/one/apps/shop-api" && printf expected > expected.local && s expected.local)
 cd ..
 report=$(s status)
 if grep -F 'unexpected.local' <<< "$report"; then exit 1; fi
@@ -76,62 +76,62 @@ grep -F '✓ Linked 2   ! Missing 1' <<< "$report"
 grep -F '✓ shop/one.local · dev' <<< "$report"
 grep -A2 -F '── shop-api' <<< "$report" | grep -F '! expected.local · Missing · secrets'
 grep -A2 -F '── shop-api' <<< "$report" | grep -F '✓ two.local · secrets'
-(cd "$scratch/other/apps/shop-api" && s unlink --forget unexpected.local)
-(cd "$scratch/one/apps/shop-api" && s unlink --forget expected.local)
-fails s link
-fails s link -s dev
+(cd "$scratch/other/apps/shop-api" && s drop --forget unexpected.local)
+(cd "$scratch/one/apps/shop-api" && s drop --forget expected.local)
+fails s --auto
+fails s -s dev
 test "$(cat shop/one.local)" = left
 test "$(cat shop-api/two.local)" = right
-s unlink --keep
+s drop --keep
 test ! -L shop/one.local
 test ! -L shop-api/two.local
 cd shop
-s link -s dev one.local
+s -s dev one.local
 test -L one.local
 test ! -L ../shop-api/two.local
 cd ../shop-api
-s link -s secrets two.local
+s -s secrets two.local
 test -L two.local
 fails s storage switch dev
 # Two broken links in the same store. Only prune the selected subtree,
 # including when a sibling directory has the same prefix.
-s unlink --keep two.local
+s drop --keep two.local
 printf other > old.local
-s link -s dev old.local
+s -s dev old.local
 cd ../shop
 printf disposable > old.local
-s link old.local
+s old.local
 (
   cd "$scratch/other/apps"
-  s link -s dev shop/old.local shop-api/old.local
-  s unlink --forget shop/old.local shop-api/old.local
+  s -s dev shop/old.local shop-api/old.local
+  s drop --forget shop/old.local shop-api/old.local
 )
-summary=$(s link --prune --dry-run)
+summary=$(s --prune --dry-run)
 grep -Fx '  old.local' <<< "$summary"
 if grep -F 'shop-api/' <<< "$summary"; then exit 1; fi
 test -L old.local
-s link --prune
+s --prune
 test ! -L old.local
 cd ../shop-api
 test -L old.local
 test ! -e old.local
 # With no active link to select dev, an explicit store can limit cleanup.
-s link -s secrets --prune
+s -s secrets --prune
 test -L old.local
 s storage set-default dev
-s link --prune
+s --prune
 test ! -L old.local
 # Prepare matching snapshots in a third store so scoped and forced switching
 # can both succeed without creating new working paths.
-s link -s secrets two.local
+s -s secrets two.local
 s storage create combined
 mkdir -p "$scratch/builder/apps"/{shop,shop-api}
 touch "$scratch/builder/.repo"
 printf '*.local\n' > "$scratch/builder/.localignore"
 cd "$scratch/builder/apps/shop"
-printf replacement-left > one.local; s link -s combined one.local
+printf replacement-left > one.local; s -s combined one.local
 cd ../shop-api
-printf replacement-right > two.local; s link -s combined two.local
+printf replacement-right > two.local; s -s combined two.local
 cd "$scratch/two/apps/shop"
 s storage switch combined
 test "$(cat one.local)" = replacement-left

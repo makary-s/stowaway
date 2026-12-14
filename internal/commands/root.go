@@ -9,15 +9,16 @@ import (
 	"github.com/spf13/cobra"
 
 	"stowaway/internal/commands/diff"
+	"stowaway/internal/commands/drop"
 	"stowaway/internal/commands/hook"
 	"stowaway/internal/commands/integrations"
 	"stowaway/internal/commands/internal/execution"
+	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/commands/link"
 	"stowaway/internal/commands/plugin"
 	"stowaway/internal/commands/status"
 	"stowaway/internal/commands/storage"
-	"stowaway/internal/commands/unlink"
 	"stowaway/internal/project"
 	"stowaway/internal/worktree"
 )
@@ -40,27 +41,33 @@ func Run(script, version string) int {
 	integrationsCmd := integrations.New(&code, script)
 	integrationsCmd.Args = checkCommand
 	sections := []section{
-		{"Files", []*cobra.Command{link.New(&code), unlink.New(&code)}},
+		{"Files", []*cobra.Command{drop.New(&code)}},
 		{"Inspect", []*cobra.Command{status.New(&code), diff.New(&code), link.NewShow(&code)}},
 		{"More", []*cobra.Command{stores, plugins, integrationsCmd, configCommand()}},
 	}
 	var root *cobra.Command
-	root = execution.Command(&code, "stowaway", "Share ignored files and directories on this machine", checkCommand, func(_ []string, opts execution.Options) (int, error) {
+	handle := func(args []string, opts execution.Options) (int, error) {
+		if err := link.Validate(args, opts); err != nil {
+			return 2, execution.Problem{Code: "invalid_arguments", Message: err.Error()}
+		}
+		plainRestore := len(args) == 0 && !opts.Auto && !opts.Prune && opts.Storage == "" && !opts.JSON
 		p, err := worktree.Load(true)
-		if errors.Is(err, project.ErrOutside) {
+		if plainRestore && errors.Is(err, project.ErrOutside) {
 			return 0, root.Help()
 		}
 		if err != nil {
 			return 2, err
 		}
-		result, err := link.Run(p, nil, opts, true)
-		if err != nil || opts.DryRun || result > 1 {
+		result, err := link.Run(p, args, opts, plainRestore)
+		if !plainRestore || err != nil || opts.DryRun || result > 1 {
 			return result, err
 		}
 		issues, err := status.Remaining(p)
 		return max(result, issues), err
-	})
-	root.Flags().Bool("dry-run", false, "Preview changes without writing files")
+	}
+	root = execution.Command(&code, "stowaway [path...]", "Share ignored files across working copies", cobra.ArbitraryArgs, execution.Mutation(handle))
+	root.Args = checkPaths
+	link.AddFlags(root)
 	root.Version = version
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 	root.SilenceUsage, root.SilenceErrors = true, true
@@ -78,7 +85,7 @@ func Run(script, version string) int {
 	root.SetHelpCommand(&cobra.Command{
 		Use:     "help [command]",
 		Short:   "Show help for a command",
-		Example: "stowaway help link",
+		Example: "stowaway help drop",
 		RunE: func(_ *cobra.Command, args []string) error {
 			c, rest, err := root.Find(args)
 			if err != nil {
@@ -126,6 +133,24 @@ func wantsJSON(args []string) bool {
 		}
 	}
 	return false
+}
+
+// Only the first argument can name a command. Never guess from files on disk:
+// a typo must not publish an ignored file with the same name.
+func checkPaths(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 && args[0] == "" {
+		return errors.New("Expected a file path.")
+	}
+	if cmd.ArgsLenAtDash() == 0 {
+		if len(args) == 0 {
+			return errors.New("Choose at least one path after --.")
+		}
+		return nil
+	}
+	if len(args) == 0 || execution.ExplicitPath(args[0]) {
+		return nil
+	}
+	return fmt.Errorf("%w\nTo share a file with that name, run\nstowaway %s", checkCommand(cmd, args), hints.PathArg(args[0]))
 }
 
 // Cobra leaves unmatched names as arguments when the parent is itself runnable.

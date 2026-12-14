@@ -21,10 +21,11 @@ to restore additional files. To switch back, run `stowaway storage switch defaul
 ## Choose a store
 
 Stowaway infers the store from connected links. A fresh copy uses the default.
-Use `-s <store>` or `--storage <store>` with `link`, `unlink` or `diff` to select
-one explicitly. For example, `stowaway link -s dev` restores
+Use `-s <store>` or `--storage <store>` with `stowaway`, `stowaway drop` or
+`stowaway diff` to select one explicitly. For example, `stowaway -s dev` restores
 missing links from the `dev` store without sharing new local files.
-Once connected, run `stowaway link` to share new matches in that store.
+To share a file in an empty store, run `stowaway -s dev .env`.
+Once connected, run `stowaway --auto` to share new matches in that store.
 
 | Goal | Command |
 | --- | --- |

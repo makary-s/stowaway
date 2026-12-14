@@ -31,50 +31,50 @@ cd "$scratch/a/project/src"
 printf 'one\000two' > .env
 cp .env "$scratch/baseline"
 chmod 600 .env
-s link .env
+s .env
 test -L .env
 default_env=$(readlink .env)
 cmp .env "$scratch/baseline"
 cd "$scratch/b/project/src"
 printf 'local only' > .env
-s link
+s --auto
 test ! -L .env
-fails s link .env
+fails s .env
 test "$(cat .env)" = 'local only'
-s link -s default --use-shared .env --dry-run
+s -s default --use-shared .env --dry-run
 test "$(cat .env)" = 'local only'
 test ! -L .env
-s link -s default --use-shared .env
+s -s default --use-shared .env
 test -L .env
 cmp .env "$scratch/baseline"
 rm .env
 printf 'external' > "$scratch/external"
 ln -s ../../../external .env
-fails s link .env
-fails s link .env --use-shared
+fails s .env
+fails s .env --use-shared
 test "$(readlink .env)" = ../../../external
-s link .env --use-shared --replace-symlinks
+s .env --use-shared --replace-symlinks
 test "$(readlink .env)" = "$default_env"
 test "$(cat "$scratch/external")" = external
 printf 'changed' > .env
 cmp .env "$scratch/a/project/src/.env"
-s unlink --keep .env
+s drop --keep .env
 test ! -L .env
 echo 'independent' > .env
-fails s link .env
-s link
+fails s .env
+s --auto
 test "$(cat .env)" = independent
 s diff .env > "$scratch/changes"
 grep -F -- '-changed' "$scratch/changes"
 grep -F -- '+independent' "$scratch/changes"
-s link .env --use-local --dry-run
+s .env --use-local --dry-run
 test "$(cat "$default_env")" = changed
-s link .env --use-local
+s .env --use-local
 test "$(cat "$default_env")" = independent
-s unlink .env
+s drop .env
 test ! -L .env
 test ! -e .env
-s link
+s --auto
 test -L .env
 s storage clone default dev
 s storage rename dev playground
@@ -84,11 +84,11 @@ test "$(readlink .env)" != "$(readlink "$scratch/a/project/src/.env")"
 s storage rename playground dev
 s status .env | grep 'Linked · dev'
 printf second > extra.local
-s link extra.local
+s extra.local
 cd "$scratch/a/project/src"
 s storage switch dev
 test ! -e extra.local
-s link
+s --auto
 test -L extra.local
 # Deliberately mix storage targets using only our fixture links.
 old_env=$(readlink "$scratch/b/project/src/.env")
@@ -104,15 +104,15 @@ test "$(readlink .env)" = "$old_env"
 s storage create empty
 s storage set-default empty
 s status .env | grep 'Linked · dev'
-s unlink --keep
+s drop --keep
 s status | grep 'empty (default)'
-s link -s dev .env extra.local
+s -s dev .env extra.local
 test -L extra.local
-fails s unlink --forget
-s unlink extra.local --keep --forget --dry-run
+fails s drop --forget
+s drop extra.local --keep --forget --dry-run
 test -L extra.local
 test -f "$active_extra"
-s unlink extra.local --keep --forget
+s drop extra.local --keep --forget
 test ! -L extra.local
 test "$(cat extra.local)" = second
 printf private > extra.local
@@ -126,46 +126,46 @@ test ! -e "$active_extra"
   ln -s "$active_extra" wrong-key.local
   s status --issues --quiet
   s status extra.local | grep 'Broken link'
-  s link > "$scratch/report"
-  grep -F 'link --prune' "$scratch/report"
-  s link --prune --dry-run
+  s --auto > "$scratch/report"
+  grep -F -- 'stowaway --prune' "$scratch/report"
+  s --prune --dry-run
   test -L extra.local
-  s link --prune
+  s --prune
   test ! -L extra.local
   test -L broken.local
   test -L wrong-key.local
   test -L .env
 )
-fails s link -s dev --storage empty
+fails s -s dev --storage empty
 ln -s /nonexistent broken.local
-fails s unlink broken.local
+fails s drop broken.local
 test -L broken.local
 ln -s "$(readlink .env)" foreign.local
-fails s link foreign.local
+fails s foreign.local
 printf regular > missing.local
-fails s unlink missing.local
+fails s drop missing.local
 test "$(cat missing.local)" = regular
 # If a working directory is replaced by a symlink, link must leave that target alone.
 mkdir edge
 printf safe > edge/key.local
-s link edge/key.local
+s edge/key.local
 mv edge edge-original
 mkdir outside
 ln -s outside edge
-fails s link
+fails s --auto
 test ! -e outside/key.local
 rm edge
 mv edge-original edge
-s unlink --forget edge/key.local
+s drop --forget edge/key.local
 mkdir "$scratch/c"; cp ../.localignore "$scratch/c/.localignore"; cd "$scratch/c"
-s link -s dev
+s -s dev
 test -L src/.env
 s status src/.env | grep 'Linked · dev'
 s storage switch default
 printf 'src/.env\n' > .localignore
-s unlink src/.env
-s link src/.env -s dev
-s unlink --keep src/.env
+s drop src/.env
+s src/.env -s dev
+s drop --keep src/.env
 test ! -L src/.env
 cmp src/.env "$scratch/a/project/src/.env"
 printf 'all native acceptance scenarios passed\n'

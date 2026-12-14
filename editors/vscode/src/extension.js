@@ -7,7 +7,7 @@ const { comparisons } = require('./comparison')
 const GUIDE = Uri.parse('https://github.com/makary-s/stowaway/blob/main/docs/installation.md')
 const TICKET = '$(stowaway-ticket) '
 const ACTIONS = {
-  restore: 'Restore', link: 'Link', unlink: 'Unlink', unlinkKeep: 'Unlink and Keep Local Copy',
+  restore: 'Restore', link: 'Share', unlink: 'Drop from Working Copy', unlinkKeep: 'Drop and Keep Local Copy',
   compare: 'Compare with Shared Version', useLocal: 'Use Local Version', useShared: 'Use Shared Version',
   prune: 'Remove Broken Link', revealTarget: 'Reveal Target', importLocal: 'Share Target Contents'
 }
@@ -221,7 +221,7 @@ function activate(context) {
   }
 
   function restore(offers) {
-    return change(offers.map(o => ({ ...o, args: ['link', '--restore-only', '--literal'] })))
+    return change(offers.map(o => ({ ...o, args: ['--restore-only', '--literal'] })))
   }
 
   async function show(roots, onlyMissing = false) {
@@ -319,11 +319,11 @@ function activate(context) {
     if (action === 'restore') return restore([{ cwd, files: [file], store: file.store }])
 
     const args = {
-      link: ['link', '--literal', '--expect', 'absent'],
-      importLocal: ['link', '--literal', '--use-local', '--expect', file.importVersion],
-      prune: ['link', '--literal', '--prune'],
-      unlink: ['unlink'],
-      unlinkKeep: ['unlink', '--keep']
+      link: ['--literal', '--expect', 'absent'],
+      importLocal: ['--literal', '--use-local', '--expect', file.importVersion],
+      prune: ['--literal', '--prune'],
+      unlink: ['drop'],
+      unlinkKeep: ['drop', '--keep']
     }[action]
     if (!args) return
     const question = {
@@ -373,7 +373,7 @@ function activate(context) {
         ensureClean(root, linked)
       }
     }
-    const args = ['link', '--literal', local ? '--use-local' : '--use-shared', '--expect', token]
+    const args = ['--literal', local ? '--use-local' : '--use-shared', '--expect', token]
     if (file.target) args.push('--replace-symlinks')
     return change([{ cwd, files: [file], args, store: file.store }])
   }
@@ -406,7 +406,7 @@ function activate(context) {
       await workspace.fs.stat(uri)
     } catch (error) {
       if (error.code !== 'FileNotFound') throw error
-      return window.showInformationMessage('Stowaway: No config yet. Link an ignored file to create ' + config + '.')
+      return window.showInformationMessage('Stowaway: No config yet. Share an ignored file to create ' + config + '.')
     }
     await window.showTextDocument(uri)
   })

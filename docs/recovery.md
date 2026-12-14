@@ -2,16 +2,19 @@
 
 ## Forget a shared file or directory
 
-`stowaway unlink .env` leaves the shared version available for a later `link`.
-`stowaway unlink .env --forget` deletes it immediately, possibly removing the
-last copy. Preview with `stowaway unlink .env --keep --forget --dry-run`.
+`stowaway drop .env` removes the link here. Run `stowaway` to restore it.
+Without paths, `stowaway drop` removes all managed links under the current
+directory. Use `--keep` to replace each link with a private copy.
+
+`stowaway drop .env --forget` also deletes the shared version, which may be
+the last copy. Preview with `stowaway drop .env --forget --dry-run`.
 Forgetting requires explicit paths and can address a stored object even when
 its local link is absent. Ordinary local files are preserved. If a retained copy
 matches your [configured patterns](configuration.md#choose-files-by-pattern),
-the next `stowaway link` can share it again. Run `stowaway` to restore only.
+the next `stowaway --auto` can share it again. Run `stowaway` to restore only.
 
 **For a directory, `--forget` removes the entire shared tree.** Preview
-`stowaway unlink .claude/commands --keep --forget --dry-run` before keeping
+`stowaway drop .claude/commands --keep --forget --dry-run` before keeping
 an independent copy here. If someone added symlinks or special files inside
 the shared tree, move them out before using `--keep` or `--forget`.
 
@@ -20,9 +23,9 @@ the same kind of object again at the same path reconnects surviving links. Writi
 through a broken link can also recreate the shared file.
 
 Run `stowaway status --type broken` to inspect broken links. Preview cleanup
-with `stowaway link --prune --dry-run`. Removing `--dry-run`
+with `stowaway --prune --dry-run`. Removing `--dry-run`
 also restores missing files. Limit cleanup to
-one path with `stowaway link .env --prune`. Stowaway checks the store, project,
+one path with `stowaway .env --prune`. Stowaway checks the store, project,
 relative path and target before cleanup. Forget leaves parent directories
 for files and a small path record for shared directories. These let Stowaway
 find broken links without scanning the whole working copy. If a
@@ -30,8 +33,8 @@ storage directory disappears, restore access before cleaning up links.
 
 ## Interruptions and recovery
 
-Stowaway expands explicit `link` globs before taking the writer lock.
-It searches for configured patterns under the lock when writing with `stowaway link`.
+Stowaway expands explicit globs before taking the writer lock.
+It searches for configured patterns under the lock when writing with `stowaway --auto`.
 Interrupting selection before the first write leaves working files untouched. During a batch
 write, SIGINT or SIGTERM finishes the current file or directory, prints the completed paths
 and stops. Repeat the command to continue. Exit codes are 130 for SIGINT and
@@ -52,7 +55,7 @@ After interruption, inspect `status` and repeat the original operation for
 unfinished paths. An interrupted storage switch attempts rollback on
 SIGINT or SIGTERM. After a forced kill, use `storage switch <name> --force`
 to finish redirecting mixed links. Check the target store first.
-Never use `link --use-local` to repair an unknown local file automatically.
+Never use `--use-local` to repair an unknown local file automatically.
 It overwrites the shared snapshot. When another program changes a path
 during replacement and rollback cannot safely complete, the error identifies
 the retained entry. Preserve it until you have compared the versions.

@@ -114,7 +114,7 @@ See [Bash reminders](../shell/README.md#plugin-support) for the optional
 
 Stowaway requires a working `tracked` command to link or restore files and
 directories. Older plugins without this command can still resolve projects,
-show status and unlink existing shares. Update the plugin before linking.
+show status and remove existing links. Update the plugin before linking.
 
 The optional `vcsName` is the name users see in messages and in
 [`trackedBy`](json.md#inspect). It defaults to `version control`.
@@ -138,7 +138,7 @@ any depth, regardless of case, so `.workspace-local` remains available.
 
 Automatic discovery skips protected entries. Stowaway refuses to share or
 restore a whole directory if any entry inside it is protected. If metadata
-appears in a folder that is already shared, use `stowaway unlink` to detach
+appears in a folder that is already shared, use `stowaway drop <folder>` to detach
 it safely. The shared copy stays in the store.
 
 A store clone spans projects and only applies the two built-in protections.

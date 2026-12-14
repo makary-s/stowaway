@@ -14,7 +14,8 @@ function run(cwd, args) {
     throw new Error('Choose an absolute path in Stowaway: Executable Path.')
   }
   const options = { cwd, maxBuffer: 16 * 1024 * 1024 }
-  if (!['link', 'unlink'].includes(args[0])) options.timeout = 30000
+  // Only time out reads. A write may start with a flag or a path.
+  if (['config', 'status', 'diff', 'show'].includes(args[0])) options.timeout = 30000
   return new Promise((resolve, reject) => {
     const child = execFile(binary, args, options, (err, stdout) => {
       if (err && typeof err.code !== 'number') {

@@ -28,7 +28,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		return change{}, err
 	}
 	path := output.ScopedPath(p.Scope, key)
-	arg := output.Arg(path)
+	arg := hints.PathArg(path)
 	if opts.Storage != "" {
 		arg = "-s " + output.Arg(opts.Storage) + " " + arg
 	}
@@ -60,7 +60,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		target, err := os.Readlink(work)
 		return change{plan: plan{key: key, work: work, link: target}, actionName: "prune"}, err
 	}
-	if opts.Literal && opts.Prune {
+	if opts.Prune {
 		return change{}, errors.New("Not a broken Stowaway link. Check stowaway status.")
 	}
 	a, err := inspect(p, store, key, opts)
@@ -72,7 +72,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		if len(p.IgnoreFiles) > 0 {
 			rules = strings.Join(p.IgnoreFiles, " or ")
 		}
-		return change{}, execution.Problem{Code: "not_ignored", Message: fmt.Sprintf("Only ignored files can be shared. Add a matching rule for %s to %s, then run\nstowaway link %s", path, rules, arg)}
+		return change{}, execution.Problem{Code: "not_ignored", Message: fmt.Sprintf("Only ignored files can be shared. Add a matching rule for %s to %s, then run\nstowaway %s", path, rules, arg)}
 	case errors.Is(err, errMissingFile):
 		return change{}, fmt.Errorf("No local or shared file found. Check the path and store with\n%s", hints.Status(path))
 	case err != nil:
@@ -190,7 +190,7 @@ func restoreOnly(p *worktree.Tree, keys []string, store string, opts execution.O
 
 // Validate the complete selection, including external link chains,
 // before publishing any file. Automatic restoration handles paths independently.
-func selected(p *worktree.Tree, keys []string, store string, opts execution.Options, problems []string, stop func() bool, automaticPlan func(string) (change, error)) (int, error) {
+func selected(p *worktree.Tree, keys []string, store string, opts execution.Options, problems []string, stop func() bool) (int, error) {
 	failed := func(key string, err error) {
 		path := output.ScopedPath(p.Scope, key)
 		if opts.JSON {
@@ -204,13 +204,7 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 		if stop() {
 			return 2, errors.New("Interrupted before linking files.")
 		}
-		var c change
-		var err error
-		if automaticPlan != nil {
-			c, err = automaticPlan(key)
-		} else {
-			c, err = prepare(p, key, store, opts)
-		}
+		c, err := prepare(p, key, store, opts)
 		if err != nil {
 			failed(key, err)
 			continue

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func Path(root, arg string) (string, error) {
@@ -31,4 +32,9 @@ func Path(root, arg string) (string, error) {
 		return "", errors.New("Expected a file inside the project.")
 	}
 	return key, nil
+}
+
+// A bare word in the first position is reserved for commands.
+func ExplicitPath(value string) bool {
+	return strings.ContainsAny(value, "./*?[")
 }

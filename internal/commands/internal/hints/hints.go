@@ -4,19 +4,28 @@ package hints
 import (
 	"strings"
 
+	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
 )
+
+func PathArg(value string) string {
+	if !execution.ExplicitPath(value) && !strings.HasPrefix(value, "-") {
+		value = "./" + value
+	}
+	return output.Arg(value)
+}
 
 func Status(path string) string {
 	return "stowaway status " + output.Arg(path)
 }
 
 func Start(hasDefaults bool) string {
-	message := "Share a specific ignored file.\nExample\nstowaway link .env"
-	if hasDefaults {
-		message += "\nShare files and folders matching your settings\nstowaway link"
+	const example = "share a specific ignored file\nExample\nstowaway .env"
+	if !hasDefaults {
+		return "To " + example
 	}
-	return message
+	return "See which files Stowaway can share automatically\nstowaway --auto --dry-run" +
+		"\nShare them\nstowaway --auto\nOr " + example
 }
 
 // A leading dash is valid after -- for a path, but -s rejects it even when quoted.
@@ -25,9 +34,9 @@ func Link(lead, explicitStore string) string {
 		return lead + "\nstowaway"
 	}
 	if strings.HasPrefix(explicitStore, "-") {
-		return "Rename this store without a leading dash before using it with link -s."
+		return "Rename this store without a leading dash before using it with stowaway -s."
 	}
-	return lead + "\nstowaway link -s " + output.Arg(explicitStore)
+	return lead + "\nstowaway -s " + output.Arg(explicitStore)
 }
 
 func Conflict(path, store string) string {
@@ -44,9 +53,9 @@ func Broken(path, store string) string {
 		suffix = " -s " + output.Arg(store)
 	}
 	if path != "" {
-		return "The shared file is gone. Remove this broken link with\nstowaway link --prune" + suffix + " " + output.Arg(path)
+		return "The shared file is gone. Remove this broken link with\nstowaway --prune" + suffix + " " + PathArg(path)
 	}
-	return "Remove broken Stowaway links and restore missing files with\nstowaway link --prune" + suffix
+	return "Remove broken Stowaway links and restore missing files with\nstowaway --prune" + suffix
 }
 
 // An empty path represents a group. Never turn a group hint into a
@@ -59,16 +68,21 @@ func Local(path, store string) string {
 	if store != "" {
 		suffix = " -s " + output.Arg(store)
 	}
-	if path != "" {
-		suffix += " " + output.Arg(path)
-	} else {
-		suffix += " [file...]"
-	}
-	message := "No action needed to keep local files.\nCompare local and shared versions (may show secrets)\nstowaway diff" + suffix +
-		"\nDiscard local edits and use shared versions\nstowaway link --use-shared" + suffix +
-		"\nReplace shared contents in every linked copy\nstowaway link --use-local" + suffix
 	if path == "" {
-		message += "\nOmit paths for all shared files under this directory, or quote a glob."
+		return "Local files stay private. Compare versions before choosing a file (may show secrets)\nstowaway diff" + suffix
 	}
-	return message + "\nPreview changes by adding --dry-run to stowaway link."
+	if strings.ContainsAny(path, "*?[") {
+		suffix += " --literal"
+	}
+	share := "stowaway" + suffix
+	use := func(flag string) string {
+		if strings.HasPrefix(path, "-") {
+			return share + " " + flag + " " + output.Arg(path)
+		}
+		return share + " " + PathArg(path) + " " + flag
+	}
+	return "No action needed to keep the local copy.\nCompare versions (may reveal secrets)\nstowaway diff" + suffix + " " + output.Arg(path) +
+		"\nDiscard local edits and use the shared version\n" + use("--use-shared") +
+		"\nReplace the shared version in every linked copy\n" + use("--use-local") +
+		"\nAdd --dry-run before the path to preview changes."
 }

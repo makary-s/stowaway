@@ -12,7 +12,7 @@ Counts and the silent check respect the filter.
 Combine it with a directory, glob or `--type` to narrow the results.
 For scripts, `stowaway status --issues --quiet` returns 0 if any matching path
 needs attention and 1 if none do. A local file kept with
-`unlink --keep` does not trigger a reminder just because you edited it.
+`drop --keep` does not trigger a reminder just because you edited it.
 
 ## Paths and globs
 
@@ -21,13 +21,19 @@ Use `stowaway status <file>` for one file’s details and
 `stowaway <command> --help` for syntax. A bulk restore can report both
 successful changes and failures. Review the individual outcomes before retrying.
 
-For example, `stowaway link 'services/*/.env.local' .env` selects matching
+Commands take precedence over filenames. For example, `stowaway status`
+shows the project status. To share a file named `status`, run
+`stowaway ./status` or `stowaway -- status`. Use the same syntax for any
+first path without a dot, slash or glob character, such as `./secrets`.
+Place flags before `--` and paths after it.
+
+For example, `stowaway 'services/*/.env.local' .env` selects matching
 local files and an explicit path. Overlapping inputs count once. Use `*`, `?`
 or bracket classes within a component and `**` to search across directories.
 Match leading dots explicitly. Glob expansion skips directory symlinks.
 With `--use-shared`, a file pattern also finds stored files missing locally.
 `status` and `diff` match quoted patterns against known paths.
-Each link pattern must match. Explicit selections are checked for conflicts and
+Each explicit glob must match. Explicit selections are checked for conflicts and
 ignore rules before linking. Enter a directory to restore its missing links.
 
 Stowaway checks version control even when a file matches an ignore rule.
@@ -38,10 +44,10 @@ in the index. Neither `--use-local` nor `--use-shared` overrides this check.
 
 | Selection | Effect |
 | --- | --- |
-| `stowaway link .claude/commands` | Detect the type and link one path |
-| `stowaway link .claude/commands/` | Link the directory as a single tree |
-| `stowaway link '.claude/*/'` | Link each matching immediate subdirectory as a separate tree |
-| `stowaway link '.claude/commands/**'` | Link matching files individually |
+| `stowaway .claude/commands` | Detect the type and link one path |
+| `stowaway .claude/commands/` | Link the directory as a single tree |
+| `stowaway '.claude/*/'` | Link each matching immediate subdirectory as a separate tree |
+| `stowaway '.claude/commands/**'` | Link matching files individually |
 
 A whole directory can be empty. It must be ignored both as a directory and
 as the symlink that will replace it. The project plugin must be able to
@@ -55,44 +61,42 @@ Stowaway rejects overlapping shares, including an attempt to share a
 parent of an individually shared file. Once linked, all changes under that
 directory are shared, including new files, renames and deletions. To edit a
 file privately, first detach the whole tree with
-`stowaway unlink --keep .claude/commands`.
+`stowaway drop .claude/commands --keep`.
 
 ## Choosing a version
 
-After `stowaway unlink --keep .env`, changes stay here. Run `stowaway link .env`
-to reconnect. When the versions differ, inspect them with `stowaway diff .env`.
-The output can reveal secrets. Choose one of these actions.
+After `stowaway drop .env --keep`, changes stay here. If the versions match,
+run `stowaway .env` to reconnect. If they differ, compare them with
+`stowaway diff .env`. The output can reveal secrets. You can keep both
+versions separate or choose one of these actions.
 
-- To keep your edits and update every linked copy, run `stowaway link .env --use-local`.
-- To discard local edits and use the shared file, run `stowaway link .env --use-shared`.
+- To keep your edits and update every linked copy, run `stowaway .env --use-local`.
+- To discard local edits and use the shared file, run `stowaway .env --use-shared`.
 
 For a detached directory, `stowaway diff .claude/commands` summarizes changes
 from the shared tree to the local one. Use `stowaway diff .claude/commands/review.md`
 to inspect one file present on both sides. **Either direction replaces the
 entire destination tree, including any files unique to it.** There is no merge.
 
-Omit paths to apply either direction to all ignored files and directories already in the
-selected store under this directory. Both modes restore missing links.
-To share new files by pattern, run `stowaway link` separately.
-Preview the scope before replacing files.
+Both `--use-local` and `--use-shared` require explicit paths or quoted globs.
+Preview the selection before replacing files.
 
 ```sh
-stowaway link --use-shared --dry-run
-stowaway link --use-local --dry-run
-stowaway link --use-shared 'services/*/.env' --dry-run
+stowaway .env --use-local --dry-run
+stowaway 'services/*/.env' --use-shared --dry-run
 ```
 
 ## External symlinks
 
 Both direction flags protect links managed by other tools, even inside a
-directory being replaced. With no paths, `link` skips protected entries.
+directory being replaced. `stowaway --auto` skips protected entries.
 Selecting one by path or glob reports why it cannot be replaced.
 
 To allow replacement, add `--replace-symlinks` to a direction flag. Preview
 one path first, especially when another tool maintains the link.
 
 ```sh
-stowaway link .env --use-shared --replace-symlinks --dry-run
+stowaway .env --use-shared --replace-symlinks --dry-run
 ```
 
 For an external link, `--use-local` imports its target contents and
