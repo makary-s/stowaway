@@ -18,7 +18,7 @@ in each new working copy. Git support is built in. You can use
 control. If a local file differs from the shared version, Stowaway keeps both
 until you decide which one to use.
 
-[Install](#install) · [Common tasks](#common-tasks) · [Integrations](#integrations) · [Guides](#guides)
+[Install](#install) · [Common tasks](#common-tasks) · [FAQ](#faq) · [Integrations](#integrations) · [Guides](#guides)
 
 ## Quick start
 
@@ -75,10 +75,7 @@ Add `--dry-run` to `stowaway`, `stowaway link` or `stowaway unlink` to preview c
 | Find your configuration file | `stowaway config` |
 
 Stowaway works in the current directory and its subdirectories. In a monorepo,
-run it inside a service to limit changes to that service. Separate clones
-with the same Git `origin` can also share files.
-
-In a shared folder, **adding, renaming or deleting files affects every linked worktree**.
+run it inside a service to limit changes to that service.
 
 ### Keep a local copy
 
@@ -120,6 +117,53 @@ stowaway storage switch experiment
 
 Edits you make in `experiment` leave worktrees using `default` untouched.
 Switch back with `stowaway storage switch default`.
+
+## FAQ
+
+### Which files does Stowaway share by default?
+
+Running `stowaway` only restores missing links. With the
+[default patterns](internal/project/defaults.yaml), `stowaway link` shares
+ignored files and folders such as `.env`, `.env.local`, Docker Compose overrides,
+Claude Code settings, Codex skills, Cursor and Windsurf rules, and `.vscode/`.
+
+Preview the list with `stowaway link --dry-run` or
+[customize the patterns](docs/configuration.md#choose-files-by-pattern).
+
+### Can I choose which files to share once per repository?
+
+Yes. Run `stowaway link` with the files and folders you want to share, even
+if they aren't in the default patterns.
+
+```sh
+stowaway link .env config/dev.toml
+```
+
+Stowaway remembers your selection for this repository. In every new
+worktree, simply run
+
+```sh
+stowaway
+```
+
+You only need to specify paths again when you want to share additional files.
+
+### What happens if I try to share a file Git already tracks?
+
+Stowaway leaves it unchanged, even if you later add it to `.gitignore`.
+If Git tracks `.env`, `stowaway link .env` reports an error. Running
+`stowaway link` without paths skips it and shares other matches.
+
+### What happens if I delete a file inside a shared folder?
+
+**The file disappears from every worktree linked to that folder.** Additions
+and renames are shared too. For example, to edit Claude Code commands in just
+one worktree, run `stowaway unlink --keep .claude/commands` there first.
+
+### Can I share files between separate Git clones?
+
+Yes. Stowaway recognizes clones with the same Git `origin` on your machine.
+Run `stowaway` in the other clone to restore the missing links.
 
 ## Integrations
 
