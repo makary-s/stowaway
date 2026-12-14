@@ -6,7 +6,8 @@ through a link are visible in every connected working copy immediately.
 
 ```sh
 stowaway link .env       # Start with an existing ignored file
-stowaway link            # In another working copy, restore missing links
+stowaway --dry-run       # Preview automatic sharing and restoration
+stowaway                 # Apply both and see remaining issues
 stowaway status          # See which files are shared here
 ```
 
@@ -54,10 +55,54 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for CLI writing and output guidelines.
 
 ## Configure
 
+Run `stowaway config` to see the config path and available settings.
+It works outside a project and never reads or changes your config.
+Use `stowaway config --print-defaults` to print the original YAML template
+and copy selected patterns into your config.
+
 With no configuration, stowaway uses its built-in Git plugin and reads
 `.gitignore`. Git clones with the same normalized origin share an ID. With
 no origin, the common Git directory identifies linked worktrees and isolates
 independent repositories. Changing origin can change which snapshots are visible.
+
+### Automatic sharing
+
+The first `stowaway` or `stowaway link` in a project creates
+`~/.config/stowaway/stowaway.yaml` (under `$XDG_CONFIG_HOME` if set).
+Existing configs stay untouched. See the [full default list](internal/project/defaults.yaml)
+for environment files, local application settings, Compose overrides,
+Gradle, Spring, .NET, Terraform, Helm and Claude Code. Review these rules
+before sharing credentials or settings that control how tools run.
+To enable just environment files in an existing config, add this block.
+
+```yaml
+auto_share:
+  enabled: true
+  patterns:
+    - "**/.env"
+    - "**/.env.local"
+    - "**/.env.*.local"
+```
+
+The last rule covers files like `.env.development.local`, `.env.test.local`
+and `.env.production.local`. It skips `.env.example` and `.env.production`.
+
+With no paths, both commands save matching ignored regular files to the
+selected store and replace them with links. This includes files containing
+secrets. A stored version at the same path prevents automatic import, even
+if the contents match. External links are never imported automatically.
+Patterns start at the project root and only the current subtree is searched.
+Write a leading dot explicitly for each hidden component. Recursive patterns
+can take time in large trees.
+
+Use `--no-auto-share` to skip discovery once or set `enabled: false` to
+keep the patterns disabled. An explicit path or glob limits `link` to that
+selection. Preview with `stowaway --dry-run` before making any changes.
+Previews, help, status and the Bash hook never create this config.
+After `unlink --keep --forget`, a matching local copy can be shared again
+on the next run because its stored version is gone.
+
+### Project plugins
 
 To enable Arc, install the shipped plugin from the stowaway source directory:
 
@@ -67,7 +112,7 @@ mkdir -p "$config_dir/plugins"
 cp plugins/arc.yaml plugins/arc-resolve "$config_dir/plugins/"
 ```
 
-Set the following in `$config_dir/stowaway.yaml`:
+Add the following to `$config_dir/stowaway.yaml`:
 
 ```yaml
 plugins: [arc]
@@ -122,7 +167,8 @@ you ran the command. Use `stowaway status <file>` for one file’s details and
 
 | Command | Effect |
 | --- | --- |
-| `link` | Restore missing links recursively in this directory. Keep local files and working external links in place. |
+| `stowaway` | Run the default link operation and show remaining issues. |
+| `link` | Restore missing links and auto-share new matching files under this directory. |
 | `link <file-or-glob>...` | Save an ignored file and link it, restore a missing file or reconnect identical contents. |
 | `unlink [file...]` | Remove managed links here. With no paths, unlink all connected files under the current directory. |
 | `unlink --keep [file...]` | Replace each link with an independent file. |
@@ -143,7 +189,7 @@ stowaway link .env --use-shared    # Discard local edits here instead
 
 Omit paths to apply either direction to all ignored files already in the
 selected store under this directory. Both modes restore missing links.
-Only an explicit path or a matching local glob can add a new file to the store.
+Both modes also honor `auto_share` unless you pass `--no-auto-share`.
 Preview the scope before replacing files.
 
 ```sh

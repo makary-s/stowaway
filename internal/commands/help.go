@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -8,6 +9,7 @@ import (
 
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/project"
 )
 
 type section struct {
@@ -19,12 +21,53 @@ func overview(root *cobra.Command, sections []section) {
 	output.Heading(root.Name() + " · " + root.Short)
 	output.Prose("Edits appear in every linked working copy.")
 	output.Say("")
-	output.Prose("Try " + output.Code("stowaway link .env") + " here, then " + output.Code("stowaway link") + " in another copy.")
+	output.Prose("Run " + output.Code("stowaway") + " to restore links, auto-share configured files and see remaining issues.")
+	output.Prose("Preview with " + output.Code("stowaway --dry-run") + " or skip new files with " + output.Code("stowaway --no-auto-share") + ".")
 	for _, s := range sections {
 		commandList(s.title, s.commands)
 	}
 	output.Say("")
 	output.Prose("Run " + output.Code("stowaway") + " " + output.Argument("<command>") + " " + output.Flag("--help") + " for examples and options.")
+}
+
+func configCommand() *cobra.Command {
+	var printDefaults bool
+	c := &cobra.Command{
+		Use:   "config",
+		Short: "Find the config file and see available settings",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			if !printDefaults {
+				return c.Help()
+			}
+			_, err := io.WriteString(c.OutOrStdout(), project.DefaultYAML())
+			return err
+		},
+	}
+	c.Flags().BoolVar(&printDefaults, "print-defaults", false, "Print the default config as YAML")
+	c.SetHelpFunc(func(_ *cobra.Command, _ []string) {
+		if path, err := project.ConfigPath(); err == nil {
+			output.Field("Config", output.ShortPath(path))
+		}
+		output.Prose("The first run of stowaway or stowaway link in a project creates this file if missing.")
+		output.Rows("Automatic sharing", []output.Row{
+			{Name: "auto_share.enabled", Description: "Enable or disable sharing new ignored files"},
+			{Name: "auto_share.patterns", Description: "Project-relative globs, e.g. **/.env.local"},
+		})
+		output.Rows("Try it", []output.Row{
+			{Name: "stowaway config --print-defaults", Description: "Print the default config as YAML"},
+			{Name: "stowaway --dry-run", Description: "Preview changes without writing files"},
+			{Name: "stowaway --no-auto-share", Description: "Skip automatic sharing once"},
+		})
+		output.Rows("Other settings", []output.Row{
+			{Name: "storage.directory", Description: "Absolute path to the stores, outside working copies"},
+			{Name: "plugins", Description: "Installed plugins in lookup order, e.g. [arc]"},
+			{Name: "enableBuiltinPlugins", Description: "Set to false to disable built-in Git support"},
+			{Name: "ignore.files", Description: "Ignore filenames for Git, e.g. [.gitignore]"},
+			{Name: "ignore.command", Description: "Command and arguments to print rules instead of ignore.files"},
+		})
+	})
+	return c
 }
 
 func commandList(title string, commands []*cobra.Command) {

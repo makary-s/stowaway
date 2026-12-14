@@ -7,8 +7,13 @@ import (
 )
 
 type statusFilter struct {
-	types         map[string]bool
-	issues, quiet bool
+	types                    map[string]bool
+	issues, quiet, omitEmpty bool
+}
+
+// Remaining reports issues after linking without a second success message.
+func Remaining(p *worktree.Tree) (int, error) {
+	return run(p, nil, statusFilter{issues: true, omitEmpty: true})
 }
 
 func run(p *worktree.Tree, args []string, filter statusFilter) (int, error) {
@@ -56,7 +61,9 @@ func run(p *worktree.Tree, args []string, filter statusFilter) (int, error) {
 		return 1, nil
 	}
 	if filter.issues && attention == 0 {
-		output.Result("No issues found", output.SuccessMarker)
+		if !filter.omitEmpty {
+			output.Result("No issues found", output.SuccessMarker)
+		}
 		return 0, nil
 	}
 	printSummary(p, files, attention, inv, filter)

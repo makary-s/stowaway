@@ -110,7 +110,7 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 
 // Validate the complete selection, including external link chains,
 // before publishing any file. Automatic restoration handles paths independently.
-func selected(p *worktree.Tree, keys []string, store string, opts execution.Options, problems []string, stop func() bool, broken map[string]string) (int, error) {
+func selected(p *worktree.Tree, keys []string, store string, opts execution.Options, problems []string, stop func() bool, automaticPlan func(string) (change, error)) (int, error) {
 	plans := map[string]change{}
 	replaced := map[string]bool{}
 	for _, key := range keys {
@@ -119,8 +119,8 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 		}
 		var c change
 		var err error
-		if broken != nil {
-			c, err = automatic(p, key, store, opts, broken[key])
+		if automaticPlan != nil {
+			c, err = automaticPlan(key)
 		} else {
 			c, err = prepare(p, key, store, opts)
 		}

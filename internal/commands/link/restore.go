@@ -11,10 +11,12 @@ import (
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/hints"
+	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
 
-func restore(p *worktree.Tree, store string, opts execution.Options, stop func() bool) (int, error) {
+func restore(p *worktree.Tree, store string, opts execution.Options, stop func() bool, setup bool) (int, error) {
 	keys, err := p.Storage.Keys(store)
 	if err != nil {
 		return 2, err
@@ -29,13 +31,40 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 		}
 	}
 	keys = append(keys, slices.Collect(maps.Keys(broken))...)
+	var fresh map[string]bool
+	if !opts.NoAutoShare {
+		fresh, err = autoShareCandidates(p, keys)
+		if err != nil {
+			return 2, err
+		}
+		keys = append(keys, slices.Collect(maps.Keys(fresh))...)
+	}
+	plan := func(key string) (change, error) {
+		if !fresh[key] {
+			return automatic(p, key, store, opts, broken[key])
+		}
+		// Never promote a changed candidate to replacement or symlink import.
+		a, err := inspect(p, store, key)
+		if err != nil {
+			return change{}, err
+		}
+		if a.action != "create" || a.link != "" {
+			return change{}, errors.New("File changed before automatic sharing. Check stowaway status.")
+		}
+		return change{plan: a, actionName: "auto-share"}, nil
+	}
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
 	if opts.Mode != "" {
-		return selected(p, keys, store, opts, nil, stop, broken)
+		return selected(p, keys, store, opts, nil, stop, plan)
+	}
+	if setup && len(keys) == 0 {
+		output.Heading("No shared files here yet.")
+		output.Hint("Share an ignored file with\nstowaway link .env\nExplore commands with\nstowaway --help")
+		return 0, nil
 	}
 	return batch.Run(p.Scope, "link", keys, false, stop, func(key string) (string, error) {
-		c, err := automatic(p, key, store, opts, broken[key])
+		c, err := plan(key)
 		if err != nil {
 			return "", err
 		}
@@ -43,6 +72,9 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 			if err := c.applyTo(p, store, nil); err != nil {
 				return "", err
 			}
+		}
+		if setup && (c.actionName == "broken" || c.actionName == "external-broken") {
+			return "reported-by-status", nil
 		}
 		return c.actionName, nil
 	}, describe(store, opts), nil)
@@ -113,6 +145,8 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 func describe(store string, opts execution.Options) func(string, string) batch.Description {
 	return func(action, path string) batch.Description {
 		switch action {
+		case "reported-by-status":
+			return batch.Description{Unchanged: true}
 		case "ignored":
 			return batch.Description{Title: "Outside ignore rules", Unchanged: true, Hint: hints.OutsideRules}
 		case "local":
@@ -131,6 +165,8 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 		}
 		title, future := "Linked to "+store, "link to "+store
 		switch action {
+		case "auto-share":
+			title, future = "Auto-shared in "+store, "auto-share in "+store
 		case "create":
 			title, future = "Shared in "+store, "share in "+store
 		case "replace":
@@ -145,4 +181,39 @@ func describe(store string, opts execution.Options) func(string, string) batch.D
 		}
 		return batch.Description{Title: title, Preview: opts.DryRun}
 	}
+}
+
+func autoShareCandidates(p *worktree.Tree, keys []string) (map[string]bool, error) {
+	fresh := map[string]bool{}
+	if len(p.AutoShare) == 0 {
+		return nil, nil
+	}
+	known := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		known[key] = true
+	}
+	matches, err := selection.Configured(p.Root, p.Scope, p.AutoShare)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range matches {
+		if known[key] || fresh[key] {
+			continue
+		}
+		_, info, err := p.Inspect(key)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil || !info.Mode().IsRegular() {
+			continue
+		}
+		ignored, err := p.Ignored(key)
+		if err != nil {
+			return nil, err
+		}
+		if ignored {
+			fresh[key] = true
+		}
+	}
+	return fresh, nil
 }

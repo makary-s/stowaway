@@ -1,0 +1,127 @@
+"""Exercise first-run configuration and implicit linking in disposable Git clones."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+binary = Path(os.environ.get("STOWAWAY_BINARY", Path(__file__).resolve().parents[1] / "dist/stowaway")).resolve()
+
+
+def exercise(base):
+    env = dict(os.environ, HOME=str(base), XDG_CONFIG_HOME=str(base / "config"),
+               XDG_DATA_HOME=str(base / "data"), PATH="/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1")
+    cfg = base / "config/stowaway/stowaway.yaml"
+    a, b = base / "a", base / "b"
+    for repo in (a, b):
+        subprocess.run(["git", "init", "-q", repo], env=env, check=True)
+        subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/team/project"],
+                       cwd=repo, env=env, check=True)
+        (repo / ".gitignore").write_text(".env\n.env.local\n*.private\n!public/.env\n")
+
+    def cli(cwd, *args, code=0):
+        result = subprocess.run([binary, *args], cwd=cwd, env=env, capture_output=True,
+                                text=True, timeout=20)
+        assert result.returncode == code, (args, result)
+        return result.stdout + result.stderr
+
+    for folder in ("services/app", "public", "other", ".hidden"):
+        (a / folder).mkdir(parents=True)
+    for name in (".env", "services/app/.env.local", "public/.env", ".hidden/.env", "private.private"):
+        (a / name).write_text("local")
+    (a / "other/.env").symlink_to(base / "outside")
+    (base / "outside").write_text("external")
+    (a / "shortcut").symlink_to(a / "services")
+    help_text = cli(a, "--help")
+    assert "--no-auto-share" in help_text
+    assert "stowaway.yaml" not in help_text
+    assert cli(a, "help") == help_text
+    env.pop("XDG_CONFIG_HOME")
+    assert cli(a, "--help") == help_text
+    assert cli(a, "config").startswith("Config: ~/.config/stowaway/stowaway.yaml\n")
+    assert not (base / ".config").exists()
+    env["XDG_CONFIG_HOME"] = str(base / "config")
+    guide = cli(base, "config")
+    assert "stowaway config --print-defaults" in guide
+    defaults = cli(base, "config", "--print-defaults")
+    assert guide == cli(base, "config", "--help") == cli(base, "help", "config")
+    assert "~/config/stowaway/stowaway.yaml" in guide and "storage.directory" in guide
+    assert not cfg.exists()
+    assert "No shared files" in cli(a, "status")
+    cli(a, "shell-hook", "--check")
+    preview = cli(a, "--dry-run")
+    assert "Would auto-share in default (2)" in preview, preview
+    assert not cfg.exists() and not (base / "data").exists()
+    assert not (a / ".env").is_symlink()
+    report = cli(a / "services")
+    assert "Auto-shared in default (1)" in report and "app/.env.local" in report, report
+    original = cfg.read_text()
+    assert defaults == original
+    assert "Defaults for new configs" not in guide and "auto_share:" not in guide
+    assert "auto_share.enabled" in guide and "auto_share.patterns" in guide
+    assert "enabled: true" in original and "**/.env.local" in original
+    assert not (a / ".env").is_symlink()
+    cli(a, "--no-auto-share")
+    cli(a, "link", "--no-auto-share")
+    cli(a, "link", "*.private")
+    assert not (a / ".env").is_symlink()
+    assert (a / "private.private").is_symlink()
+    cli(a, "link")
+    assert (a / ".env").is_symlink() and (a / "services/app/.env.local").is_symlink()
+    assert not (a / "public/.env").is_symlink() and not (a / ".hidden/.env").is_symlink()
+    assert (a / "other/.env").readlink() == base / "outside"
+    assert (base / "outside").read_text() == "external"
+    assert "Linked to default (3)" in cli(b)
+    cli(b, "unlink", "--keep", ".env")
+    cli(b)
+    assert not (b / ".env").is_symlink()
+    (b / ".env").write_text("different")
+    cli(b, "link")
+    assert (a / ".env").read_text() == "local" and (b / ".env").read_text() == "different"
+    cli(b, "unlink", "--forget", "private.private")
+    broken = cli(a)
+    assert "Issues 1" in broken and "--prune" in broken, broken
+    assert (a / "private.private").is_symlink()
+    assert cfg.read_text() == original
+    variants = a / "variants"
+    variants.mkdir()
+    (variants / ".gitignore").write_text(".env.*\n")
+    for name in ("development.local", "test.local", "production.local", "example", "production"):
+        (variants / (".env." + name)).write_text("local")
+    cli(variants, "link")
+    assert {f.name for f in variants.iterdir() if f.is_symlink()} == {
+        ".env.development.local", ".env.test.local", ".env.production.local"
+    }
+    configs = a / "configs"
+    (configs / ".claude").mkdir(parents=True)
+    (configs / ".gitignore").write_text("*\n!settings.local.yml\n")
+    shared = ["config.local.toml", "compose.override.yml", "local.properties",
+              "application-local.yaml", "appsettings.Local.json", "local.settings.json",
+              "terraform.tfvars", "values-local.yaml", ".claude/settings.local.json"]
+    private = ["settings.local.yml", "config.json", "service-account.json", "private.key"]
+    for name in shared + private:
+        (configs / name).write_text("fixture")
+    cli(configs, "link")
+    assert all((configs / name).is_symlink() for name in shared)
+    assert all(not (configs / name).is_symlink() for name in private)
+    cfg.write_text('auto_share:\n  enabled: false\n  patterns: ["services/**/*.private", "**/*.private"]\n')
+    new = a / "services/app/new.private"
+    new.write_text("new")
+    cli(a, "link")
+    assert not new.is_symlink()
+    cfg.write_text(cfg.read_text().replace("false", "true"))
+    report = cli(a / "services/app", "link", "--dry-run")
+    assert "Would auto-share in default (1)" in report and not new.is_symlink(), report
+    cli(a / "services/app", "link")
+    assert new.is_symlink()
+    cfg.write_text('auto_share: {enabled: true, patterns: ["../*.private"]}\n')
+    assert "invalid auto_share" in cli(a, "link", code=2)
+    cli(a, "link", "--no-auto-share")
+    cli(a, "status")
+    assert "../*.private" in cfg.read_text()
+    cfg.write_text("invalid: [")
+    assert cli(base, "config", "--print-defaults") == defaults
+    assert cli(base, "config") == guide and cfg.read_text() == "invalid: ["
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    exercise(Path(tmp).resolve())

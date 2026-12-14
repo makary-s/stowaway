@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -14,6 +15,8 @@ import (
 	"stowaway/internal/commands/status"
 	"stowaway/internal/commands/storage"
 	"stowaway/internal/commands/unlink"
+	"stowaway/internal/project"
+	"stowaway/internal/worktree"
 )
 
 func Run(script string) int {
@@ -23,16 +26,26 @@ func Run(script string) int {
 	sections := []section{
 		{"Files", []*cobra.Command{link.New(&code), unlink.New(&code)}},
 		{"Inspect", []*cobra.Command{status.New(&code), diff.New(&code)}},
-		{"More", []*cobra.Command{stores, hook.New(&code, script)}},
+		{"More", []*cobra.Command{stores, configCommand(), hook.New(&code, script)}},
 	}
-	root := &cobra.Command{
-		Use:           "stowaway",
-		Short:         "Share ignored files on this machine",
-		Args:          checkCommand,
-		RunE:          func(c *cobra.Command, _ []string) error { return c.Help() },
-		SilenceUsage:  true,
-		SilenceErrors: true,
-	}
+	var root *cobra.Command
+	root = execution.Command(&code, "stowaway", "Share ignored files on this machine", checkCommand, func(_ []string, opts execution.Options) (int, error) {
+		p, err := worktree.Load(true)
+		if errors.Is(err, project.ErrOutside) {
+			return 0, root.Help()
+		}
+		if err != nil {
+			return 2, err
+		}
+		result, err := link.Run(p, nil, opts, true)
+		if err != nil || opts.DryRun || result > 1 {
+			return result, err
+		}
+		issues, err := status.Remaining(p)
+		return max(result, issues), err
+	})
+	link.DefaultFlags(root)
+	root.SilenceUsage, root.SilenceErrors = true, true
 	root.CompletionOptions.DisableDefaultCmd = true
 	for _, s := range sections {
 		root.AddCommand(s.commands...)

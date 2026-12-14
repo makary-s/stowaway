@@ -17,7 +17,9 @@ import (
 type Config struct {
 	Root, Scope, Project, Directory string
 	IgnoreFiles                     []string
+	AutoShare                       []string
 	Ignored                         func(string) (bool, error)
+	newConfig                       string
 	rules                           yaml.Node
 	git                             bool
 }
@@ -43,6 +45,10 @@ func (list *stringList) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type config struct {
+	AutoShare struct {
+		Enabled  bool
+		Patterns stringList
+	} `yaml:"auto_share"`
 	Storage              struct{ Directory *string }
 	Plugins              stringList
 	EnableBuiltinPlugins *bool `yaml:"enableBuiltinPlugins"`
@@ -79,19 +85,36 @@ func Load(needRules bool) (*Config, error) {
 	return cfg, err
 }
 
+// ConfigPath locates the user config without opening it or resolving a project.
+func ConfigPath() (string, error) {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".config")
+	}
+	return filepath.Abs(filepath.Join(dir, "stowaway", "stowaway.yaml"))
+}
+
 // Resolve identifies the project before any optional ignore commands run.
 func Resolve(lookup Lookup) (*Config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
-	configDir := filepath.Join(xdgDir("XDG_CONFIG_HOME", filepath.Join(home, ".config")), "stowaway")
-	configDir, err = filepath.Abs(configDir)
+	path, err := ConfigPath()
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Join(configDir, "stowaway.yaml"))
-	if err != nil && !os.IsNotExist(err) {
+	configDir := filepath.Dir(path)
+	data, err := os.ReadFile(path)
+	var newConfig string
+	if os.IsNotExist(err) {
+		data = []byte(defaultConfig)
+		newConfig = path
+	} else if err != nil {
 		return nil, err
 	}
 	var cfg config
@@ -150,7 +173,11 @@ func Resolve(lookup Lookup) (*Config, error) {
 	if root == "/" || directory == "/" || root == directory || strings.HasPrefix(root, directory+"/") || strings.HasPrefix(directory, root+"/") {
 		return nil, errors.New("Working tree and storage must be separate trees. Set storage.directory to a path outside your working copies.")
 	}
-	return &Config{Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, git: git}, nil
+	var patterns []string
+	if cfg.AutoShare.Enabled {
+		patterns = cfg.AutoShare.Patterns
+	}
+	return &Config{newConfig: newConfig, AutoShare: patterns, Root: root, Scope: scope, Project: projectComponent(repo.ID), Directory: directory, rules: cfg.Ignore, git: git}, nil
 }
 
 func (c *Config) LoadRules() error {

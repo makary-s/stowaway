@@ -1,0 +1,77 @@
+# Only ignored regular files without a stored version are added.
+# Preview with stowaway --dry-run. Remove any entries you want to keep private.
+auto_share:
+  enabled: true
+  patterns:
+    # Environment variables
+    - "**/.env"
+    - "**/.env.local"
+    - "**/.env.*.local"
+    - "**/.dev.vars"
+    - "**/.dev.vars.local"
+    - "**/.flaskenv"
+
+    # Application settings
+    - "**/config.local.json"
+    - "**/config.local.jsonc"
+    - "**/config.local.yaml"
+    - "**/config.local.yml"
+    - "**/config.local.toml"
+    - "**/config.local.ini"
+    - "**/config.local.properties"
+    - "**/config.local.xml"
+    - "**/settings.local.json"
+    - "**/settings.local.jsonc"
+    - "**/settings.local.yaml"
+    - "**/settings.local.yml"
+    - "**/settings.local.toml"
+    - "**/settings.local.ini"
+    - "**/settings.local.properties"
+    - "**/settings.local.xml"
+    - "**/local.config.json"
+    - "**/local.config.yaml"
+    - "**/local.config.yml"
+    - "**/local.config.toml"
+    - "**/local.settings.yaml"
+    - "**/local.settings.yml"
+    - "**/local.settings.toml"
+
+    # Docker Compose
+    - "**/compose.override.yaml"
+    - "**/compose.override.yml"
+    - "**/docker-compose.override.yaml"
+    - "**/docker-compose.override.yml"
+    - "**/compose.local.yaml"
+    - "**/compose.local.yml"
+    - "**/docker-compose.local.yaml"
+    - "**/docker-compose.local.yml"
+
+    # JVM, Spring, Gradle and Android
+    - "**/local.properties"
+    - "**/gradle.local.properties"
+    - "**/application-local.properties"
+    - "**/application-local.yaml"
+    - "**/application-local.yml"
+    - "**/application.local.conf"
+    - "**/bootstrap-local.properties"
+    - "**/bootstrap-local.yaml"
+    - "**/bootstrap-local.yml"
+
+    # .NET and Azure Functions
+    - "**/appsettings.Local.json"
+    - "**/appsettings.Development.json"
+    - "**/appsettings.Development.local.json"
+    - "**/appsettings.local.json"
+    - "**/local.settings.json"
+
+    # Infrastructure and development tools
+    - "**/terraform.tfvars"
+    - "**/terraform.tfvars.json"
+    - "**/local.auto.tfvars"
+    - "**/local.auto.tfvars.json"
+    - "**/values.local.yaml"
+    - "**/values.local.yml"
+    - "**/values-local.yaml"
+    - "**/values-local.yml"
+    - "**/.claude/settings.local.json"
+    - "**/CLAUDE.local.md"

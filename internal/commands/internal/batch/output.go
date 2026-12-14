@@ -66,7 +66,9 @@ func (batch results[R]) report(scope, command string, total int, describe func(R
 		if d.Issue {
 			marker = output.IssueMarker
 		}
-		output.Group(d.Title, paths, marker)
+		if d.Title != "" {
+			output.Group(d.Title, paths, marker)
+		}
 		output.Hint(d.Hint)
 	}
 	if countOnly || (output.Interactive() && len(batch.order)+len(problems) > 1) {

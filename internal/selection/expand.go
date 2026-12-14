@@ -85,12 +85,12 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 		}
 	}
 
-	matches, err := glob(cwd, parts)
+	matches, err := glob(cwd, "", parts)
 	if err != nil {
 		return nil, err
 	}
 	if includeStored && shared != "" {
-		stored, err := glob(shared, parts)
+		stored, err := glob(shared, "", parts)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -102,7 +102,65 @@ func expandOne(cwd, shared, arg string, includeStored bool) ([]string, error) {
 	return matches, nil
 }
 
-func glob(cwd string, parts []string) ([]string, error) {
+// Configured scans the current subtree once for recursive filename rules.
+// More specific patterns keep the usual glob traversal and its prefix pruning.
+func Configured(root, scope string, patterns []string) ([]string, error) {
+	var matches, wildcards []string
+	names := map[string]bool{}
+	for _, pattern := range patterns {
+		if filesystem.ValidKey(pattern) != nil || !doublestar.ValidatePattern(pattern) {
+			return nil, fmt.Errorf("invalid auto_share pattern %q. Use a project-relative path or glob", pattern)
+		}
+		name, recursive := strings.CutPrefix(pattern, "**/")
+		if recursive && !strings.Contains(name, "/") {
+			if strings.ContainsAny(name, "*?[") {
+				wildcards = append(wildcards, name)
+			} else {
+				names[name] = true
+			}
+			continue
+		}
+		paths, err := glob(root, scope, strings.Split(pattern, "/"))
+		if err != nil {
+			return nil, err
+		}
+		matches = append(matches, paths...)
+	}
+	if len(names)+len(wildcards) == 0 || strings.Contains("/"+scope, "/.") {
+		return matches, nil
+	}
+	base := filepath.Join(root, scope)
+	err := filepath.WalkDir(base, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if path != base && name[0] == '.' {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !names[name] && !slices.ContainsFunc(wildcards, func(pattern string) bool {
+			if name[0] == '.' && pattern[0] != '.' {
+				return false
+			}
+			ok, _ := doublestar.Match(pattern, name)
+			return ok
+		}) {
+			return nil
+		}
+		key, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		matches = append(matches, key)
+		return nil
+	})
+	return matches, err
+}
+
+func glob(cwd, scope string, parts []string) ([]string, error) {
 	type state struct {
 		dir   string
 		index int
@@ -125,13 +183,24 @@ func glob(cwd string, parts []string) ([]string, error) {
 			}
 		}
 		names := []string{segment}
-		if strings.ContainsAny(segment, "*?[") {
+		if scope != "" && (dir == "" || strings.HasPrefix(scope, dir+"/")) {
+			remaining := strings.TrimPrefix(scope, dir)
+			name, _, _ := strings.Cut(strings.TrimPrefix(remaining, "/"), "/")
+			ok, err := doublestar.Match(segment, name)
+			if err != nil || !ok || (name[0] == '.' && segment[0] != '.') {
+				return err
+			}
+			names = []string{name}
+		} else if strings.ContainsAny(segment, "*?[") {
 			entries, err := os.ReadDir(filepath.Join(cwd, dir))
 			if err != nil {
 				return err
 			}
 			names = nil
 			for _, entry := range entries {
+				if recursive && !last && !entry.IsDir() {
+					continue
+				}
 				name := entry.Name()
 				if name[0] == '.' && segment[0] != '.' {
 					continue

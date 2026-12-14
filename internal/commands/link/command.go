@@ -21,12 +21,17 @@ func New(code *int) *cobra.Command {
 	c.Flags().Bool("use-local", false, "Replace shared contents in every linked copy")
 	c.Flags().Bool("use-shared", false, "Discard local edits and use the shared version")
 	c.Flags().Bool("prune", false, "Remove broken Stowaway links")
-	c.Flags().Bool("dry-run", false, "Preview changes without writing files")
+	DefaultFlags(c)
 	c.Long = `Link ignored files to share edits across working copies. Quote patterns so Stowaway expands them.
 
-Without paths, restore missing files and keep local files and external links. Direction flags apply to all ignored files already in the store under this directory. Use --dry-run to preview changes.`
+Without paths, restore missing files and auto-share new ignored files matching your config. Existing local versions and external links stay in place. Direction flags apply to all ignored files already in the store under this directory. Use --dry-run to preview changes.`
 	c.Example = "stowaway link .env\nstowaway link\nstowaway link --use-shared 'services/*/.env'\nstowaway link --use-local --dry-run"
 	return c
+}
+
+func DefaultFlags(c *cobra.Command) {
+	c.Flags().Bool("dry-run", false, "Preview changes without writing files")
+	c.Flags().Bool("no-auto-share", false, "Skip automatic sharing of new files for this run")
 }
 
 func handle(args []string, opts execution.Options) (int, error) {
@@ -34,9 +39,19 @@ func handle(args []string, opts execution.Options) (int, error) {
 	if err != nil {
 		return 2, err
 	}
+	return Run(p, args, opts, false)
+}
+
+func Run(p *worktree.Tree, args []string, opts execution.Options, setup bool) (int, error) {
+	if !opts.DryRun {
+		if err := p.EnsureConfig(); err != nil {
+			return 2, err
+		}
+	}
 	// A stored literal such as foo[1].env takes precedence over a glob even
 	// when it has not yet been restored in this working copy.
 	var source string
+	var err error
 	for _, arg := range args {
 		if strings.ContainsAny(arg, "*?[") {
 			source, err = batch.Store(p, opts.Storage, true)
@@ -71,7 +86,7 @@ func handle(args []string, opts execution.Options) (int, error) {
 			return 2, errors.New("Store changed during file selection. Check stowaway status and retry.")
 		}
 		if len(args) == 0 {
-			return restore(p, store, opts, stop)
+			return restore(p, store, opts, stop, setup && !opts.DryRun)
 		}
 		return selected(p, keys, store, opts, problems, stop, nil)
 	}
