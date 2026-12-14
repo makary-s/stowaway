@@ -144,6 +144,7 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 		}
 	}
 	var shared string
+	var directories []string
 	if source != "" {
 		dir, err := p.Storage.StoreDir(source)
 		if err != nil {
@@ -153,9 +154,6 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 		if err := filesystem.CheckDirectories(dir, shared); err != nil {
 			return nil, nil, "", err
 		}
-	}
-	var directories []string
-	if source != "" && opts.Mode == "use-shared" {
 		directories, err = p.Storage.DirectoryKeys(source)
 		if err != nil {
 			return nil, nil, "", err

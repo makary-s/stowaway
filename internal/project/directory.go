@@ -11,6 +11,13 @@ var ErrDirectoryNotIgnored = errors.New("Only fully ignored directories can be s
 // CheckDirectory verifies both forms of the working path before sharing a tree.
 // Ignore rules alone cannot tell whether files were tracked before a rule changed.
 func (c *Config) CheckDirectory(key string) error {
+	if err := c.CheckDirectoryIgnore(key); err != nil {
+		return err
+	}
+	return c.checkUntracked(key, true)
+}
+
+func (c *Config) CheckDirectoryIgnore(key string) error {
 	if err := filesystem.ValidKey(key); err != nil {
 		return err
 	}
@@ -32,5 +39,5 @@ func (c *Config) CheckDirectory(key string) error {
 		return errors.New("The directory is ignored, but its symlink would be visible to version control. Update the ignore rules to cover both.")
 	}
 
-	return c.checkUntracked(key, true)
+	return nil
 }

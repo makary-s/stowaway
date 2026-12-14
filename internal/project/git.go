@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"stowaway/internal/filesystem"
 )
 
 func gitProvider(rules yaml.Node) Provider {
@@ -23,7 +25,7 @@ func gitProvider(rules yaml.Node) Provider {
 			if err != nil || repo.Root == "" {
 				return repo, false, err
 			}
-			repo.IgnoreCase, err = gitIgnoreCase(repo.Root)
+			repo.IgnoreCase, err = gitIgnoreCase(repo.Root, nil)
 			return repo, true, err
 		},
 		Hook: gitHook(),
@@ -44,9 +46,10 @@ func gitProvider(rules yaml.Node) Provider {
 	}
 }
 
-func gitIgnoreCase(root string) (bool, error) {
+func gitIgnoreCase(root string, env []string) (bool, error) {
 	cmd := exec.Command("git", "config", "--type=bool", "--get", "core.ignoreCase")
 	cmd.Dir = root
+	cmd.Env = env
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
@@ -55,13 +58,58 @@ func gitIgnoreCase(root string) (bool, error) {
 	return strings.TrimSpace(string(out)) == "true", nil
 }
 
-func gitTracked(key string, fold bool) (*exec.Cmd, error) {
+func gitTracked(root, key string, fold bool) (bool, error) {
+	if tracked, err := gitIndexTracks(root, key, fold, nil); tracked || err != nil {
+		return tracked, err
+	}
+	// Each enclosing worktree has an independent index, even for missing files.
+	for {
+		part, rest, ok := strings.Cut(key, "/")
+		if !ok {
+			return false, nil
+		}
+		root, key = filepath.Join(root, part), rest
+		dir, err := filesystem.Entry(root)
+		if err != nil || dir == nil {
+			return false, err
+		}
+		if !dir.IsDir() {
+			return false, fmt.Errorf("Expected a directory: %s", root)
+		}
+		marker, err := filesystem.Entry(filepath.Join(root, ".git"))
+		if err != nil {
+			return false, err
+		}
+		if marker == nil {
+			continue
+		}
+		if !marker.IsDir() && !marker.Mode().IsRegular() {
+			return false, fmt.Errorf("Invalid Git metadata in %s", root)
+		}
+		// Git hooks can export paths that would select the outer index again.
+		env := slices.DeleteFunc(os.Environ(), func(variable string) bool {
+			name, _, _ := strings.Cut(variable, "=")
+			return name == "GIT_DIR" || name == "GIT_WORK_TREE" || name == "GIT_COMMON_DIR" || name == "GIT_INDEX_FILE"
+		})
+		fold, err = gitIgnoreCase(root, env)
+		if err != nil {
+			return false, err
+		}
+		if tracked, err := gitIndexTracks(root, key, fold, env); tracked || err != nil {
+			return tracked, err
+		}
+	}
+}
+
+func gitIndexTracks(root, key string, fold bool, env []string) (bool, error) {
 	// ls-files pathspec matching does not inherit core.ignoreCase.
 	magic := ":(literal)"
 	if fold {
 		magic = ":(literal,icase)"
 	}
-	return exec.Command("git", "--no-literal-pathspecs", "ls-files", "--cached", "--", magic+key), nil
+	cmd := exec.Command("git", "--no-literal-pathspecs", "ls-files", "--cached", "--", magic+key)
+	cmd.Env = env
+	return runTracked(root, cmd)
 }
 
 func gitRepository(cwd string) (Repository, error) {

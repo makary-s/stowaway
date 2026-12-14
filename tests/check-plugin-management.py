@@ -22,7 +22,7 @@ def exercise(base):
     def plugin(name):
         folder = base / f"source for {name}"
         folder.mkdir()
-        (folder / "plugin.yaml").write_text(f'name: {name}\nresolver: ["./resolve"]\n')
+        (folder / "plugin.yaml").write_text(f'name: {name}\nresolver: ["./resolve"]\ntracked: ["true"]\n')
         (folder / "resolve").write_text('#!/bin/sh\ntouch "$HOME/invoked"\nexit 1\n')
         (folder / "resolve").chmod(0o755)
         return folder

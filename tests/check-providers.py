@@ -79,6 +79,47 @@ def exercise(base):
     cli(git, "storage", "switch", "clean")
     assert (git / "settings/state/data").read_text() == "ordinary"
 
+    # A link can enter the index after sharing. It remains detachable.
+    (git / "linked.private").write_text("private")
+    cli(git, "linked.private")
+    links = ["linked.private", "settings"]
+    subprocess.run(["git", "add", "-f", "--", *links], cwd=git, env=env, check=True)
+    items = json.loads(cli(git, "status", "--json", *links))["files"]
+    assert {item["path"] for item in items} == set(links)
+    for item in items:
+        assert item["type"] == "linked" and item["trackedBy"] == "Git", item
+        assert "error" not in item and "unlinkKeep" in item["actions"], item
+    cli(git, "drop", "--keep", *links)
+    assert not (git / "linked.private").is_symlink() and (git / "linked.private").read_text() == "private"
+    assert not (git / "settings").is_symlink() and (git / "settings/state/data").read_text() == "ordinary"
+
+    # Commands in the outer worktree must also respect the nested index.
+    outer = base / "outer"
+    nested = outer / "tools"
+    nested.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", outer], env=env, check=True)
+    (outer / ".gitignore").write_text("*.private\n")
+    missing = nested / "missing.private"
+    missing.write_text("shared")
+    cli(outer, "tools/missing.private")
+    cli(outer, "drop", "--keep", "tools/missing.private")
+    subprocess.run(["git", "init", "-q", nested], env=env, check=True)
+    tracked = nested / "tracked.private"
+    tracked.write_text("indexed")
+    subprocess.run(["git", "add", "-f", tracked.name, missing.name], cwd=nested, env=env, check=True)
+    tracked.write_text("local edits")
+    missing.unlink()
+    sibling = nested / "local.private"
+    sibling.write_text("untracked")
+    env["GIT_INDEX_FILE"] = str(outer / ".git/index")
+    cli(outer, "--auto")
+    del env["GIT_INDEX_FILE"]
+    assert sibling.is_symlink() and not tracked.is_symlink() and tracked.read_text() == "local edits"
+    assert not missing.exists() and not missing.is_symlink()
+    for args in (("tools/tracked.private",), ("--restore-only", "tools/missing.private")):
+        report = json.loads(cli(outer, "--json", *args, code=2))
+        assert report["results"][0]["error"]["code"] == "tracked", report
+
     # Metadata can appear after a whole folder was shared.
     protected = a / "settings/state"
     protected.write_text("metadata")

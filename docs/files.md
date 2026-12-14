@@ -31,14 +31,20 @@ For example, `stowaway 'services/*/.env.local' .env` selects matching
 local files and an explicit path. Overlapping inputs count once. Use `*`, `?`
 or bracket classes within a component and `**` to search across directories.
 Match leading dots explicitly. Glob expansion skips directory symlinks.
-With `--use-shared`, a file pattern also finds stored files missing locally.
+An exact local or stored name takes precedence over a pattern. For example,
+`stowaway --use-shared 'cfg[1]/'` selects only `cfg[1]/` when that folder exists
+locally or in the selected store. Use `--literal` to disable patterns entirely.
+With `--use-shared`, patterns also find missing stored files and, with a
+trailing slash, missing stored directories.
 `status` and `diff` match quoted patterns against known paths.
 Each explicit glob must match. Explicit selections are checked for conflicts and
 ignore rules before linking. Enter a directory to restore its missing links.
 
 Stowaway checks version control even when a file matches an ignore rule.
 Tracked files stay untouched, including files deleted from disk but still
-in the index. Neither `--use-local` nor `--use-shared` overrides this check.
+in the index. For a path inside a nested Git repository, Stowaway checks
+both the outer and nested Git indexes. Neither `--use-local` nor `--use-shared`
+overrides this check.
 
 ## Directories
 

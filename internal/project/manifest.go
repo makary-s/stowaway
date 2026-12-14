@@ -61,7 +61,7 @@ func readManifest(dir, expected string) (manifest, []byte, error) {
 	if len(m.Resolver) == 0 || slices.Contains(m.Resolver, "") {
 		return m, nil, fmt.Errorf("expected a resolver command in %s", path)
 	}
-	if m.Tracked != nil && len(m.Tracked) == 0 {
+	if len(m.Tracked) == 0 {
 		return m, nil, fmt.Errorf("expected a tracked command in %s", path)
 	}
 	return m, data, nil
@@ -80,10 +80,8 @@ func validatePlugin(dir, name string) error {
 	if err := checkExecutable(dir, m.Resolver[0]); err != nil {
 		return err
 	}
-	if len(m.Tracked) > 0 {
-		if err := checkExecutable(dir, m.Tracked[0]); err != nil {
-			return err
-		}
+	if err := checkExecutable(dir, m.Tracked[0]); err != nil {
+		return err
 	}
 	if !m.Ignore.IsZero() {
 		var rules ignoreConfig

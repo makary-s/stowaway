@@ -8,8 +8,6 @@ import (
 	"stowaway/internal/filesystem"
 )
 
-var errNoTracking = errors.New("This plugin cannot check for tracked paths. Update the plugin to support the tracked command before linking files or folders.")
-
 // Tracked checks the path and its descendants, including entries missing on disk.
 func (c *Config) Tracked(key string) (bool, error) {
 	if err := filesystem.ValidKey(key); err != nil {
@@ -18,11 +16,11 @@ func (c *Config) Tracked(key string) (bool, error) {
 	if err := c.Paths.Check(key); err != nil {
 		return false, err
 	}
-	cmd, err := c.provider.tracked(key, c.fold)
+	tracked, err := c.provider.tracked(c.Root, key, c.fold)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("Could not check whether this path is tracked by %s. Check your setup and retry: %w", c.VCSName, err)
 	}
-	return c.runTracked(cmd)
+	return tracked, nil
 }
 
 type trackedError string
@@ -49,12 +47,12 @@ func (c *Config) checkUntracked(key string, directory bool) error {
 	return trackedError("This path is tracked by " + c.VCSName + ". Choose an ignored, untracked file instead.")
 }
 
-func (c *Config) runTracked(cmd *exec.Cmd) (bool, error) {
-	cmd.Dir = c.Root
+func runTracked(root string, cmd *exec.Cmd) (bool, error) {
+	cmd.Dir = root
 	var tracked trackedOutput
 	cmd.Stdout = &tracked
 	if err := cmd.Run(); err != nil {
-		return false, fmt.Errorf("Could not check whether this path is tracked by %s. Check your setup and retry: %w", c.VCSName, err)
+		return false, err
 	}
 	return bool(tracked), nil
 }

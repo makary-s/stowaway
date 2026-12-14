@@ -57,10 +57,6 @@ func TestDirectoryEligibility(t *testing.T) {
 func TestPluginDirectoryCheck(t *testing.T) {
 	root := t.TempDir()
 	dir := t.TempDir()
-	c := Config{Root: root, provider: externalProvider(dir, manifest{}, nil), Ignored: func(string) (bool, error) { return true, nil }}
-	if err := c.CheckDirectory("settings"); err == nil {
-		t.Fatal("plugin with no tracking command allowed directory sharing")
-	}
 	script := `#!/bin/sh
 test -f marker || exit 2
 case "$1" in
@@ -75,7 +71,11 @@ esac
 	if err := os.WriteFile(filepath.Join(root, "marker"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c.provider = externalProvider(dir, manifest{Tracked: stringList{"./tracked"}}, nil)
+	c := Config{
+		Root:     root,
+		provider: externalProvider(dir, manifest{Tracked: stringList{"./tracked"}}, nil),
+		Ignored:  func(string) (bool, error) { return true, nil },
+	}
 	if err := c.CheckDirectory("local settings"); err != nil {
 		t.Fatal(err)
 	}

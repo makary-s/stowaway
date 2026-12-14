@@ -251,12 +251,12 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			if c.link != "" && c.actionName == "replace" {
 				output.Warn("Redirecting the external link at " + path + ". Its target stays in place.")
 			} else if opts.DryRun {
-				summary, err := inspection.TreeSummary(p.Paths, after, before)
+				comparison, err := inspection.CompareTrees(p.Paths, before, after)
 				if err != nil {
 					return "", err
 				}
 				output.Heading("Would replace the entire " + side + " directory " + path)
-				output.Say(strings.TrimSuffix(summary, "\n"))
+				output.Say(strings.TrimSuffix(comparison.Summary, "\n"))
 			} else {
 				output.Warn("Replacing the entire " + side + " directory " + path + ". Contents are not merged.")
 			}

@@ -128,17 +128,17 @@ func (s fileStatus) category() category {
 	switch {
 	case s.inspectErr != nil:
 		return needsAttention
+	case s.kind == linkedFile:
+		if !s.ignored {
+			return needsAttention
+		}
+		return shared
 	case s.trackedBy != "":
 		return neutral
 	case s.kind == regularFile || s.kind == externalLink:
 		return neutral
 	case s.kind == unknown || s.kind == obsoleteLink || s.kind == brokenLink:
 		return needsAttention
-	case s.kind == linkedFile:
-		if !s.ignored {
-			return needsAttention
-		}
-		return shared
 	case s.stored && (s.ignored || s.kind != missing):
 		return needsAttention
 	default:
@@ -212,16 +212,25 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 		}
 	}
 	var trackedBy string
-	if inspectErr == nil {
+	if kind == linkedFile {
+		var tracked bool
+		tracked, inspectErr = p.Tracked(key)
+		if tracked {
+			trackedBy = p.VCSName
+		}
+		if tree {
+			inspectErr = errors.Join(inspectErr, p.CheckDirectoryIgnore(key), p.CheckStoredTree(owner, key))
+		}
+	} else if inspectErr == nil {
 		if tree && kind != obsoleteLink {
 			inspectErr = p.CheckDirectory(key)
 			if inspectErr == nil && kind == regularFile {
 				inspectErr = p.Paths.CheckTree(path)
 			}
-			if inspectErr == nil && (stored || kind == linkedFile) {
+			if inspectErr == nil && stored {
 				inspectErr = p.CheckStoredTree(owner, key)
 			}
-		} else if kind != linkedFile {
+		} else {
 			inspectErr = p.CheckFile(key)
 		}
 		if inspectErr == nil && kind == externalLink {
@@ -235,7 +244,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 				}
 			}
 		}
-		if project.IsTracked(inspectErr) && kind != linkedFile {
+		if project.IsTracked(inspectErr) {
 			trackedBy, inspectErr = p.VCSName, nil
 		}
 	}

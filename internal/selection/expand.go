@@ -26,6 +26,12 @@ func Expand(policy filesystem.PathPolicy, root, cwd, shared string, args []strin
 	if err != nil || !filepath.IsLocal(prefix) {
 		return nil, []ExpansionError{{cwd, errors.New("Current directory is outside the project")}}
 	}
+	relativeDirs := make(map[string]bool, len(storedDirs))
+	for _, key := range storedDirs {
+		if rel, err := filepath.Rel(prefix, key); err == nil && filepath.IsLocal(rel) {
+			relativeDirs[rel] = true
+		}
+	}
 	selected := map[string]bool{}
 	for _, arg := range args {
 		directory := strings.HasSuffix(arg, "/")
@@ -33,20 +39,7 @@ func Expand(policy filesystem.PathPolicy, root, cwd, shared string, args []strin
 			problems = append(problems, ExpansionError{arg, err})
 			continue
 		}
-		matches, err := expandOne(policy, cwd, shared, arg, includeStored)
-		if directory && includeStored && strings.ContainsAny(arg, "*?[") && (err == nil || errors.Is(err, errNoMatch)) {
-			pattern := filepath.Clean(arg)
-			for _, key := range storedDirs {
-				rel, e := filepath.Rel(prefix, key)
-				if e != nil || !filepath.IsLocal(rel) || strings.Count("/"+pattern, "/.") != strings.Count("/"+rel, "/.") {
-					continue
-				}
-				if ok, _ := doublestar.Match(pattern, rel); ok {
-					matches = append(matches, rel)
-					err = nil
-				}
-			}
-		}
+		matches, err := expandOne(policy, cwd, shared, arg, includeStored, relativeDirs)
 		if err != nil {
 			problems = append(problems, ExpansionError{arg, err})
 			continue
@@ -62,9 +55,7 @@ func Expand(policy filesystem.PathPolicy, root, cwd, shared string, args []strin
 	return slices.Sorted(maps.Keys(selected)), problems
 }
 
-var errNoMatch = errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
-
-func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeStored bool) ([]string, error) {
+func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeStored bool, storedDirs map[string]bool) ([]string, error) {
 	directory := strings.HasSuffix(arg, "/")
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
@@ -84,7 +75,7 @@ func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeSto
 	if wildcard && slices.Contains(strings.Split(arg, "/"), "..") {
 		return nil, errors.New("parent traversal in glob")
 	}
-	// Prefer a literal file, including filenames containing glob metacharacters.
+	// Prefer an exact local or stored path before expanding a glob.
 	parts := strings.Split(local, "/")
 	path := cwd
 	for i, part := range parts {
@@ -115,7 +106,7 @@ func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeSto
 			return nil, fmt.Errorf("expected a directory: %s", path)
 		}
 	}
-	if !wildcard {
+	if !wildcard || storedDirs[local] {
 		return []string{local}, nil
 	}
 
@@ -134,7 +125,16 @@ func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeSto
 	if err != nil {
 		return nil, err
 	}
-	if includeStored && shared != "" && !directory {
+	if includeStored && directory {
+		for rel := range storedDirs {
+			if strings.Count("/"+local, "/.") != strings.Count("/"+rel, "/.") {
+				continue
+			}
+			if ok, _ := doublestar.Match(local, rel); ok {
+				matches = append(matches, rel)
+			}
+		}
+	} else if includeStored && shared != "" {
 		stored, err := glob(policy, shared, "", parts, nil, false)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
@@ -142,7 +142,7 @@ func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeSto
 		matches = append(matches, stored...)
 	}
 	if len(matches) == 0 {
-		return nil, errNoMatch
+		return nil, errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
 	}
 	return matches, nil
 }

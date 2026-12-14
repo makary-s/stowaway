@@ -45,7 +45,8 @@ extension without changing shared files, run `stowaway integrations remove vscod
   Choosing a version replaces the entire folder without merging. Save or revert
   unsaved changes in nested files before continuing.
 - Replacing an external link requires a separate confirmation. The original
-  target stays in place. The extension leaves nested external links protected.
+  target stays in place. If the shared folder contains symbolic links, the
+  comparison stays read-only and explains why you cannot choose a version.
 - **Stowaway: Refresh** checks for changes made in another program. Returning
   to the editor also refreshes the state. Each open folder has its own scope.
 

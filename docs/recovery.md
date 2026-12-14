@@ -10,8 +10,9 @@ directory. Use `--keep` to replace each link with a private copy.
 the last copy. Preview with `stowaway drop .env --forget --dry-run`.
 Forgetting requires explicit paths and can address a stored object even when
 its local link is absent. Ordinary local files are preserved. If a retained copy
-matches your [configured patterns](configuration.md#choose-files-by-pattern),
-the next `stowaway --auto` can share it again. Run `stowaway` to restore only.
+matches your [configured patterns](configuration.md#choose-files-by-pattern)
+and no other store has that path, the next `stowaway --auto` can share it
+again. Run `stowaway` to restore only.
 
 **For a directory, `--forget` removes the entire shared tree.** Preview
 `stowaway drop .claude/commands --keep --forget --dry-run` before keeping

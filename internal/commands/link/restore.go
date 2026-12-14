@@ -249,6 +249,20 @@ func defaultCandidates(p *worktree.Tree, keys []string, store string) (map[strin
 	for _, key := range keys {
 		known[key] = true
 	}
+	// After drop --keep the last link to a store may be gone. A private
+	// copy must not become a new share when --auto selects another store.
+	for _, name := range p.Storage.StoreNames() {
+		if name == store {
+			continue
+		}
+		other, err := p.Storage.Keys(name)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range other {
+			known[key] = true
+		}
+	}
 	matches, err := selection.Configured(p.Paths, p.Root, p.Scope, p.DefaultLinks, p.Ignored)
 	if err != nil {
 		return nil, err

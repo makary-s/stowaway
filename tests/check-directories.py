@@ -66,6 +66,17 @@ def exercise(base):
     assert right.is_symlink() and (target / "secret").read_text() == "external"
     right.unlink()
     right.symlink_to(target)
+    # Permission to redirect the outer link also covers nested links in
+    # the CLI. Editors must know which shared version would lose a link.
+    clean = json.loads(cli(b, "diff", "--json", "./private"))
+    assert clean["target"] == str(target) and clean["sharedHasSymlinks"] is False
+    shared_link = left / "empty/alias"
+    shared_link.symlink_to(base / "missing")
+    protected = json.loads(cli(b, "diff", "--json", "./private"))
+    assert protected["sharedHasSymlinks"] is True and protected["version"] != clean["version"]
+    cli(b, "--use-local", "--replace-symlinks", "--expect", clean["version"], "./private", fail=True)
+    assert shared_link.is_symlink() and right.resolve() == target
+    shared_link.unlink()
     cli(b, "./private", "--use-shared", fail=True)
     assert right.resolve() == target
     cli(b, "./private", "--use-shared", "--replace-symlinks")
@@ -99,6 +110,38 @@ def exercise(base):
     assert (a / ".auto").is_symlink() and not (a / ".auto/item").is_symlink()
     assert not (a / "node_modules/pkg/.auto").is_symlink()
     assert (a / "cache").is_symlink()
+
+    # A literal directory wins over a glob, even before it is restored.
+    source, work = a / "sub", b / "sub"
+    for folder in (source, work):
+        folder.mkdir()
+        (folder / ".gitignore").write_text("cfg*\n")
+    literal, sibling = work / "cfg[1]", work / "cfg1"
+    (source / "cfg[1]").mkdir()
+    cli(source, "cfg[1]/")
+    sibling.write_text("private")
+    assert "stowaway --restore-only 'cfg[1]'" in cli(work, "status", "cfg[1]")
+    cli(work, "cfg[1]")
+    assert literal.is_symlink() and not sibling.is_symlink()
+
+    sibling.unlink()
+    (source / "cfg1").mkdir()
+    cli(source, "cfg1/")
+    cli(work, "drop", "--keep", "cfg[1]")
+    (literal / "edit").write_text("discard")
+    sibling.mkdir()
+    (sibling / "edit").write_text("keep")
+    cli(work, "--use-shared", "cfg[1]/")
+    assert literal.is_symlink() and not sibling.is_symlink()
+    assert (sibling / "edit").read_text() == "keep"
+    cli(work, "drop", "cfg[1]")
+    cli(work, "--use-shared", "cfg[1]/")
+    assert literal.is_symlink() and not sibling.is_symlink()
+
+    # A real glob still includes both local and missing stored directories.
+    cli(work, "drop", "cfg[1]")
+    cli(work, "--use-shared", "cfg*/")
+    assert literal.is_symlink() and sibling.is_symlink()
 
 
 with tempfile.TemporaryDirectory() as tmp:

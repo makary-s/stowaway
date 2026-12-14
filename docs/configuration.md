@@ -36,8 +36,9 @@ The last rule covers files like `.env.development.local`, `.env.test.local`
 and `.env.production.local`. It skips `.env.example` and `.env.production`.
 
 For each new match, Stowaway saves the file or folder in the selected
-store and replaces it with a link. If a shared version already exists, a local
-copy stays separate even when the contents match. External links stay untouched.
+store and replaces it with a link. If any store already has a shared version,
+a local copy stays separate even when the contents match. To share it in
+another store, select the path explicitly. External links stay untouched.
 
 Patterns start at the project root and only the current subtree is searched.
 Write a leading dot explicitly for each hidden component. Wildcards stop
@@ -80,8 +81,8 @@ instead of `--auto`, as in `stowaway .env`. You can combine `--auto` with
 restore its links first with `stowaway -s <store>`.
 
 Previews, help, status and the Bash hook never create this config.
-After `stowaway drop .env --keep --forget`, a matching local copy can be shared again
-by `stowaway --auto` because its stored version is gone.
+After `stowaway drop .env --keep --forget`, `stowaway --auto` can share a matching
+local copy again if no other store has a version of that path.
 
 ## Storage and project settings
 

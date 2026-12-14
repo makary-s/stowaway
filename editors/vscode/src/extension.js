@@ -350,7 +350,11 @@ function activate(context) {
 
   async function replace(action) {
     const version = diff.active()
-    if (!version?.file.actions.includes(action)) throw new Error('Open a current Stowaway comparison first.')
+    if (!version) throw new Error('Open a current Stowaway comparison first.')
+    if (!version.actions.includes(action)) {
+      window.showWarningMessage('Stowaway: This comparison is read-only. See the folder summary for details.')
+      return
+    }
     const { cwd, file, token, project } = version
     const local = action === 'useLocal'
     const question = local ? 'Replace the shared version of ' + file.path + '? This updates every linked working copy.'

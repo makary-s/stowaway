@@ -25,11 +25,11 @@ type TreeEntry struct {
 	Digest string
 }
 
-// TreeEntries reports file digests and link text without opening link targets.
-func (policy PathPolicy) TreeEntries(path string) (map[string]TreeEntry, error) {
+// TreeEntries returns file digests, link text and the version from the same scan.
+func (policy PathPolicy) TreeEntries(path string) (map[string]TreeEntry, string, error) {
 	entries := make(map[string]TreeEntry)
-	_, err := policy.scanTree(path, "", true, entries)
-	return entries, err
+	version, err := policy.scanTree(path, "", true, entries)
+	return entries, version, err
 }
 
 type treeScan struct {

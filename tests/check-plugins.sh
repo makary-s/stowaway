@@ -137,13 +137,16 @@ if in_repo "$sub" error.private; then exit 1; fi
 test ! -L "$sub/kept.private"
 test ! -L "$sub/error.private"
 
-# A plugin without tracked can still inspect and detach existing links.
-sed '/^tracked:/d' "$plugins/plugin.yaml" > "$scratch/legacy.yaml"
-cp "$scratch/legacy.yaml" "$plugins/plugin.yaml"
+# A missing tracked command invalidates the manifest. A failed check on
+# an existing link is reported by status but does not prevent detaching.
+sed '/^tracked:/d' "$plugins/plugin.yaml" > "$scratch/no-tracked.yaml"
+cp "$scratch/no-tracked.yaml" "$plugins/plugin.yaml"
+if "$binary" plugin add "$plugins"; then exit 1; fi
+echo 'tracked: ["false"]' >> "$plugins/plugin.yaml"
 "$binary" plugin add "$plugins"
-in_repo "$first" status "$file"
+if in_repo "$first" status --json "$file" > "$scratch/failed.json"; then exit 1; fi
+grep -q '"code":"operation_failed"' "$scratch/failed.json"
 in_repo "$first" drop --keep "$file"
-if in_repo "$first" "$file"; then exit 1; fi
 test ! -L "$first/$file"
 
 # Relative ignore commands belong to the plugin, even in a different working copy.

@@ -112,9 +112,8 @@ See [Bash reminders](../shell/README.md#plugin-support) for the optional
 
 ## Checking tracked paths
 
-Stowaway requires a working `tracked` command to link or restore files and
-directories. Older plugins without this command can still resolve projects,
-show status and remove existing links. Update the plugin before linking.
+Every plugin must declare a `tracked` command in `plugin.yaml`. Stowaway checks
+that the executable is available when you install or enable the plugin.
 
 The optional `vcsName` is the name users see in messages and in
 [`trackedBy`](json.md#inspect). It defaults to `version control`.

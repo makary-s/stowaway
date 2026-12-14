@@ -11,7 +11,7 @@ import (
 	"stowaway/internal/worktree"
 )
 
-func (a plan) publish(p *worktree.Tree, store, expected string) error {
+func (a plan) publish(p *worktree.Tree, store, expected string) (err error) {
 	if _, err := p.Storage.SnapshotPath(store, a.key, true); err != nil {
 		return err
 	}
@@ -25,7 +25,14 @@ func (a plan) publish(p *worktree.Tree, store, expected string) error {
 	}
 	defer os.Remove(dir)
 	staged := filepath.Join(dir, "snapshot")
-	defer os.Remove(staged)
+	discard := true
+	defer func() {
+		if discard {
+			if cleanup := os.Remove(staged); cleanup != nil && !os.IsNotExist(cleanup) {
+				err = errors.Join(err, cleanup)
+			}
+		}
+	}()
 	if err = filesystem.CopyNew(a.source, staged); err != nil {
 		return err
 	}
@@ -36,44 +43,62 @@ func (a plan) publish(p *worktree.Tree, store, expected string) error {
 	if err != nil {
 		return err
 	}
-	backup := filepath.Join(dir, "previous")
-	overwrite := a.action == "overwrite"
-	if overwrite {
-		if err = filesystem.RequireFile(a.snap); err != nil {
+	if a.action == "overwrite" {
+		previous, err := os.Lstat(a.snap)
+		if err != nil {
 			return err
 		}
-		if err = os.Link(a.snap, backup); err != nil {
+		if !previous.Mode().IsRegular() {
+			return execution.ErrStale
+		}
+		if err := a.checkVersion(expected, staged, a.snap); err != nil {
 			return err
 		}
-		if err = a.checkVersion(expected, staged, backup); err != nil {
-			os.Remove(backup)
-			return err
-		}
-		if err = os.Rename(staged, a.snap); err != nil {
-			os.Remove(backup)
-			return err
-		}
-	} else if err = os.Link(staged, a.snap); err != nil {
+		discard, err = a.swapSnapshot(staged, expected, previous, published)
 		return err
 	}
-	if err = a.connect(); err != nil && !filesystem.PointsTo(a.work, a.snap) {
-		// A different working copy may have edited the new snapshot during installation.
-		current, e := os.Lstat(a.snap)
-		if e != nil || !os.SameFile(current, published) || current.Size() != published.Size() || !current.ModTime().Equal(published.ModTime()) {
-			if overwrite {
-				return fmt.Errorf("%w, previous snapshot retained at %s", err, backup)
-			}
-			return err
-		}
-		if overwrite {
-			return errors.Join(err, os.Rename(backup, a.snap))
-		}
+	if err = os.Link(staged, a.snap); err != nil {
+		return err
+	}
+	if err = a.connect(); err != nil && !filesystem.PointsTo(a.work, a.snap) && unchanged(a.snap, published) {
 		return errors.Join(err, os.Remove(a.snap))
 	}
-	if overwrite {
-		err = errors.Join(err, os.Remove(backup))
-	}
 	return err
+}
+
+func unchanged(path string, before os.FileInfo) bool {
+	current, err := os.Lstat(path)
+	return err == nil && os.SameFile(current, before) && current.Mode() == before.Mode() &&
+		current.Size() == before.Size() && current.ModTime().Equal(before.ModTime())
+}
+
+// An editor can replace the snapshot between the last check and the exchange.
+// Only discard the entry actually displaced if we can account for its contents.
+func (a plan) swapSnapshot(staged, expected string, previous, published os.FileInfo) (discard bool, err error) {
+	if err := filesystem.Exchange(staged, a.snap); err != nil {
+		return true, fmt.Errorf("cannot replace %s safely: %w", a.snap, err)
+	}
+	if !unchanged(staged, previous) {
+		err = execution.ErrStale
+	} else {
+		err = a.checkVersion(expected, a.snap, staged)
+	}
+	if err == nil {
+		err = a.connect()
+		if err == nil || filesystem.PointsTo(a.work, a.snap) {
+			if !unchanged(staged, previous) {
+				return false, errors.Join(err, fmt.Errorf("previous snapshot changed and was retained at %s", staged))
+			}
+			return true, err
+		}
+	}
+	// A second save can race with rollback, even without a visible mtime change.
+	if unchanged(a.snap, published) && filesystem.Exchange(a.snap, staged) == nil {
+		if unchanged(staged, published) && a.matches(a.work, staged) {
+			return true, err
+		}
+	}
+	return false, fmt.Errorf("%w Check %s and the retained entry at %s", err, a.snap, staged)
 }
 
 func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool, expected string) error {

@@ -14,6 +14,9 @@ import (
 func (s fileState) title() string {
 	switch s.kind {
 	case linkedFile:
+		if s.trackedBy != "" {
+			return "Linked · " + s.owner + " · tracked by " + s.trackedBy
+		}
 		return "Linked · " + s.owner
 	case missing:
 		return "Missing"
@@ -46,7 +49,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			return "To detach this link and keep the shared copy, run\nstowaway drop " + arg
 		}
 		return ""
-	case s.trackedBy != "":
+	case s.trackedBy != "" && s.kind != linkedFile:
 		if s.tree {
 			return "This folder or its contents are tracked by " + s.trackedBy + ". Share individual ignored, untracked files instead."
 		}
@@ -55,7 +58,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		return "Check access to the file and its parent directories."
 	case s.inspectErr != nil:
 		if s.kind == linkedFile {
-			return "Edits are still shared. To keep a local directory, run\nstowaway drop --keep " + arg
+			return "Edits are still shared. To keep a local copy, run\nstowaway drop --keep " + arg
 		}
 		return ""
 	case s.kind == obsoleteLink:
@@ -101,11 +104,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			}
 		}
 		return message
-	case s.kind == externalLink && s.stored:
-		return hints.External + "\nCompare the versions with\nstowaway diff " + arg
-	case s.tree && s.kind == regularFile && s.stored:
-		return "Compare the entire directory before replacing either version.\nstowaway diff " + arg
-	case s.kind == regularFile && s.stored:
+	case s.stored && (s.kind == regularFile || s.kind == externalLink):
 		selector := ""
 		if s.otherStore || ctx.multipleStores {
 			if strings.HasPrefix(s.owner, "-") {
@@ -113,14 +112,20 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			}
 			selector = " -s " + output.Arg(s.owner)
 		}
+		command := "stowaway diff" + selector
+		if s.kind == externalLink {
+			return hints.External + "\nCompare the versions with\n" + command + " " + arg
+		}
+		if s.tree {
+			return "Compare the entire directory before replacing either version.\n" + command + " " + arg
+		}
 		if ctx.multipleStores || (s.otherStore && ctx.connected) {
-			command := "stowaway diff" + selector
 			if ctx.onePath {
 				command += " " + arg
 			}
 			return "Compare local and shared versions with\n" + command
 		}
-		if !ctx.detail || ctx.differentVersions || s.kind == externalLink {
+		if !ctx.detail || ctx.differentVersions {
 			store := ""
 			if s.otherStore {
 				store = s.owner
@@ -136,7 +141,7 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 	case ctx.multipleStores:
 		return "Run this command inside a directory that uses just one store.\nstowaway status"
 	case s.kind == missing && s.stored && s.tree:
-		return "Restore this directory with\nstowaway " + hints.PathArg(path)
+		return "Restore this directory with\nstowaway --restore-only " + hints.PathArg(path)
 	case s.kind == missing && s.stored:
 		if ctx.onePath {
 			return "Restore this file with\nstowaway " + hints.PathArg(path)

@@ -25,8 +25,9 @@ a symlink `target` and an inspection `error`. Use the file's store with
 When version control tracks a path or a file inside a directory, `trackedBy`
 identifies the version control system (for example, `"Git"`). A path can have
 both `"ignored": true` and `"trackedBy": "Git"` if an ignore rule was added
-later. A failed check is reported in `error`. Use `actions` to decide what
-to offer, even when `trackedBy` is absent.
+later. A link added to version control after sharing keeps `"type": "linked"`
+and reports `trackedBy`. You can still detach it. A failed check is reported
+in `error`. Use `actions` to decide what to offer.
 
 Treat actions as hints. Skip unknown actions and let the CLI verify each write.
 The `link` action maps to `stowaway <path>`, `unlink` to `stowaway drop <path>`
@@ -88,8 +89,13 @@ stowaway diff --json --literal -- .claude/commands
 ```
 
 The response contains a text `summary` from shared to local and an opaque
-`version` for both trees. An empty summary means they match. Replacing a
-directory affects the entire tree. Confirm that scope before writing.
+`version` for both trees. An empty summary means they match. For an external
+link, `target` is the link text used for this comparison. The boolean
+`sharedHasSymlinks` covers all links inside the shared folder, including
+unchanged and broken links. Before using
+`--replace-symlinks` to redirect a link with `--use-local`, require an explicit
+`false` if nested links must be preserved. Confirm the whole folder replacement
+before writing.
 
 After comparing, pass the returned token to
 `stowaway --json --use-local --expect TOKEN -- .env` to update the shared

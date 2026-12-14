@@ -195,6 +195,28 @@ def exercise(base):
             cli(a, "--dry-run", *args)
     assert not path.is_symlink() and (b / name).read_text() == "first\n"
 
+    # After the last link is dropped, diff must still select the store
+    # containing the directory or the external link's shared counterpart.
+    work = base / "detached"
+    work.mkdir()
+    (work / ".gitignore").write_text("*.local\n")
+    folder, link = work / "my settings.local", work / "-key.local"
+    folder.mkdir()
+    link.write_text("shared\n")
+    cli(work, "-s", "renamed", "--", folder.name + "/", link.name)
+    cli(work, "drop", "--keep", folder.name)
+    cli(work, "drop", "--", link.name)
+    (folder / "new-file").touch()
+    external = base / "external"
+    external.write_text("external edit\n")
+    link.symlink_to(external)
+    for path, change in ((folder, b"new-file"), (link, b"+external edit")):
+        report = cli(work, "status", "--", path.name).decode()
+        commands = [shlex.split(line.strip())[1:] for line in report.splitlines()
+                    if line.strip().startswith("stowaway diff ")]
+        assert len(commands) == 1 and commands[0][-1] == path.name, report
+        assert change in cli(work, *commands[0]), report
+
     # A metadata write must never silently discard fields from another format.
     metadata = base / "data/stowaway/.stowaway/state.json"
     original = metadata.read_text()

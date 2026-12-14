@@ -74,7 +74,7 @@ func TestNestedSymlinkProtection(t *testing.T) {
 	if err := policy.InstallTree(work, snap, stale, versionOfTree(t, snap), false); !errors.Is(err, ErrTreeSymlink) {
 		t.Fatalf("unexpected result for changed local tree: %v", err)
 	}
-	entries, err := policy.TreeEntries(work)
+	entries, _, err := policy.TreeEntries(work)
 	if err != nil || entries["nested/alias"].Digest != target {
 		t.Fatalf("link text not captured: %v", err)
 	}

@@ -206,6 +206,30 @@ def exercise(base):
     cli(a, "--", "drop")
     cli(a, "drop", "--", code=2)
     assert all((a / name).is_symlink() for name in ("statsu", "status", "drop"))
+
+    # Detaching the last link switches this subtree back to the default store.
+    cfg.write_text(original)
+    scope = a / "detached"
+    scope.mkdir()
+    kept = scope / ".env"
+    kept.write_text("shared")
+    cli(scope, "storage", "create", "dev")
+    cli(scope, "-s", "dev", ".env")
+    snapshot = kept.resolve()
+    cli(scope, "drop", ".env", "--keep")
+    kept.write_text("private")
+    fresh = scope / ".env.local"
+    fresh.write_text("new")
+    cli(scope, "--auto")
+    assert not kept.is_symlink() and kept.read_text() == "private"
+    assert fresh.is_symlink() and snapshot.read_text() == "shared"
+    peer_scope = b / "detached"
+    peer_scope.mkdir()
+    cli(peer_scope)
+    assert (peer_scope / ".env.local").is_symlink() and not (peer_scope / ".env").exists()
+    cli(scope, ".env")
+    assert kept.is_symlink() and kept.resolve() != snapshot
+
     cfg.write_text("invalid: [")
     assert cli(base, "config", "--print-defaults") == defaults
     assert cli(base, "config") == guide and cfg.read_text() == "invalid: ["

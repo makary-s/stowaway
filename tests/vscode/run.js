@@ -50,6 +50,7 @@ async function exercise() {
   fs.unlinkSync(folder.fsPath)
   await invoke('restore', vscode.Uri.file(root))
   assert.ok(fs.lstatSync(folder.fsPath).isSymbolicLink())
+  const sharedFolder = fs.realpathSync(folder.fsPath)
   await invoke('unlinkKeep', folder)
   assert.ok(fs.lstatSync(folder.fsPath).isDirectory())
   fs.writeFileSync(child, '{"changed":true}')
@@ -57,5 +58,26 @@ async function exercise() {
   const summary = vscode.window.activeTextEditor.document
   assert.equal(summary.uri.scheme, 'stowaway-shared')
   assert.match(summary.getText(), /settings\.json/)
+
+  // An external folder can be compared without authorizing removal of a
+  // nested link in the shared version.
+  const external = path.join(root, 'external')
+  fs.renameSync(folder.fsPath, external)
+  fs.symlinkSync(external, folder.fsPath)
+  const nested = path.join(sharedFolder, 'alias')
+  fs.symlinkSync('missing', nested)
+  await invoke('compare', folder)
+  const protectedSummary = vscode.window.activeTextEditor.document
+  assert.match(protectedSummary.getText(), /symbolic links/)
+  assert.match(protectedSummary.getText(), /alias/)
+  // Direct command calls must also stop before the replacement prompt.
+  await invoke('useLocal')
+  assert.equal(fs.readlinkSync(nested), 'missing')
+  assert.equal(fs.readlinkSync(folder.fsPath), external)
+  fs.unlinkSync(nested)
+  await invoke('compare', folder)
+  const cleanSummary = vscode.window.activeTextEditor.document.getText()
+  assert.match(cleanSummary, /settings\.json/)
+  assert.doesNotMatch(cleanSummary, /symbolic links/)
   fs.writeFileSync(path.join(root, '.passed'), 'Stowaway editor checks passed\n')
 }

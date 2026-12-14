@@ -139,13 +139,7 @@ func (a plan) checkVersion(expected, local, shared string) error {
 	if err != nil {
 		return err
 	}
-	// A concurrent editor can replace the snapshot by rename while we hash
-	// its previous inode through the backup link.
-	current, err := os.Lstat(a.snap)
-	if err != nil {
-		return err
-	}
-	if version != expected || !os.SameFile(before, current) || before.Size() != current.Size() || !before.ModTime().Equal(current.ModTime()) {
+	if version != expected || !unchanged(shared, before) {
 		return execution.ErrStale
 	}
 	return nil

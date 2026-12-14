@@ -29,7 +29,7 @@ function comparisons(context) {
   }
 
   function update() {
-    const actions = active()?.file.actions ?? []
+    const actions = active()?.actions ?? []
     commands.executeCommand('setContext', 'stowaway.canUseLocal', actions.includes('useLocal'))
     commands.executeCommand('setContext', 'stowaway.canUseShared', actions.includes('useShared'))
   }
@@ -53,8 +53,17 @@ function comparisons(context) {
   async function compare(cwd, file, local) {
     if (file.kind === 'directory') {
       const data = await run(cwd, ['diff', '--json', '--literal', ...storeFlag(file.store), '--', file.path])
-      if (!data.version || typeof data.summary !== 'string') throw new Error('Update Stowaway to compare folders.')
-      return { token: data.version, content: data.summary }
+      if (!data.version || typeof data.summary !== 'string' || typeof data.sharedHasSymlinks !== 'boolean') {
+        throw new Error('Invalid folder comparison. Check the Stowaway CLI.')
+      }
+      if (data.target !== file.target) throw new Error('The external link changed. Compare the folder again.')
+      // Redirecting the outer link requires --replace-symlinks, which also
+      // permits discarding links inside the shared folder.
+      if (data.sharedHasSymlinks) {
+        const reason = 'The shared folder contains symbolic links. Move them out of the folder and compare again to choose a version.'
+        return { actions: [], content: reason + '\n\n' + data.summary }
+      }
+      return { actions: file.actions, token: data.version, content: data.summary }
     }
     const data = await run(cwd, ['show', '--shared', '--json', ...storeFlag(file.store), '--', file.path])
     const buffer = await readFile(local.fsPath)
@@ -63,7 +72,7 @@ function comparisons(context) {
         doc.isDirty || doc.getText() !== text(buffer)) {
       throw new Error('Save or reload the local file, then compare again.')
     }
-    return { token: data.version, content: text(Buffer.from(data.content, 'base64')) }
+    return { actions: file.actions, token: data.version, content: text(Buffer.from(data.content, 'base64')) }
   }
 
   async function open(cwd, file, project) {

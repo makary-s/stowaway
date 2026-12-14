@@ -17,7 +17,7 @@ type Provider struct {
 	vcsName   string
 	protected []string
 	ignore    func() (ignoreConfig, error)
-	tracked   func(key string, fold bool) (*exec.Cmd, error)
+	tracked   func(root, key string, fold bool) (bool, error)
 	displayID func(string) string
 }
 
@@ -37,15 +37,12 @@ func externalProvider(dir string, m manifest, data []byte) Provider {
 			}
 			return rules, err
 		},
-		tracked: func(key string, _ bool) (*exec.Cmd, error) {
-			if len(m.Tracked) == 0 {
-				return nil, errNoTracking
-			}
+		tracked: func(root, key string, _ bool) (bool, error) {
 			program, err := pluginExecutable(dir, m.Tracked[0])
 			if err != nil {
-				return nil, err
+				return false, err
 			}
-			return exec.Command(program, append(m.Tracked[1:], key)...), nil
+			return runTracked(root, exec.Command(program, append(m.Tracked[1:], key)...))
 		},
 	}
 }

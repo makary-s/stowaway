@@ -141,17 +141,17 @@ func run(args []string, opts execution.Options) (int, error) {
 			continue
 		}
 		if info.IsDir() {
-			summary, version, e := directoryDiff(p.Paths, work, local, link, shared)
+			comparison, e := directoryDiff(p.Paths, work, local, link, shared)
 			if e != nil {
 				return 2, e
 			}
 			if opts.JSON {
-				return 0, execution.WriteJSON(map[string]any{"schemaVersion": 1, "summary": summary, "version": version})
+				return 0, execution.WriteJSON(comparison)
 			}
 			compared++
-			if summary != "" {
+			if comparison.Summary != "" {
 				output.Heading(path + "/")
-				output.Say(summary)
+				output.Say(comparison.Summary)
 				changed++
 			}
 			continue
@@ -213,32 +213,32 @@ func compare(path, shared, local string) (bool, error) {
 	return true, nil
 }
 
-func directoryDiff(policy filesystem.PathPolicy, work, local, link, shared string) (string, string, error) {
-	version := func() (string, error) {
-		left, e := policy.TreeVersion(local, true)
-		if e != nil {
-			return "", e
-		}
-		right, e := policy.TreeVersion(shared, true)
-		if e != nil {
-			return "", e
-		}
-		return execution.DirectoryVersion(work, local, link, shared, left, right), nil
-	}
-	before, err := version()
+type directoryComparison struct {
+	SchemaVersion     int    `json:"schemaVersion"`
+	Summary           string `json:"summary"`
+	Version           string `json:"version"`
+	SharedHasSymlinks bool   `json:"sharedHasSymlinks"`
+	Target            string `json:"target,omitempty"`
+}
+
+func directoryDiff(policy filesystem.PathPolicy, work, local, link, shared string) (*directoryComparison, error) {
+	diff, err := inspection.CompareTrees(policy, shared, local)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	summary, err := inspection.TreeSummary(policy, local, shared)
+	sharedVersion, err := policy.TreeVersion(shared, true)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	after, err := version()
+	localVersion, err := policy.TreeVersion(local, true)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	if after != before {
-		return "", "", execution.ErrStale
+	if sharedVersion != diff.BeforeVersion || localVersion != diff.AfterVersion {
+		return nil, execution.ErrStale
 	}
-	return summary, before, nil
+	return &directoryComparison{
+		SchemaVersion: 1, Summary: diff.Summary, Target: link, SharedHasSymlinks: diff.BeforeHasSymlinks,
+		Version: execution.DirectoryVersion(work, local, link, shared, localVersion, sharedVersion),
+	}, nil
 }

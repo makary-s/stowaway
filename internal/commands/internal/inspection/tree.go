@@ -3,6 +3,7 @@ package inspection
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -10,16 +11,22 @@ import (
 	"stowaway/internal/filesystem"
 )
 
-// TreeSummary describes changes from before to after, including empty paths.
-func TreeSummary(policy filesystem.PathPolicy, afterPath, beforePath string) (string, error) {
-	left, err := policy.TreeEntries(beforePath)
+type TreeComparison struct {
+	Summary, BeforeVersion, AfterVersion string
+	BeforeHasSymlinks                    bool
+}
+
+// CompareTrees describes changes from before to after, including empty paths.
+func CompareTrees(policy filesystem.PathPolicy, beforePath, afterPath string) (TreeComparison, error) {
+	left, beforeVersion, err := policy.TreeEntries(beforePath)
 	if err != nil {
-		return "", err
+		return TreeComparison{}, err
 	}
-	right, err := policy.TreeEntries(afterPath)
+	right, afterVersion, err := policy.TreeEntries(afterPath)
 	if err != nil {
-		return "", err
+		return TreeComparison{}, err
 	}
+	result := TreeComparison{BeforeVersion: beforeVersion, AfterVersion: afterVersion}
 	keys := slices.Collect(maps.Keys(left))
 	for key := range right {
 		if _, ok := left[key]; !ok {
@@ -31,6 +38,9 @@ func TreeSummary(policy filesystem.PathPolicy, afterPath, beforePath string) (st
 	for _, key := range keys {
 		before, was := left[key]
 		after, now := right[key]
+		if before.Mode&os.ModeSymlink != 0 {
+			result.BeforeHasSymlinks = true
+		}
 		if before == after && was == now {
 			continue
 		}
@@ -57,5 +67,6 @@ func TreeSummary(policy filesystem.PathPolicy, afterPath, beforePath string) (st
 			}
 		}
 	}
-	return out.String(), nil
+	result.Summary = out.String()
+	return result, nil
 }
