@@ -48,12 +48,21 @@ in the checkout intact.
 With `code` on your PATH, run `stowaway integrations install vscode`
 to download the most recently published stable extension, verify its SHA-256
 checksum and install it. Repeat to update independently of the Stowaway CLI.
+Without `code`, the same command prints a download link and
+[manual installation steps](../editors/vscode/README.md#manual-installation)
+for VS Code and compatible editors.
+
 For local builds, see the [extension guide](../editors/vscode/README.md#local-development).
 
 ## Uninstall
 
-If you installed the VS Code extension, run `stowaway integrations remove vscode`
-before uninstalling the CLI.
+Run `stowaway integrations remove git.worktree` in each repository where you
+enabled automatic restore. Remove each user-wide plugin hook once with
+`stowaway integrations remove <plugin>.worktree`, replacing `<plugin>` with
+the plugin name.
+
+Remove the extension with `stowaway integrations remove vscode` or from your
+editor's Extensions view before uninstalling the CLI.
 
 If you enabled [Bash reminders](../shell/README.md), run
 `stowaway integrations remove bash` first to remove the managed block.

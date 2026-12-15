@@ -17,7 +17,7 @@ type Options struct {
 	Expect                                      string
 	Report                                      *Report
 	Mode, Storage                               string
-	Auto, DryRun, Keep, Forget, Prune           bool
+	Discover, Yes, DryRun, Keep, Forget, Prune  bool
 	Quiet                                       bool
 }
 
@@ -120,8 +120,8 @@ func options(c *cobra.Command) (Options, error) {
 		}
 		seen[flag] = true
 		switch flag {
-		case "auto":
-			opts.Auto = true
+		case "yes":
+			opts.Yes = true
 		case "json":
 			opts.JSON = true
 		case "literal":

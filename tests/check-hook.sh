@@ -96,7 +96,7 @@ rm key.local
 prompt '2 missing files'
 git remote add origin https://example.invalid/another/project
 builtin cd ..
-prompt
+prompt '2 missing files'
 git remote remove origin
 builtin cd app
 prompt '2 missing files'

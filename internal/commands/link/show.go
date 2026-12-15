@@ -15,7 +15,6 @@ import (
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/filesystem"
-	"stowaway/internal/worktree"
 )
 
 func NewShow(code *int) *cobra.Command {
@@ -32,7 +31,7 @@ func show(args []string, opts execution.Options) (int, error) {
 	if opts.Mode != "shared" {
 		return 2, errors.New("Choose the shared version with stowaway show --shared <file>.")
 	}
-	p, err := worktree.Load(false)
+	p, err := execution.Inspect(false)
 	if err != nil {
 		return 2, err
 	}

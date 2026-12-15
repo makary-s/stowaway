@@ -27,16 +27,16 @@ test "$("$binary" first.local)" = '1 file is already linked'
 "$binary" drop first.local
 explicit=$("$binary" -s default --dry-run)
 grep -Fx "Would link to store 'default' (1)" <<< "$explicit"
-preview=$("$binary" --auto --dry-run)
+preview=$("$binary" init --dry-run)
 grep -Fx 'Would link (1)' <<< "$preview"
 grep -Fx 'Would change 1 · Unchanged 2 · Failed 0' <<< "$preview"
-mixed=$("$binary" --auto)
+mixed=$("$binary" init)
 grep -Fx 'Changed 1 · Unchanged 2 · Failed 0' <<< "$mixed"
 grep -F 'first.local' <<< "$mixed"
 if grep -E 'service/|Already linked' <<< "$preview$mixed"; then exit 1; fi
-test "$("$binary" --auto)" = 'All 3 files are already linked'
+test "$("$binary" init)" = 'All 3 files are already linked'
 "$binary" drop --keep first.local
-kept=$("$binary" --auto)
+kept=$("$binary" init)
 grep -F 'Local files kept' <<< "$kept"
 grep -F 'first.local' <<< "$kept"
 "$binary" storage create dev

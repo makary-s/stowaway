@@ -37,7 +37,7 @@ default_env=$(readlink .env)
 cmp .env "$scratch/baseline"
 cd "$scratch/b/project/src"
 printf 'local only' > .env
-s --auto
+s init
 test ! -L .env
 fails s .env
 test "$(cat .env)" = 'local only'
@@ -62,7 +62,7 @@ s drop --keep .env
 test ! -L .env
 echo 'independent' > .env
 fails s .env
-s --auto
+s init
 test "$(cat .env)" = independent
 s diff .env > "$scratch/changes"
 grep -F -- '-changed' "$scratch/changes"
@@ -74,7 +74,7 @@ test "$(cat "$default_env")" = independent
 s drop .env
 test ! -L .env
 test ! -e .env
-s --auto
+s init
 test -L .env
 s storage clone default dev
 s storage rename dev playground
@@ -88,7 +88,7 @@ s extra.local
 cd "$scratch/a/project/src"
 s storage switch dev
 test ! -e extra.local
-s --auto
+s init
 test -L extra.local
 # Deliberately mix storage targets using only our fixture links.
 old_env=$(readlink "$scratch/b/project/src/.env")
@@ -126,7 +126,7 @@ test ! -e "$active_extra"
   ln -s "$active_extra" wrong-key.local
   s status --issues --quiet
   s status extra.local | grep 'Broken link'
-  s --auto > "$scratch/report"
+  s init > "$scratch/report"
   grep -F -- 'stowaway --prune' "$scratch/report"
   s --prune --dry-run
   test -L extra.local
@@ -152,7 +152,7 @@ s edge/key.local
 mv edge edge-original
 mkdir outside
 ln -s outside edge
-fails s --auto
+fails s init
 test ! -e outside/key.local
 rm edge
 mv edge-original edge

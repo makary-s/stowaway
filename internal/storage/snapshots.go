@@ -11,7 +11,28 @@ import (
 	"stowaway/internal/filesystem"
 )
 
+// A preflight sees the union without creating files or changing old targets.
+func (p *Catalog) collectKeys(read func(*Catalog) ([]string, error)) ([]string, error) {
+	keys, err := read(p)
+	if err != nil || p.other == nil {
+		return keys, err
+	}
+	more, err := read(p.other)
+	if err != nil {
+		return nil, err
+	}
+	keys = append(keys, more...)
+	slices.Sort(keys)
+	return slices.Compact(keys), nil
+}
+
 func (p *Catalog) Keys(name string) ([]string, error) {
+	return p.collectKeys(func(project *Catalog) ([]string, error) {
+		return project.keys(name)
+	})
+}
+
+func (p *Catalog) keys(name string) ([]string, error) {
 	store, err := p.StoreDir(name)
 	if err != nil {
 		return nil, err
@@ -25,7 +46,7 @@ func (p *Catalog) Keys(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := p.DirectoryKeys(name)
+	keys, err := p.directoryKeys(name, true, p.scope)
 	if err != nil {
 		return nil, err
 	}
@@ -89,22 +110,42 @@ func (p *Catalog) SnapshotPath(store, key string, create bool) (string, error) {
 	if err = filesystem.ValidKey(key); err != nil {
 		return "", err
 	}
-	if live, err := p.IsDirectory(store, key); err != nil {
-		return "", err
-	} else if live {
-		return filepath.Join(p.directorySlot(p.ids[store], key), "content"), nil
+	if path, err := p.liveDirectory(store, key); err != nil || path != "" {
+		return path, err
 	}
 	if create {
 		if err := p.CheckFile(key); err != nil {
 			return "", err
 		}
 	}
-	return filesystem.CheckedPath(dir, filepath.Join(p.project, key), create)
+	path, err := filesystem.CheckedPath(dir, filepath.Join(p.project, key), create)
+	if create || err != nil || p.other == nil {
+		return path, err
+	}
+	if info, err := filesystem.Entry(path); err != nil || info != nil {
+		return path, err
+	}
+	other, err := filesystem.CheckedPath(dir, filepath.Join(p.other.project, key), false)
+	if err != nil {
+		return "", err
+	}
+	if info, err := filesystem.Entry(other); err != nil || info != nil {
+		return other, err
+	}
+	return path, nil
 }
 
 func (p *Catalog) SnapshotOwner(normalized, key string) (string, error) {
+	if !filepath.IsAbs(normalized) || filepath.Clean(normalized) != normalized {
+		return "", nil
+	}
+	normalized, err := p.CanonicalTarget(normalized)
+	if err != nil {
+		return "", err
+	}
 	for id, name := range p.names {
-		if normalized == filepath.Join(p.directorySlot(id, key), "content") {
+		if normalized == filepath.Join(p.directorySlot(id, key), "content") ||
+			p.other != nil && normalized == filepath.Join(p.other.directorySlot(id, key), "content") {
 			if live, err := p.IsDirectory(name, key); err != nil {
 				return "", err
 			} else if live {
@@ -112,11 +153,18 @@ func (p *Catalog) SnapshotOwner(normalized, key string) (string, error) {
 			}
 			return "", nil
 		}
-		if normalized != filepath.Join(p.directory, id, p.project, key) {
+		if normalized != filepath.Join(p.directory, id, p.project, key) &&
+			(p.other == nil || normalized != filepath.Join(p.directory, id, p.other.project, key)) {
 			continue
 		}
 		if err := filesystem.CheckDirectories(p.directory, filepath.Dir(normalized)); err != nil {
 			return "", err
+		}
+		if p.other != nil {
+			normalized, err = p.SnapshotPath(name, key, false)
+			if err != nil {
+				return "", err
+			}
 		}
 		snapshot, err := filesystem.Entry(normalized)
 		if err != nil {

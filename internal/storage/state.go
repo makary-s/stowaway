@@ -21,6 +21,8 @@ type Catalog struct {
 	state                     storageState
 	ids, names                map[string]string
 	directoryIndex            map[string][]string
+	identity                  projectIndex
+	other                     *Catalog // second project visible during merge preflight
 }
 
 func Open(directory, scope, projectID string) (*Catalog, error) {
@@ -122,11 +124,16 @@ func (p *Catalog) Reload() error {
 	}
 	p.state, p.ids, p.names = state, ids, names
 	p.directoryIndex = nil
-	return nil
+	p.other = nil
+	return p.loadIndex()
 }
 
 func (p *Catalog) save() error {
-	data, err := json.Marshal(p.state)
+	return p.saveJSON("state.json", p.state)
+}
+
+func (p *Catalog) saveJSON(name string, value any) error {
+	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
@@ -142,7 +149,7 @@ func (p *Catalog) save() error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(p.meta, "state.json"))
+	return os.Rename(f.Name(), filepath.Join(p.meta, name))
 }
 
 func (p *Catalog) StoreNames() []string { return slices.Sorted(maps.Keys(p.ids)) }

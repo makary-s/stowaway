@@ -80,5 +80,9 @@ test "$(cat "$HOME/.local/share/stowaway/file")" = data
 test "$(cat "$HOME/.bashrc")" = startup
 test -z "$(find "$HOME/.local/bin" -name '.stowaway-install.*')"
 
-# Fail before contacting GitHub when VS Code is missing.
-if PATH="$scratch/bin" "$ASSETS/$asset" integrations install vscode; then exit 1; fi
+# Without code or network access, keep the manual installation instructions usable.
+if PATH="$scratch/bin" HTTPS_PROXY=http://127.0.0.1:0 NO_PROXY= no_proxy= \
+    "$ASSETS/$asset" integrations install vscode 2> manual; then exit 1; fi
+grep -F 'https://github.com/makary-s/stowaway/releases' manual
+grep -F 'stowaway.vsix' manual
+test ! -e "$HOME/.config/stowaway/answered/vscode"

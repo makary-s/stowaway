@@ -38,7 +38,7 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 	}
 	keys = append(keys, slices.Collect(maps.Keys(broken))...)
 	var fresh map[string]bool
-	if opts.Auto {
+	if opts.Discover {
 		if len(p.DefaultLinks) == 0 && !opts.JSON {
 			output.Hint("No default patterns configured. Check your settings with\nstowaway config")
 		}
@@ -250,7 +250,7 @@ func defaultCandidates(p *worktree.Tree, keys []string, store string) (map[strin
 		known[key] = true
 	}
 	// After drop --keep the last link to a store may be gone. A private
-	// copy must not become a new share when --auto selects another store.
+	// copy must not become a new share when init selects another store.
 	for _, name := range p.Storage.StoreNames() {
 		if name == store {
 			continue

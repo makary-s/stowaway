@@ -57,7 +57,7 @@ def exercise(base):
     cli(b, "status", "--type", "local", "--issues", "--quiet", code=1)
     assert b"No files match" in cli(b, "status", "--type", "broken")
     cli(b, "status", "--type", "typo", code=2)
-    preview = cli(b, "--auto", "--dry-run")
+    preview = cli(b, "init", "--dry-run")
     assert b"--replace-symlinks" in preview
     assert b"+local" in cli(b, "diff", "services/*/key.local")
     assert b"+local" in cli(b, "diff")
@@ -110,14 +110,14 @@ def exercise(base):
     x.chmod(0o600)
     cli(a, x.name)
     cli(b, "status", "--issues", "--quiet")
-    cli(b, "--auto")
+    cli(b, "init")
     assert x.resolve() == y.resolve() and y.read_bytes() == b"one\x00two"
     cli(b, "status", "--issues", "--quiet", code=1)
     y.write_bytes(b"both")
     cli(b, "drop", "--keep", y.name)
     assert not y.is_symlink() and x.read_bytes() == y.read_bytes() == b"both"
     assert y.stat().st_mode & 0o777 == 0o600
-    cli(b, "--auto")
+    cli(b, "init")
     assert not y.is_symlink()
     assert b"Local" in cli(b, "status")
     cli(b, "status", "--issues", "--quiet", code=1)

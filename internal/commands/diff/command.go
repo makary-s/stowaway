@@ -15,7 +15,6 @@ import (
 	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
-	"stowaway/internal/worktree"
 )
 
 func New(code *int) *cobra.Command {
@@ -25,7 +24,7 @@ func New(code *int) *cobra.Command {
 	c.Flags().Bool("literal", false, "Treat the path literally")
 	c.Long = `Compare shared and local versions. A directory shows changes by path. Select a file inside it for a text diff. Without paths, compare all local copies under this directory.
 
-External links are followed to regular files. The output may show secrets. Nothing is changed.`
+External links are followed to regular files. The output may show secrets. Working files stay unchanged. Git identity metadata may be recorded.`
 	c.Example = "stowaway diff 'services/*/.env'"
 	return c
 }
@@ -34,7 +33,7 @@ func run(args []string, opts execution.Options) (int, error) {
 	if opts.JSON && len(args) != 1 {
 		return 2, errors.New("Choose one directory for diff --json.")
 	}
-	p, err := worktree.Load(false)
+	p, err := execution.Inspect(false)
 	if err != nil {
 		return 2, err
 	}

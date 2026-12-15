@@ -86,18 +86,43 @@ func (p *Catalog) directoryKeys(name string, live bool, scope string) ([]string,
 }
 
 func (p *Catalog) DirectoryKeys(name string) ([]string, error) {
-	return p.directoryKeys(name, true, p.scope)
+	return p.collectKeys(func(project *Catalog) ([]string, error) {
+		return project.directoryKeys(name, true, p.scope)
+	})
 }
 
 func (p *Catalog) MissingDirectoryKeys(name string) ([]string, error) {
-	return p.directoryKeys(name, false, p.scope)
+	keys, err := p.collectKeys(func(project *Catalog) ([]string, error) {
+		return project.directoryKeys(name, false, p.scope)
+	})
+	if err != nil || p.other == nil || len(keys) == 0 {
+		return keys, err
+	}
+	live, err := p.DirectoryKeys(name)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(keys, func(key string) bool {
+		_, found := slices.BinarySearch(live, key)
+		return found
+	}), nil
 }
 
 // BrokenDirectoryOwner requires both an exact link target and a surviving,
 // valid record. Losing access to the store is not evidence of deletion.
 func (p *Catalog) BrokenDirectoryOwner(target, key string) (string, error) {
+	if !filepath.IsAbs(target) || filepath.Clean(target) != target {
+		return "", nil
+	}
+	target, err := p.CanonicalTarget(target)
+	if err != nil {
+		return "", err
+	}
 	for id, name := range p.names {
 		slot := p.directorySlot(id, key)
+		if p.other != nil && target != filepath.Join(slot, "content") {
+			slot = p.other.directorySlot(id, key)
+		}
 		if target != filepath.Join(slot, "content") {
 			continue
 		}
@@ -107,6 +132,11 @@ func (p *Catalog) BrokenDirectoryOwner(target, key string) (string, error) {
 		if _, live, err := readDirectorySlot(slot); err != nil {
 			return "", fmt.Errorf("Cannot check storage for %s. Verify the store is mounted: %w", key, err)
 		} else if !live {
+			if p.other != nil {
+				if present, err := p.IsDirectory(name, key); err != nil || present {
+					return "", err
+				}
+			}
 			return name, nil
 		}
 	}
@@ -114,19 +144,32 @@ func (p *Catalog) BrokenDirectoryOwner(target, key string) (string, error) {
 }
 
 func (p *Catalog) IsDirectory(name, key string) (bool, error) {
+	path, err := p.liveDirectory(name, key)
+	return path != "", err
+}
+
+func (p *Catalog) liveDirectory(name, key string) (string, error) {
 	id, ok := p.ids[name]
 	if !ok {
-		return false, p.unknownStore(name)
+		return "", p.unknownStore(name)
 	}
 	slot := p.directorySlot(id, key)
 	if err := filesystem.CheckDirectories(p.directory, slot); err != nil {
-		return false, err
+		return "", err
 	}
-	if info, err := filesystem.Entry(slot); err != nil || info == nil {
-		return false, err
+	if info, err := filesystem.Entry(slot); err != nil {
+		return "", err
+	} else if info != nil {
+		if _, live, err := readDirectorySlot(slot); err != nil {
+			return "", err
+		} else if live {
+			return filepath.Join(slot, "content"), nil
+		}
 	}
-	_, live, err := readDirectorySlot(slot)
-	return live, err
+	if p.other != nil {
+		return p.other.liveDirectory(name, key)
+	}
+	return "", nil
 }
 
 // DirectoryOwner finds a strict ancestor, even outside the command's scope.
@@ -179,6 +222,11 @@ func (p *Catalog) directoryConflict(name, key string, directory bool) (string, e
 // An independent object must not hide objects in this store or another
 // store. A directory can have a separate version at the same key in each.
 func (p *Catalog) checkOverlap(key string, directory bool) error {
+	if p.other != nil {
+		if err := p.other.checkOverlap(key, directory); err != nil {
+			return err
+		}
+	}
 	if parent, err := p.DirectoryOwner(key); err != nil {
 		return err
 	} else if parent != "" {
@@ -231,6 +279,11 @@ func (p *Catalog) DirectoryPath(name, key string, create bool) (string, error) {
 	if err := p.checkOverlap(key, true); err != nil {
 		return "", err
 	}
+	if !create && p.other != nil {
+		if path, err := p.liveDirectory(name, key); err != nil || path != "" {
+			return path, err
+		}
+	}
 	slot := p.directorySlot(id, key)
 	if err := filesystem.CheckDirectories(p.directory, slot); err != nil {
 		return "", err
@@ -269,11 +322,19 @@ func prepareDirectorySlot(slot, key string) error {
 // Clone all projects, excluding deleted objects and private staging paths.
 // The target store is not registered until all copies succeed.
 func (p *Catalog) cloneDirectories(name, id string) error {
-	projects, err := os.ReadDir(p.directoryRoot(p.ids[name]))
+	root := p.directoryRoot(p.ids[name])
+	projects, err := os.ReadDir(root)
 	if err != nil {
 		return err
 	}
 	for _, project := range projects {
+		if project.Type()&os.ModeSymlink != 0 {
+			if target, err := p.aliasTarget(root, project.Name()); err != nil {
+				return err
+			} else if target != "" {
+				continue
+			}
+		}
 		if !project.IsDir() {
 			return fmt.Errorf("Invalid directory store entry: %s", project.Name())
 		}

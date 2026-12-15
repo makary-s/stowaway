@@ -43,7 +43,7 @@ func (p *Catalog) Create(name, original string) error {
 		if err != nil {
 			return err
 		}
-		if err := copyStoreTree(source, target); err != nil {
+		if err := p.copyStoreTree(source, target); err != nil {
 			return err
 		}
 		root := p.directoryRoot(p.ids[original])
@@ -112,7 +112,7 @@ func (p *Catalog) SetDefault(name string) error {
 	return p.save()
 }
 
-func copyStoreTree(from, to string) error {
+func (p *Catalog) copyStoreTree(from, to string) error {
 	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 		if path == from && os.IsNotExist(err) {
 			return nil
@@ -126,6 +126,11 @@ func copyStoreTree(from, to string) error {
 		rel, err := filepath.Rel(from, path)
 		if err != nil {
 			return err
+		}
+		if d.Type()&os.ModeSymlink != 0 && filepath.Dir(path) == from {
+			if id, err := p.aliasTarget(from, rel); err != nil || id != "" {
+				return err
+			}
 		}
 		target := filepath.Join(to, rel)
 		if d.IsDir() {

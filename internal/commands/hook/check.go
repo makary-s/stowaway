@@ -9,7 +9,6 @@ import (
 
 	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/project"
-	"stowaway/internal/storage"
 	"stowaway/internal/worktree"
 )
 
@@ -36,11 +35,13 @@ func Check() error {
 		if next.Context.Repository != previous.Context.Repository || next.Context.Provider != previous.Context.Provider || next.Context.Watch != previous.Context.Watch || next.Seen == nil {
 			next.Seen = map[string]string{}
 		}
-		catalog, err := storage.Open(cfg.Directory, cfg.Scope, cfg.Project)
+		tree, err := worktree.Open(cfg, worktree.Inspect)
 		if err != nil {
 			return err
 		}
-		message, err = next.reminder(&worktree.Tree{Config: cfg, Storage: catalog})
+		if !tree.Storage.MergeNeeded() {
+			message, err = next.reminder(tree)
+		}
 		if err != nil {
 			return err
 		}

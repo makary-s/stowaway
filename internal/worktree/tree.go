@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,16 +17,70 @@ type Tree struct {
 	Storage *storage.Catalog
 }
 
-func Load(needRules bool) (*Tree, error) {
+type Access int
+
+const (
+	Inspect Access = iota
+	Preview
+	Change
+	CatalogOnly
+)
+
+func Mutation(dryRun bool) Access {
+	if dryRun {
+		return Preview
+	}
+	return Change
+}
+
+func Load(needRules bool, access Access) (*Tree, error) {
 	config, err := project.Load(needRules)
 	if err != nil {
 		return nil, err
 	}
+	return Open(config, access)
+}
+
+func Open(config *project.Config, access Access) (*Tree, error) {
 	catalog, err := storage.Open(config.Directory, config.Scope, config.Project)
 	if err != nil {
 		return nil, err
 	}
-	return &Tree{Config: config, Storage: catalog}, nil
+	t := &Tree{Config: config, Storage: catalog}
+	uuid, origin, common, err := config.GitIdentity(false)
+	if err != nil {
+		return nil, err
+	}
+	if access != CatalogOnly && catalog.AffectedByMerge(uuid, origin, common) {
+		if access != Change || common == "" {
+			return nil, errors.New("unfinished project merge. Run stowaway to resume")
+		}
+		lock, err := catalog.Lock()
+		if err != nil {
+			return nil, err
+		}
+		defer lock.Close()
+		if err = catalog.Reload(); err != nil {
+			return nil, err
+		}
+		if catalog.AffectedByMerge(uuid, origin, common) {
+			if err = catalog.ResumeMerge(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if common != "" && access != CatalogOnly {
+		if err := catalog.ResolveGit(uuid, origin, common); err != nil {
+			return nil, err
+		}
+		t.Project = catalog.ProjectID()
+		if access != Inspect && catalog.MergeNeeded() {
+			if err := catalog.CheckMerge(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return t, nil
 }
 
 func (p *Tree) LinkedStore(key string) (string, error) {

@@ -37,6 +37,7 @@ func ScopedPaths(scope string, keys []string) []string {
 }
 
 func Interactive() bool { return terminal(os.Stdout) }
+func CanPrompt() bool   { return Interactive() && terminal(os.Stdin) }
 
 func terminal(out *os.File) bool {
 	_, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
@@ -141,12 +142,14 @@ func Prose(message string) { Say(wrap(os.Stdout, message, 0, false)) }
 
 func Indented(message string) { Say("  " + wrap(os.Stdout, message, 2, false)) }
 
-// Put suggested commands on their own line at the call site. Only wrap prose:
-// inserting a newline into a quoted shell argument would change its value.
+// Put suggested commands and URLs on their own lines so they stay copyable.
 func wrap(out *os.File, message string, indent int, commands bool) string {
 	lines := strings.Split(message, "\n")
 	size, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
 	for i, line := range lines {
+		if commands && strings.HasPrefix(strings.TrimSpace(line), "https://") {
+			continue
+		}
 		if commands && (line == "stowaway" || strings.HasPrefix(line, "stowaway ")) {
 			if i > 0 && lines[i-1] == "Example" {
 				lines[i] = exampleBlock(out, "", line, indent)

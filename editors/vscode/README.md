@@ -17,13 +17,26 @@ path in your user settings. Only trusted, filesystem-backed folders are supporte
 stowaway integrations install vscode
 ```
 
-This installs the latest stable extension from GitHub Releases. Make sure the
-`code` command is on your PATH. If needed, run
-**Shell Command: Install 'code' command in PATH** in the Command Palette
-and reopen the terminal. Reload any open VS Code window after installation.
+With `code` on your PATH, this installs the latest stable extension from GitHub
+Releases. Reload any open VS Code window after installation. To add `code` to
+your PATH on macOS, run **Shell Command: Install 'code' command in PATH** in
+the Command Palette and reopen the terminal.
 
 Run `stowaway integrations` to check the installed version. To uninstall the
 extension without changing shared files, run `stowaway integrations remove vscode`.
+
+### Manual installation
+
+If `code` is missing from your PATH, `stowaway integrations install vscode`
+prints a download link. To use another compatible editor, follow these steps
+directly, even if VS Code is installed.
+
+1. Download `stowaway.vsix` from the latest stable **VS Code** release on
+   [GitHub](https://github.com/makary-s/stowaway/releases).
+2. In your editor's Command Palette, run **Extensions: Install from VSIX...**
+   and select the downloaded file.
+
+Use your editor's Extensions view to check or remove a manual installation.
 
 ## Daily use
 

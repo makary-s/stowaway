@@ -11,6 +11,8 @@ import (
 	"stowaway/internal/filesystem"
 )
 
+var ErrBusy = errors.New("Storage is locked by another writer. Wait for it to finish, then retry. Leave writer.lock in place.")
+
 func (p *Catalog) Lock() (*os.File, error) {
 	if err := filesystem.CheckDirectories(p.directory, p.meta); err != nil {
 		return nil, err
@@ -34,7 +36,7 @@ func (p *Catalog) Lock() (*os.File, error) {
 	if err != nil {
 		f.Close()
 		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, errors.New("Storage is locked by another writer. Wait for it to finish, then retry. Leave writer.lock in place.")
+			return nil, ErrBusy
 		}
 		return nil, err
 	}

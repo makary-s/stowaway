@@ -24,8 +24,17 @@ type Config struct {
 	Paths                           filesystem.PathPolicy
 	newConfig                       string
 	provider                        Provider
+	repository                      Repository
 	fold                            bool
 }
+
+// A first installation can assign a UUID while init is prompting.
+func (c *Config) SameRepository(next *Config) bool {
+	a, b := c.repository, next.repository
+	return a.ID == b.ID && a.GitCommon == b.GitCommon && (a.GitUUID == "" || a.GitUUID == b.GitUUID)
+}
+
+func (c *Config) PluginName() string { return c.provider.Name }
 
 // YAML decoding into []string silently converts numbers and booleans.
 // Preserve the resolver and ignore contracts even when a value looks like a path.
@@ -64,6 +73,9 @@ type Repository struct {
 	ID         string `json:"id"`
 	Root       string `json:"root"`
 	IgnoreCase bool   `json:"ignoreCase,omitempty"`
+	// The Bash session caches these alongside ID until Git's shared config changes.
+	GitCommon string `json:"gitCommon,omitempty"`
+	GitUUID   string `json:"gitUUID,omitempty"`
 }
 
 func xdgDir(key, fallback string) string {
@@ -96,6 +108,10 @@ func ConfigPath() (string, error) {
 
 // Resolve identifies the project before any optional ignore commands run.
 func Resolve(lookup Lookup) (*Config, error) {
+	return resolve(lookup, "")
+}
+
+func resolve(lookup Lookup, source string) (*Config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -116,6 +132,9 @@ func Resolve(lookup Lookup) (*Config, error) {
 	cfg, err := parseConfig(data)
 	if err != nil {
 		return nil, err
+	}
+	if source != "" && !cfg.enabled(source) {
+		return nil, nil
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -171,14 +190,22 @@ func Resolve(lookup Lookup) (*Config, error) {
 	return &Config{
 		newConfig: newConfig, DefaultLinks: cfg.DefaultLinks, Root: root, Scope: scope,
 		Project: projectComponent(repo.ID), Directory: directory, DisplayID: displayID,
-		provider: provider, VCSName: vcsName, fold: repo.IgnoreCase, Paths: provider.protected,
+		provider: provider, repository: repo, VCSName: vcsName, fold: repo.IgnoreCase, Paths: provider.protected,
 	}, nil
 }
 
 func (c *Config) LoadRules() error {
+	return c.loadRules(false)
+}
+
+func (c *Config) loadRules(automatic bool) error {
 	ignore, err := c.provider.ignore()
 	if err != nil {
 		return err
+	}
+	if automatic && c.provider.Name == "git" && len(ignore.Command) != 0 {
+		// A user-configured command can run a script supplied by the new checkout.
+		return errors.New("automatic restore skipped because Git uses ignore.command. Review it before running stowaway")
 	}
 	ignored, err := selection.New(c.Root, ignore.Files, ignore.Command, c.fold)
 	if err != nil {

@@ -78,7 +78,7 @@ grep -A2 -F '── shop-api' <<< "$report" | grep -F '! expected.local · Missi
 grep -A2 -F '── shop-api' <<< "$report" | grep -F '✓ two.local · secrets'
 (cd "$scratch/other/apps/shop-api" && s drop --forget unexpected.local)
 (cd "$scratch/one/apps/shop-api" && s drop --forget expected.local)
-fails s --auto
+fails s init
 fails s -s dev
 test "$(cat shop/one.local)" = left
 test "$(cat shop-api/two.local)" = right

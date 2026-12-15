@@ -28,7 +28,7 @@ def scenario(base):
     for name in ("external-replace.local", "external-same.local", "regular-replace.local"):
         (work / name).write_bytes(old)
     cli(work, "*.local")
-    cli(peer, "--auto")
+    cli(peer, "init")
     source = external / "source"
     source.write_bytes(new)
     same = external / "same"

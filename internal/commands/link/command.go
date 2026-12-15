@@ -17,7 +17,6 @@ import (
 )
 
 func AddFlags(c *cobra.Command) {
-	c.Flags().Bool("auto", false, "Share ignored paths selected by your config")
 	execution.StorageFlag(c)
 	execution.JSONFlag(c)
 	c.Flags().Bool("replace-symlinks", false, "Allow replacing external links, even inside folders")
@@ -31,12 +30,6 @@ func AddFlags(c *cobra.Command) {
 }
 
 func Validate(args []string, opts execution.Options) error {
-	if opts.Auto && len(args) > 0 {
-		return errors.New("Choose either explicit paths or --auto.\n  To share one file\nstowaway .env\nTo share automatically\nstowaway --auto")
-	}
-	if opts.Auto && (opts.Storage != "" || opts.Prune || opts.Mode != "" || opts.ReplaceSymlinks || opts.Literal || opts.RestoreOnly || opts.Expect != "") {
-		return errors.New("Use --auto on its own or with --dry-run and --json.")
-	}
 	if opts.Mode != "" && len(args) == 0 {
 		return errors.New("Choose a path or a quoted glob with --use-local or --use-shared.")
 	}
@@ -61,6 +54,7 @@ func Validate(args []string, opts execution.Options) error {
 }
 
 func Run(p *worktree.Tree, args []string, opts execution.Options, showIssues bool) (int, error) {
+	execution.PreviewMerge(p, opts)
 	opts.Literal = opts.Literal || opts.RestoreOnly || opts.Expect != ""
 	if !opts.DryRun {
 		if err := p.EnsureConfig(); err != nil {
@@ -143,16 +137,19 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 			break
 		}
 	}
-	var shared string
+	var shared []string
 	var directories []string
 	if source != "" {
 		dir, err := p.Storage.StoreDir(source)
 		if err != nil {
 			return nil, nil, "", err
 		}
-		shared = filepath.Join(dir, p.Project, p.Scope)
-		if err := filesystem.CheckDirectories(dir, shared); err != nil {
-			return nil, nil, "", err
+		for _, project := range p.Storage.ProjectIDs() {
+			path := filepath.Join(dir, project, p.Scope)
+			if err := filesystem.CheckDirectories(dir, path); err != nil {
+				return nil, nil, "", err
+			}
+			shared = append(shared, path)
 		}
 		directories, err = p.Storage.DirectoryKeys(source)
 		if err != nil {

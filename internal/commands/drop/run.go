@@ -114,8 +114,20 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 	if err != nil {
 		return none, err
 	}
+	var previous string
+	if owner != "" {
+		previous, err = os.Readlink(work)
+		if err != nil {
+			return none, err
+		}
+		if current, err := p.LinkedStore(key); err != nil {
+			return none, err
+		} else if current != owner {
+			return none, errUnlinked
+		}
+	}
 	if dir {
-		return updateDirectory(p.Paths, work, snap, store, local, owner != "", opts)
+		return updateDirectory(p.Paths, work, snap, store, local, previous, opts)
 	}
 	r := result{store: store, linked: owner != "", keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun}
 	kept := ""
@@ -123,17 +135,6 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 		kept = work
 	}
 	if owner != "" {
-		previous, err := os.Readlink(work)
-		if err != nil {
-			return none, err
-		}
-		current, err := p.LinkedStore(key)
-		if err != nil {
-			return none, err
-		}
-		if current != owner {
-			return none, errUnlinked
-		}
 		if !opts.DryRun {
 			if opts.Keep {
 				err = filesystem.Materialize(snap, work, previous)
@@ -175,7 +176,8 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 	return r, nil
 }
 
-func updateDirectory(policy filesystem.PathPolicy, work, snap, store string, local os.FileInfo, linked bool, opts execution.Options) (result, error) {
+func updateDirectory(policy filesystem.PathPolicy, work, snap, store string, local os.FileInfo, previous string, opts execution.Options) (result, error) {
+	linked := previous != ""
 	r := result{store: store, linked: linked, keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun, directory: true}
 	if !linked && local != nil && !local.IsDir() {
 		return result{}, errUnlinked
@@ -202,9 +204,9 @@ func updateDirectory(policy filesystem.PathPolicy, work, snap, store string, loc
 	}
 	if linked {
 		if opts.Keep {
-			err = policy.MaterializeTree(work, snap, snap)
+			err = policy.MaterializeTree(work, snap, previous)
 		} else {
-			err = filesystem.Unlink(work, snap)
+			err = filesystem.Unlink(work, previous)
 		}
 		if err != nil {
 			return result{}, err

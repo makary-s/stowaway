@@ -49,7 +49,7 @@ run `go run ./editors > /tmp/stowaway.vsix`.
    shared. “Regular file” only describes the filesystem entry.
 3. **Reveal detail as needed.** Keep the first screen short. Show how to
    start with `.env`, restore it elsewhere and check the result. Put examples,
-   scope and overwrite warnings in command help. Keep technical details in the [guides](README.md#guides).
+   scope and overwrite warnings in command help. Keep technical details in the [guides](README.md#explore-more).
 4. **Give a way forward.** Explain the cause and the next safe step. If two
    versions differ, explain how to keep either one. Never suggest a blind
    retry or present `--force` as a general fix.
@@ -112,7 +112,7 @@ the editor checks on the contents of the actual package.
 ## Checking the experience
 
 Use disposable working copies and isolated config and data directories.
-Start with an empty store. Run `stowaway --auto --dry-run` to preview matches,
+Start with an empty store. Run `stowaway init --dry-run` to preview matches,
 share an ignored `.env` and restore it elsewhere. Run `stowaway drop .env --keep`,
 edit it and try to reconnect. Can you tell which version is safe and how
 to proceed? After reconnecting, try `stowaway drop .env --keep --forget`

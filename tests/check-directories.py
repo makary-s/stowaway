@@ -99,14 +99,14 @@ def exercise(base):
     cfg = base / "config/stowaway/stowaway.yaml"
     cfg.write_text('default_links: ["**/.auto/item", "**/.auto/", "cache/"]\n')
     (a / "cache/sub").mkdir(parents=True)
-    cli(a / "cache/sub", "--auto")
+    cli(a / "cache/sub", "init")
     assert not (a / "cache").is_symlink()
     for path in (a / ".auto", a / "node_modules/pkg/.auto"):
         path.mkdir(parents=True)
         (path / "item").write_text("test")
     cli(a)
     assert not (a / ".auto").is_symlink() and not (a / "cache").is_symlink()
-    cli(a, "--auto")
+    cli(a, "init")
     assert (a / ".auto").is_symlink() and not (a / ".auto/item").is_symlink()
     assert not (a / "node_modules/pkg/.auto").is_symlink()
     assert (a / "cache").is_symlink()

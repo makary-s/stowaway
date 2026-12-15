@@ -47,27 +47,30 @@ def exercise(base):
     assert guide == cli(base, "config", "--help") == cli(base, "help", "config")
     assert "~/config/stowaway/stowaway.yaml" in guide and "storage.directory" in guide
     assert not cfg.exists()
-    assert "No shared files" in cli(a, "status")
+    git_config = (a / ".git/config").read_bytes()
     cli(a, "shell-hook", "--check")
     assert "services/app/.env.local" not in cli(a, "--dry-run")
-    preview = cli(a, "--auto", "--dry-run")
+    preview = cli(a, "init", "--dry-run")
     assert "Would share (2)" in preview, preview
     assert not cfg.exists() and not (base / "data").exists()
+    assert (a / ".git/config").read_bytes() == git_config
     assert not (a / ".env").is_symlink()
-    for args in [("--auto", ".env"), ("--auto", "-s", "default"), ("--auto", "--prune"),
-                 ("--auto", "--use-local"), ("--use-local",), ("--use-shared",),
-                 ("link", ".env"), ("unlink", ".env"), ("--auto=false",), ("--auto", "--auto")]:
+    for args in [("init", ".env"), ("init", "-s", "default"), ("init", "--prune"),
+                 ("init", "--use-local"), ("--use-local",), ("--use-shared",),
+                 ("link", ".env"), ("unlink", ".env"), ("--auto",), ("init", "--yes=false"), ("init", "--yes", "--yes")]:
         cli(a, *args, code=2)
     assert not cfg.exists() and not (base / "data").exists()
+    assert "No shared files" in cli(a, "status")
+    assert not cfg.exists()
     start = cli(a)
     commands = [line.strip() for line in start.splitlines() if line.strip().startswith("stowaway ")]
-    assert commands[:3] == ["stowaway --auto --dry-run", "stowaway --auto", "stowaway .env"]
+    assert commands[:3] == ["stowaway init --dry-run", "stowaway init", "stowaway .env"]
     assert not (a / ".env").is_symlink() and not (a / "services/app/.env.local").is_symlink()
-    report = cli(a / "services", "--auto")
+    report = cli(a / "services", "init")
     assert "Shared (1)" in report and "app/.env.local" in report, report
     original = cfg.read_text()
     assert defaults == original
-    assert "stowaway --auto --dry-run" in guide and "default_links:" not in guide
+    assert "stowaway init --dry-run" in guide and "default_links:" not in guide
     assert "default_links:" in original and "**/.env.local" in original
     assert not (a / ".env").is_symlink()
     cli(a)
@@ -80,14 +83,14 @@ def exercise(base):
     cli(a, "*.private")
     assert not (a / ".env").is_symlink()
     assert (a / "private.private").is_symlink()
-    cli(a, "--auto")
+    cli(a, "init")
     assert (a / ".env").is_symlink() and (a / "services/app/.env.local").is_symlink()
     assert not (a / "public/.env").is_symlink() and not (a / ".hidden/.env").is_symlink()
     assert (a / "other/.env").readlink() == base / "outside"
     assert (base / "outside").read_text() == "external"
     (b / ".env.local").write_text("only here")
     hints = {line.strip() for line in cli(b, "status", "--type", "missing").splitlines()}
-    assert "stowaway" in hints and "stowaway --auto" not in hints, hints
+    assert "stowaway" in hints and "stowaway init" not in hints, hints
     assert "Linked (3)" in cli(b)
     assert (b / ".env").is_symlink() and not (b / ".env.local").is_symlink()
     cli(b, "drop", ".env")
@@ -99,7 +102,7 @@ def exercise(base):
     cli(b)
     assert not (b / ".env").is_symlink()
     (b / ".env").write_text("different")
-    cli(b, "--auto")
+    cli(b, "init")
     assert (a / ".env").read_text() == "local" and (b / ".env").read_text() == "different"
     cli(b, "drop", "--forget", "private.private")
     broken = cli(a)
@@ -111,7 +114,7 @@ def exercise(base):
     (variants / ".gitignore").write_text(".env.*\n")
     for name in ("development.local", "test.local", "production.local", "example", "production"):
         (variants / (".env." + name)).write_text("local")
-    cli(variants, "--auto")
+    cli(variants, "init")
     assert {f.name for f in variants.iterdir() if f.is_symlink()} == {
         ".env.development.local", ".env.test.local", ".env.production.local"
     }
@@ -124,7 +127,7 @@ def exercise(base):
     private = ["settings.local.yml", "config.json", "service-account.json", "private.key"]
     for name in shared + private:
         (configs / name).write_text("fixture")
-    cli(configs, "--auto")
+    cli(configs, "init")
     assert all((configs / name).is_symlink() for name in shared)
     assert all(not (configs / name).is_symlink() for name in private)
 
@@ -135,10 +138,10 @@ def exercise(base):
         (folder / ".claude").mkdir(parents=True)
         (folder / ".claude/settings.local.json").write_text("settings")
         (folder / ".env").write_text("local")
-    cli(app, "--auto")
+    cli(app, "init")
     assert (app / ".env").is_symlink()
     assert (app / ".claude/settings.local.json").is_symlink()
-    cli(dependency, "--auto")
+    cli(dependency, "init")
     assert not (dependency / ".env").is_symlink()
     assert not (dependency / ".claude/settings.local.json").is_symlink()
     cli(app, "node_modules/*/.env")
@@ -157,7 +160,7 @@ def exercise(base):
     sibling.write_text("private")
     cli(tracked.parent, ".env.local", ".env", code=2)
     assert not sibling.is_symlink()
-    cli(tracked.parent, "--auto")
+    cli(tracked.parent, "init")
     assert sibling.is_symlink() and not tracked.is_symlink()
     assert tracked.read_text() == "local edits"
 
@@ -181,15 +184,15 @@ def exercise(base):
     cfg.write_text("default_links: []\n")
     new = a / "services/app/new.private"
     new.write_text("new")
-    cli(a, "--auto")
+    cli(a, "init")
     assert not new.is_symlink()
     cfg.write_text('default_links: ["services/**/*.private", "**/*.private"]\n')
-    report = cli(a / "services/app", "--auto", "--dry-run")
+    report = cli(a / "services/app", "init", "--dry-run")
     assert "Would share (1)" in report and not new.is_symlink(), report
-    cli(a / "services/app", "--auto")
+    cli(a / "services/app", "init")
     assert new.is_symlink()
     cfg.write_text('default_links: ["../*.private"]\n')
-    assert "../*.private" in cli(a, "--auto", code=2)
+    assert "../*.private" in cli(a, "init", code=2)
     cli(a, "-s", "default")
     cli(a)
     cli(a, "status")
@@ -220,7 +223,7 @@ def exercise(base):
     kept.write_text("private")
     fresh = scope / ".env.local"
     fresh.write_text("new")
-    cli(scope, "--auto")
+    cli(scope, "init")
     assert not kept.is_symlink() and kept.read_text() == "private"
     assert fresh.is_symlink() and snapshot.read_text() == "shared"
     peer_scope = b / "detached"

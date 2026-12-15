@@ -66,18 +66,18 @@ func blockFor(script string) string {
 	return hookBegin + "\nif [[ $- == *i* ]]; then\n" + strings.TrimRight(script, " \r\n\t") + "\nfi\n" + hookEnd
 }
 
-func Status(script string) (string, output.GroupMarker, error) {
+func Status(script string) (installed, update bool, err error) {
 	file, err := readStartup()
 	if err != nil {
-		return "", output.IssueMarker, err
+		return false, false, err
 	}
 	if file.start < 0 {
-		return "Available", output.NeutralMarker, nil
+		return false, false, nil
 	}
 	if file.start != 0 || strings.Join(file.lines[file.start:file.end+1], "\n") != blockFor(script) {
-		return "Update available", output.NeutralMarker, nil
+		return true, true, nil
 	}
-	return "Installed", output.SuccessMarker, nil
+	return true, false, nil
 }
 
 func Change(script string, install bool) error {

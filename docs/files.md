@@ -95,7 +95,7 @@ stowaway 'services/*/.env' --use-shared --dry-run
 ## External symlinks
 
 Both direction flags protect links managed by other tools, even inside a
-directory being replaced. `stowaway --auto` skips protected entries.
+directory being replaced. `stowaway init` skips protected entries.
 Selecting one by path or glob reports why it cannot be replaced.
 
 To allow replacement, add `--replace-symlinks` to a direction flag. Preview

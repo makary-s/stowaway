@@ -32,7 +32,7 @@ stowaway storage switch dev`
 }
 
 func list(_ []string, _ execution.Options) (int, error) {
-	p, err := worktree.Load(false)
+	p, err := worktree.Load(false, worktree.CatalogOnly)
 	if err != nil {
 		return 2, err
 	}

@@ -4,6 +4,39 @@ Git support is built in. For another version control system, supply a
 resolver, a command to check tracked paths and a YAML manifest. Only install plugins
 you trust. Stowaway runs them when it identifies a project.
 
+## Project detection
+
+Git worktrees share files even before you set up a remote. Stowaway saves a
+random repository ID in the local Git config under `stowaway.id`. All linked
+worktrees share this ID. Moving a repository or copying its entire `.git`
+directory preserves the ID. A fresh clone gets its own ID.
+
+Stowaway recognizes clones of the same project by the normalized `origin`
+URL. For example, `git@example.org:team/app.git` and
+`https://example.org/team/app` identify the same project. Stowaway stores a
+hash of the normalized address. It ignores other remotes.
+
+After adding or changing `origin`, run `stowaway status` in the original
+repository to associate the address with your project. Removing a remote
+keeps your shared files available. Previous addresses still identify the
+project so old clones can keep sharing files after a move.
+**If an old address is reused, a new clone at that address can also access
+the project's shared files.** Only restore files in copies you trust.
+
+`status`, `diff` and `show` can save the repository ID and update these
+associations. They leave shared files and working copies alone. If the
+repository ID and address already identify separate projects, preview
+[how the projects will merge](storage.md#merging-git-projects) with
+`stowaway --dry-run`. Previews and Bash reminders never record an ID or
+update associations.
+
+On upgrade, Stowaway reuses existing shared files in place. For a repository
+without a remote, run Stowaway at its old location before moving it so it can
+recognize the previous path and save the ID.
+
+For other version control systems, the plugin's [resolver](#resolver-contract)
+decides which working copies belong to the same project.
+
 ## Manage plugins
 
 These commands work outside a project.
@@ -109,6 +142,46 @@ case matching according to the working copy's own rules.
 
 See [Bash reminders](../shell/README.md#plugin-support) for the optional
 `hook` settings.
+
+## Worktree integration
+
+To support automatic restore, ship an executable file named
+`integrations/worktree` in your plugin. No manifest change is needed.
+After `stowaway plugin add ./workspace`, the integration appears as
+`workspace.worktree` in `stowaway integrations`, even outside a project.
+Installing the plugin leaves automatic restore off. Enable it explicitly
+only for trusted working copies, since it can expose shared secrets.
+
+```sh
+stowaway integrations install workspace.worktree
+stowaway integrations remove workspace.worktree
+```
+
+Stowaway runs the executable in the installed plugin directory with two
+arguments, the action and an absolute path to a Stowaway launcher. The
+launcher lives outside the plugin directory and survives plugin updates.
+
+| Action | Contract |
+| --- | --- |
+| `status` | Read the user registration without changing it. Exit 0 for the exact launcher, 1 if absent and installable, 2 for a conflict or failure, or 3 if installation prerequisites are missing. |
+| `install` | Register the launcher for new worktrees for this user. Repeat safely and preserve other handlers. |
+| `remove` | Remove only the unchanged registration. Succeed if it is already absent. |
+
+Return 3 from `status` when a required tool is unavailable. This lets
+`stowaway init` skip the question without recording a decline. When your
+plugin becomes available, `init --yes` can install it without a prompt.
+
+For install and remove, exit 0 on success and nonzero on failure. Send
+diagnostics to stderr. The VCS must run the launcher synchronously from the
+new root after checkout, passing the absolute root as its only argument.
+Stowaway restores files only when normal project detection selects this
+plugin and the same physical root. The first matching plugin wins even
+when multiple plugins offer worktree hooks.
+
+Disabling a plugin suspends restoration and status checks. Its entry stays
+visible. Re-enabling resumes an installed hook. Before removing the plugin
+or updating to a version without worktree support, remove the integration.
+Explicit removal also works while disabled and leaves existing links intact.
 
 ## Checking tracked paths
 

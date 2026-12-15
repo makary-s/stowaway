@@ -25,7 +25,7 @@ Use `-s <store>` or `--storage <store>` with `stowaway`, `stowaway drop` or
 `stowaway diff` to select one explicitly. For example, `stowaway -s dev` restores
 missing links from the `dev` store without sharing new local files.
 To share a file in an empty store, run `stowaway -s dev .env`.
-Once connected, run `stowaway --auto` to share new matches in that store.
+Once connected, run `stowaway init` to share new matches in that store.
 
 | Goal | Command |
 | --- | --- |
@@ -41,6 +41,29 @@ directory you want to link. Ambiguous store selection fails before links change.
 To redirect links from several stores to one, check the target first and use
 `stowaway storage switch dev --force` if `dev` is the intended destination.
 
+## Merging Git projects
+
+Suppose you shared files in two independent repositories, then gave both the
+same `origin`. Once Stowaway has seen that address in one repository, it
+can connect the other repository to the same [project](plugins.md#project-detection).
+Run `stowaway --dry-run` in the other repository to preview the merge.
+
+Commands that change files, including automatic worktree restoration, merge
+compatible projects automatically. **Merging covers every store and the
+entire project**, even if you run a command in a subdirectory. File selection
+in the working copy still respects your current directory.
+
+Each store keeps its own versions. Within a store, Stowaway keeps unique
+paths and shares a single copy of identical files or whole directories.
+Existing links continue to work in other worktrees, including ones you
+haven't visited since the merge.
+
+Different versions at the same path in one store block the merge. So do
+incompatible layouts, such as a shared folder and a separately shared file
+inside it. Stowaway reports the conflicting stores and paths before changing
+either project. It never combines the contents of different folders. Back up
+both versions, resolve the differences and preview again before retrying.
+
 ## Where files live
 
 The default data directory is `$XDG_DATA_HOME/stowaway` or
@@ -50,6 +73,10 @@ encoded path component. Stowaway recognizes the initial `default` store and
 stores registered in `.stowaway/state.json`. Use `storage create` or
 `storage clone` to register a new store.
 
-See [recovery](recovery.md) if a switch was interrupted.
+The project index in `.stowaway/projects.json` records Git repository IDs,
+origin hashes and the aliases that keep old links working. Include the
+entire data directory when you back up your shared files.
+
+See [recovery](recovery.md) if a switch or project merge was interrupted.
 
 [Back to Stowaway](../README.md)

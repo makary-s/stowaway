@@ -24,6 +24,12 @@ import (
 )
 
 func Run(script, version string) int {
+	if len(os.Args) >= 2 && os.Args[1] == "worktree-hook" {
+		if err := integrations.Restore(os.Args[2:]); err != nil {
+			output.Warn("stowaway: " + err.Error())
+		}
+		return 0
+	}
 	// Managed Bash blocks invoke this private protocol on the prompt path.
 	// Keep it independent of the public integration management commands.
 	if len(os.Args) == 3 && os.Args[1] == "shell-hook" && os.Args[2] == "--check" {
@@ -41,7 +47,7 @@ func Run(script, version string) int {
 	integrationsCmd := integrations.New(&code, script)
 	integrationsCmd.Args = checkCommand
 	sections := []section{
-		{"Files", []*cobra.Command{drop.New(&code)}},
+		{"Files", []*cobra.Command{integrations.NewInit(&code, script), drop.New(&code)}},
 		{"Inspect", []*cobra.Command{status.New(&code), diff.New(&code), link.NewShow(&code)}},
 		{"More", []*cobra.Command{stores, plugins, integrationsCmd, configCommand()}},
 	}
@@ -50,8 +56,8 @@ func Run(script, version string) int {
 		if err := link.Validate(args, opts); err != nil {
 			return 2, execution.Problem{Code: "invalid_arguments", Message: err.Error()}
 		}
-		plainRestore := len(args) == 0 && !opts.Auto && !opts.Prune && opts.Storage == "" && !opts.JSON
-		p, err := worktree.Load(true)
+		plainRestore := len(args) == 0 && !opts.Prune && opts.Storage == "" && !opts.JSON
+		p, err := worktree.Load(true, worktree.Mutation(opts.DryRun))
 		if plainRestore && errors.Is(err, project.ErrOutside) {
 			return 0, root.Help()
 		}

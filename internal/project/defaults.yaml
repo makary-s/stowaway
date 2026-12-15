@@ -1,5 +1,5 @@
-# Run stowaway --auto to share new ignored files and folders matching these patterns.
-# Preview with stowaway --auto --dry-run. Remove entries you want to keep private.
+# Run stowaway init to share new ignored files and folders matching these patterns.
+# Preview with stowaway init --dry-run. Remove entries you want to keep private.
 default_links:
   # Environment variables
   - "**/.env"

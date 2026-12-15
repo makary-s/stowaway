@@ -48,7 +48,8 @@ def exercise(base):
     for folder in ("State", "state-local"):
         (a / folder).mkdir()
         (a / folder / "secret.private").write_text("private")
-    cli(a, "--auto")
+    cli(a, "init")
+    assert "stowaway" not in (a / ".git/config").read_text().lower()
     assert not (a / ".ENV").is_symlink()
     assert not (a / "State/secret.private").is_symlink()
     assert (a / "state-local/secret.private").is_symlink()
@@ -112,7 +113,7 @@ def exercise(base):
     sibling = nested / "local.private"
     sibling.write_text("untracked")
     env["GIT_INDEX_FILE"] = str(outer / ".git/index")
-    cli(outer, "--auto")
+    cli(outer, "init")
     del env["GIT_INDEX_FILE"]
     assert sibling.is_symlink() and not tracked.is_symlink() and tracked.read_text() == "local edits"
     assert not missing.exists() and not missing.is_symlink()

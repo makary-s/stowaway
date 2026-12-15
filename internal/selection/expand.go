@@ -21,7 +21,7 @@ type ExpansionError struct {
 
 // Expand evaluates every argument before the writer lock is acquired.
 // Results are project-relative and sorted even for overlapping patterns.
-func Expand(policy filesystem.PathPolicy, root, cwd, shared string, args []string, includeStored bool, storedDirs []string, directories map[string]bool) (keys []string, problems []ExpansionError) {
+func Expand(policy filesystem.PathPolicy, root, cwd string, shared, args []string, includeStored bool, storedDirs []string, directories map[string]bool) (keys []string, problems []ExpansionError) {
 	prefix, err := filepath.Rel(root, cwd)
 	if err != nil || !filepath.IsLocal(prefix) {
 		return nil, []ExpansionError{{cwd, errors.New("Current directory is outside the project")}}
@@ -55,7 +55,7 @@ func Expand(policy filesystem.PathPolicy, root, cwd, shared string, args []strin
 	return slices.Sorted(maps.Keys(selected)), problems
 }
 
-func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeStored bool, storedDirs map[string]bool) ([]string, error) {
+func expandOne(policy filesystem.PathPolicy, cwd string, shared []string, arg string, includeStored bool, storedDirs map[string]bool) ([]string, error) {
 	directory := strings.HasSuffix(arg, "/")
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
@@ -110,14 +110,17 @@ func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeSto
 		return []string{local}, nil
 	}
 
-	if shared != "" && !directory {
-		if err := filesystem.CheckDirectories(shared, filepath.Dir(filepath.Join(shared, local))); err != nil {
-			return nil, err
-		}
-		if info, err := filesystem.Entry(filepath.Join(shared, local)); err != nil {
-			return nil, err
-		} else if info != nil && info.Mode().IsRegular() {
-			return []string{local}, nil
+	if !directory {
+		for _, base := range shared {
+			path := filepath.Join(base, local)
+			if err := filesystem.CheckDirectories(base, filepath.Dir(path)); err != nil {
+				return nil, err
+			}
+			if info, err := filesystem.Entry(path); err != nil {
+				return nil, err
+			} else if info != nil && info.Mode().IsRegular() {
+				return []string{local}, nil
+			}
 		}
 	}
 
@@ -134,12 +137,14 @@ func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeSto
 				matches = append(matches, rel)
 			}
 		}
-	} else if includeStored && shared != "" {
-		stored, err := glob(policy, shared, "", parts, nil, false)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+	} else if includeStored {
+		for _, base := range shared {
+			stored, err := glob(policy, base, "", parts, nil, false)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+			matches = append(matches, stored...)
 		}
-		matches = append(matches, stored...)
 	}
 	if len(matches) == 0 {
 		return nil, errors.New("No files match glob. Check the pattern and include leading dots explicitly.")
@@ -147,9 +152,23 @@ func expandOne(policy filesystem.PathPolicy, cwd, shared, arg string, includeSto
 	return matches, nil
 }
 
+// Validate configured patterns before init offers any integrations.
+func ValidatePatterns(patterns []string) error {
+	for _, raw := range patterns {
+		pattern := strings.TrimSuffix(raw, "/")
+		if filesystem.ValidKey(pattern) != nil || !doublestar.ValidatePattern(pattern) {
+			return fmt.Errorf("invalid pattern %q in default_links. Use a project-relative path or glob", pattern)
+		}
+	}
+	return nil
+}
+
 // Configured scans the current subtree once for recursive filename rules.
 // More specific patterns keep the usual glob traversal and its prefix pruning.
 func Configured(policy filesystem.PathPolicy, root, scope string, patterns []string, ignore Ignore) ([]string, error) {
+	if err := ValidatePatterns(patterns); err != nil {
+		return nil, err
+	}
 	if policy.Check(scope) != nil {
 		return nil, nil
 	}
@@ -157,9 +176,6 @@ func Configured(policy filesystem.PathPolicy, root, scope string, patterns []str
 	names := map[string]bool{}
 	for _, pattern := range patterns {
 		pattern, directory := strings.CutSuffix(pattern, "/")
-		if filesystem.ValidKey(pattern) != nil || !doublestar.ValidatePattern(pattern) {
-			return nil, fmt.Errorf("invalid pattern %q in default_links. Use a project-relative path or glob", pattern)
-		}
 		name, recursive := strings.CutPrefix(pattern, "**/")
 		if recursive && !directory && !strings.Contains(name, "/") {
 			if strings.ContainsAny(name, "*?[") {

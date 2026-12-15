@@ -163,7 +163,11 @@ func discardTree(root *os.Root) error {
 }
 
 func (policy PathPolicy) swapTree(path string, prepare, check func(string) error, version string, connect func() error) error {
-	return withTreeStage(path, func(stage string) (bool, error) {
+	return policy.swapTreeAt(path, path, prepare, check, version, connect)
+}
+
+func (policy PathPolicy) swapTreeAt(stagePath, path string, prepare, check func(string) error, version string, connect func() error) error {
+	return withTreeStage(stagePath, func(stage string) (bool, error) {
 		if err := prepare(stage); err != nil {
 			return true, err
 		}
@@ -231,5 +235,27 @@ func (policy PathPolicy) ForgetTree(path, version string, allowLinks bool) error
 			return false, fmt.Errorf("%w. Restored %s", err, path)
 		}
 		return true, nil
+	})
+}
+
+// RedirectTree keeps existing absolute links live across a project merge.
+// Both roots are siblings. Verify the displaced tree and the union before
+// discarding the old contents, including on a concurrent editor save.
+func RedirectTree(meta, from, to, version, targetVersion string) error {
+	var policy PathPolicy
+	prepare := func(stage string) error { return os.Symlink(filepath.Base(to), stage) }
+	return policy.swapTreeAt(filepath.Join(meta, "merge"), from, prepare, policy.treeCheck(version, false), "", func() error {
+		return policy.treeCheck(targetVersion, false)(to)
+	})
+}
+
+// Keep partial copies outside snapshot roots, including after process death.
+func CopyMergeTree(meta, src, dst string) error {
+	return withTreeStage(filepath.Join(meta, "merge"), func(stage string) (bool, error) {
+		var policy PathPolicy
+		if _, err := policy.scanTree(src, stage, false, nil); err != nil {
+			return true, err
+		}
+		return true, moveNew(stage, dst)
 	})
 }

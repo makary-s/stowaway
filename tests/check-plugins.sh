@@ -30,32 +30,40 @@ rm "$cfg"
 git -C "$a" worktree add --quiet --detach "$scratch/linked"
 printf first > "$a/token.private"
 in_repo "$a" token.private
-in_repo "$scratch/linked" --auto
+in_repo "$scratch/linked" init
 cmp "$a/token.private" "$scratch/linked/token.private"
-in_repo "$b" --auto
+in_repo "$b" init
 test ! -e "$b/token.private"
 
 git -C "$a" remote add origin https://unused:synthetic@example.test/org/project.git
 git -C "$b" remote add origin git@example.test:org/project
 printf remote > "$a/shared.private"
 in_repo "$a" shared.private
-in_repo "$b" --auto
+in_repo "$b" init
 cmp "$a/shared.private" "$b/shared.private"
 git -C "$b" remote set-url origin ssh://git@example.test:22/org/project.git
 in_repo "$b" status shared.private | grep -q 'Linked · default'
+# Different addresses start out independent. A known clone keeps its ID
+# through remote changes and records each address for subsequent clones.
+fresh="$scratch/fresh"
+make_git "$fresh"
+git -C "$fresh" remote add origin git@example.test:/org/project.git
+in_repo "$fresh" status | grep -q 'No shared files'
 git -C "$b" remote set-url origin git@example.test:/org/project.git
-in_repo "$b" status shared.private | grep -q 'shared.private · Local'
+in_repo "$b"
+in_repo "$fresh"
+cmp "$a/shared.private" "$fresh/shared.private"
 git -C "$b" remote set-url origin git@example.test:fork/project
-in_repo "$b" status shared.private | grep -q 'shared.private · Local'
+in_repo "$b" status shared.private | grep -q 'Linked · default'
 
 mkdir "$scratch/a/local-remote"
 git -C "$a" remote set-url origin ../local-remote
 printf local > "$a/local.private"
 in_repo "$a" local.private
-in_repo "$scratch/linked" --auto
+in_repo "$scratch/linked" init
 cmp "$a/local.private" "$scratch/linked/local.private"
 git -C "$b" remote set-url origin "file://$scratch/a/local-remote"
-in_repo "$b" --auto
+in_repo "$b" init
 cmp "$a/local.private" "$b/local.private"
 
 # An external resolver identifies copies by a marker, independent of Git.
@@ -110,7 +118,7 @@ for project in alpha beta; do
     first="$scratch/$project/first"
     second="$scratch/$project/second"
     file=any/nesting/service.private
-    in_repo "$first" --auto
+    in_repo "$first" init
     test ! -e "$first/$file"
     echo "$project" > "$first/$file"
     in_repo "$first/any/nesting" service.private
@@ -124,7 +132,7 @@ for project in alpha beta; do
         if grep -F 'stowaway status' <<< "$result"; then exit 1; fi
         test "$(wc -l < "$second/.workspace/calls")" -eq 1
     )
-    in_repo "$second/any/nesting" --auto
+    in_repo "$second/any/nesting" init
     test "$(cat "$second/$file")" = "$project"
 done
 # A plugin's index takes precedence over ignore rules, even in a subdirectory.

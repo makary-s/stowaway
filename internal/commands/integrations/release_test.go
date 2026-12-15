@@ -43,9 +43,10 @@ esac
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	for _, tc := range []struct {
-		name, installed                      string
-		noRelease, corrupt, invoked, success bool
+		name, installed                              string
+		noRelease, corrupt, invoked, success, manual bool
 	}{
+		{name: "manual download without code", manual: true},
 		{name: "no stable release", noRelease: true},
 		{name: "bad checksum", corrupt: true},
 		{name: "unconfirmed installation", installed: "another.stowaway@1.2.3", invoked: true},
@@ -74,7 +75,15 @@ esac
 				}
 				return &http.Response{StatusCode: 200, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
-			if err := changeVSCode(true); (err == nil) != tc.success {
+			if tc.manual {
+				t.Setenv("PATH", t.TempDir())
+				err := changeVSCode(t.Context(), true)
+				if err == nil || !strings.Contains(err.Error(), base+"stowaway.vsix") {
+					t.Fatalf("Missing direct download for the stable extension: %v", err)
+				}
+				return
+			}
+			if err := changeVSCode(t.Context(), true); (err == nil) != tc.success {
 				t.Fatalf("Unexpected installation result: %v", err)
 			}
 			path, err := os.ReadFile(marker)

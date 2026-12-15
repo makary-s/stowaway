@@ -62,11 +62,19 @@ type Result struct {
 	Error  *Problem `json:"error,omitempty"`
 }
 
+type IntegrationResult struct {
+	Name   string   `json:"name"`
+	Result string   `json:"result"`
+	Error  *Problem `json:"error,omitempty"`
+}
+
 type Report struct {
-	SchemaVersion int      `json:"schemaVersion"`
-	DryRun        bool     `json:"dryRun"`
-	Results       []Result `json:"results"`
-	Error         *Problem `json:"error,omitempty"`
+	ProjectMerge  bool                `json:"projectMerge,omitempty"`
+	Integrations  []IntegrationResult `json:"integrations,omitempty"`
+	SchemaVersion int                 `json:"schemaVersion"`
+	DryRun        bool                `json:"dryRun"`
+	Results       []Result            `json:"results"`
+	Error         *Problem            `json:"error,omitempty"`
 }
 
 func (r *Report) Failure(path string, err error) {

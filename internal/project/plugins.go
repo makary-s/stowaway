@@ -18,6 +18,70 @@ type Plugin struct {
 	Enabled, Builtin, Missing bool
 }
 
+func (c *config) enabled(name string) bool {
+	if name == "git" {
+		return c.EnableBuiltinPlugins == nil || *c.EnableBuiltinPlugins
+	}
+	return slices.Contains(c.Plugins, name)
+}
+
+func (p Plugin) WorktreeCommand() (string, error) {
+	dir := filepath.Join(p.Path, "integrations")
+	if err := filesystem.CheckDirectories(p.Path, dir); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "worktree")
+	if err := filesystem.RequireFile(path); os.IsNotExist(err) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	if err := checkExecutable(p.Path, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// Keep the launcher outside the directory exchanged during plugin updates.
+func (p Plugin) WorktreeLauncher() string {
+	return filepath.Join(filepath.Dir(filepath.Dir(p.Path)), "hooks", p.Name+".worktree")
+}
+
+// Keep a removal guard separate from the launcher. Losing the script does
+// not unregister it, and checking a disabled plugin must not run its code.
+func (p Plugin) worktreeGuard() string {
+	return filepath.Join(filepath.Dir(p.Path), ".worktree-"+p.Name)
+}
+
+func (p Plugin) GuardWorktree() error {
+	err := os.Mkdir(p.worktreeGuard(), 0700)
+	if os.IsExist(err) {
+		return filesystem.CheckDirectories(filepath.Dir(p.Path), p.worktreeGuard())
+	}
+	return err
+}
+
+func (p Plugin) UnguardWorktree() error {
+	err := unix.Rmdir(p.worktreeGuard())
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func (p Plugin) requireUnregistered() error {
+	for _, path := range []string{p.WorktreeLauncher(), p.worktreeGuard()} {
+		entry, err := filesystem.Entry(path)
+		if err != nil {
+			return err
+		}
+		if entry != nil {
+			return fmt.Errorf("Remove the worktree integration first. Run\nstowaway integrations remove %s.worktree", p.Name)
+		}
+	}
+	return nil
+}
+
 type catalog struct {
 	dir, path string
 	raw       []byte
@@ -55,7 +119,7 @@ func Plugins() ([]Plugin, error) {
 		path := filepath.Join(c.dir, name)
 		list = append(list, Plugin{Name: name, Path: path, Enabled: true, Missing: filesystem.RequireFile(filepath.Join(path, "plugin.yaml")) != nil})
 	}
-	list = append(list, Plugin{Name: "git", Builtin: true, Enabled: c.EnableBuiltinPlugins == nil || *c.EnableBuiltinPlugins})
+	list = append(list, Plugin{Name: "git", Builtin: true, Enabled: c.enabled("git")})
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() || !validPluginName(name) || slices.Contains(c.Plugins, name) {
@@ -98,6 +162,26 @@ func copyPlugin(source, dest string) error {
 	})
 }
 
+func LockPlugins() (*os.File, error) {
+	path, err := ConfigPath()
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(filepath.Dir(path), "plugins")
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	lock, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("cannot lock plugin directory. Retry after other changes finish: %w", err)
+	}
+	return lock, nil
+}
+
 func ChangePlugin(action, arg string, disabled bool) (Plugin, bool, error) {
 	var p Plugin
 	var source string
@@ -122,22 +206,11 @@ func ChangePlugin(action, arg string, disabled bool) (Plugin, bool, error) {
 	if !validPluginName(arg) {
 		return p, false, fmt.Errorf("invalid plugin name %q. Run stowaway plugin to see installed names.", arg)
 	}
-	path, err := ConfigPath()
-	if err != nil {
-		return p, false, err
-	}
-	dir := filepath.Join(filepath.Dir(path), "plugins")
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return p, false, err
-	}
-	lock, err := os.Open(dir)
+	lock, err := LockPlugins()
 	if err != nil {
 		return p, false, err
 	}
 	defer lock.Close()
-	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return p, false, fmt.Errorf("cannot lock plugin directory. Retry after other changes finish: %w", err)
-	}
 	c, err := loadCatalog()
 	if err != nil {
 		return p, false, err
@@ -199,6 +272,9 @@ func ChangePlugin(action, arg string, disabled bool) (Plugin, bool, error) {
 	case "add":
 		err = c.install(source, p, installed, updated)
 	case "remove":
+		if err = p.requireUnregistered(); err != nil {
+			return p, false, err
+		}
 		if err = savePlugins(c.path, c.raw, updated); err == nil {
 			err = os.RemoveAll(p.Path)
 		}
@@ -228,7 +304,16 @@ func (c *catalog) install(source string, p Plugin, installed bool, updated []byt
 	if err = validatePlugin(stage, p.Name); err != nil {
 		return err
 	}
+	command, err := (Plugin{Path: stage}).WorktreeCommand()
+	if err != nil {
+		return err
+	}
 	if installed {
+		if command == "" {
+			if err = p.requireUnregistered(); err != nil {
+				return err
+			}
+		}
 		// Updating never changes the enabled list or the plugin's position.
 		return filesystem.Exchange(stage, dest)
 	}

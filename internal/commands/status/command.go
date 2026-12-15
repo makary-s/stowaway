@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"stowaway/internal/commands/internal/execution"
-	"stowaway/internal/worktree"
 )
 
 func New(code *int) *cobra.Command {
@@ -29,7 +28,7 @@ func New(code *int) *cobra.Command {
 				filter.types[name] = true
 			}
 		}
-		p, err := worktree.Load(true)
+		p, err := execution.Inspect(true)
 		if err != nil {
 			return 2, err
 		}

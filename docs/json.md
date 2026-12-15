@@ -7,6 +7,10 @@ unrecognized response as a failed operation and refresh before retrying.
 
 ## Inspect
 
+In Git, inspection can save a [local repository ID](plugins.md#project-detection)
+and record an `origin` association. If two projects need to merge, inspection
+reports an error instead of returning a partial inventory.
+
 ```sh
 stowaway status --json
 stowaway status --issues --type missing --json
@@ -40,9 +44,26 @@ without opening a project, use `stowaway config --path` (plain text).
 
 ## Change files
 
-`stowaway --json` restores missing links. `stowaway --auto --json` also
+`stowaway --json` restores missing links. `stowaway init --json` also
 shares new matches from your configured patterns. Use `--dry-run` to
 preview either operation. To restore only selected paths, use `--restore-only`.
+
+By default, `init --json` and non-interactive runs only process files.
+Add `--yes` to install eligible plugin worktree hooks, including user-wide
+hooks. Previous decisions still apply. Bash and VS Code are skipped.
+`--dry-run` always prevents writes, including installations, answers and
+project metadata. A preview with `"projectMerge": true` indicates a pending
+[project merge](storage.md#merging-git-projects) across all stores.
+
+```sh
+stowaway init --yes --json --dry-run
+stowaway init --yes --json
+```
+
+The same JSON object includes an optional `integrations` array. Each entry
+has a `name`, a `result` (`planned`, `installed` or `failed`) and an `error`
+on failure. A failed integration can coexist with successful file changes.
+Check both arrays when the command exits with status 1.
 
 ```sh
 stowaway --json --restore-only -- .env services/api/.env

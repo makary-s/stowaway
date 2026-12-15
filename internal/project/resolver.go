@@ -29,7 +29,7 @@ func (c *config) resolve(dir, cwd string, lookup Lookup) (Repository, Provider, 
 			return repo, provider, err
 		}
 	}
-	if c.EnableBuiltinPlugins == nil || *c.EnableBuiltinPlugins {
+	if c.enabled("git") {
 		provider := gitProvider(c.Ignore)
 		repo, matched, err := lookup(cwd, provider)
 		if err != nil || matched {

@@ -24,8 +24,8 @@ func Start(hasDefaults bool) string {
 	if !hasDefaults {
 		return "To " + example
 	}
-	return "See which files Stowaway can share automatically\nstowaway --auto --dry-run" +
-		"\nShare them\nstowaway --auto\nOr " + example
+	return "See which files Stowaway can share automatically\nstowaway init --dry-run" +
+		"\nSet up integrations and share them\nstowaway init\nOr " + example
 }
 
 // A leading dash is valid after -- for a path, but -s rejects it even when quoted.

@@ -7,17 +7,17 @@ and copy selected patterns into your config.
 
 ## Choose files by pattern
 
-Run `stowaway --auto --dry-run` to see which ignored files and folders match
-your patterns and which missing links will be restored. Run `stowaway --auto`
+Run `stowaway init --dry-run` to see which ignored files and folders match
+your patterns and which missing links will be restored. Run `stowaway init`
 to apply the changes. Repeat it when you want to share new matches.
 
-In another worktree, run `stowaway` to restore missing links only.
+In another worktree, run `stowaway` to restore missing links and see remaining issues.
 Use `stowaway --dry-run` to preview what will be restored.
 
 The first time you share or restore files in a project, Stowaway creates
 `~/.config/stowaway/stowaway.yaml` (under `$XDG_CONFIG_HOME` if set).
 Existing configs stay untouched. The `default_links` list controls which paths
-`--auto` selects. Omit it or set `default_links: []` to skip new matches.
+`init` selects. Omit it or set `default_links: []` to skip new matches.
 
 See the [full default list](../internal/project/defaults.yaml)
 for environment files, local application settings, Compose overrides,
@@ -76,12 +76,16 @@ ignore or tracked-file check leaves separately matched files eligible.
 Stowaway never combines existing individual shares into a directory automatically.
 
 To choose specific [paths or globs](files.md#paths-and-globs), pass them
-instead of `--auto`, as in `stowaway .env`. You can combine `--auto` with
-`--dry-run` and `--json`. To [choose a store](storage.md#choose-a-store),
+instead of `init`, as in `stowaway .env`. You can combine `init` with
+`--dry-run`, `--json` and [`--yes`](integrations.md#what-init-asks). To [choose a store](storage.md#choose-a-store),
 restore its links first with `stowaway -s <store>`.
 
 Previews, help, status and the Bash hook never create this config.
-After `stowaway drop .env --keep --forget`, `stowaway --auto` can share a matching
+Stowaway remembers which integration questions you have answered in
+`answered/` beside `stowaway.yaml`. These markers prevent repeated questions.
+Use `stowaway integrations` to check the actual installations.
+
+After `stowaway drop .env --keep --forget`, `stowaway init` can share a matching
 local copy again if no other store has a version of that path.
 
 ## Storage and project settings
@@ -98,10 +102,8 @@ storage:
 Changing this path switches where Stowaway looks for data. It does not move
 existing files or redirect links.
 
-By default, Stowaway uses its built-in Git plugin and reads
-`.gitignore`. Git clones with the same normalized origin share an ID. With
-no origin, the common Git directory identifies linked worktrees and isolates
-independent repositories. Changing origin can change which snapshots are visible.
+By default, Stowaway uses its built-in Git plugin for
+[project detection](plugins.md#project-detection) and reads `.gitignore`.
 
 Run `stowaway plugin` to see enabled and disabled plugins. The `plugins` list
 sets the lookup order for enabled external plugins. Enabling the first plugin

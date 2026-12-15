@@ -11,7 +11,7 @@ the last copy. Preview with `stowaway drop .env --forget --dry-run`.
 Forgetting requires explicit paths and can address a stored object even when
 its local link is absent. Ordinary local files are preserved. If a retained copy
 matches your [configured patterns](configuration.md#choose-files-by-pattern)
-and no other store has that path, the next `stowaway --auto` can share it
+and no other store has that path, the next `stowaway init` can share it
 again. Run `stowaway` to restore only.
 
 **For a directory, `--forget` removes the entire shared tree.** Preview
@@ -35,7 +35,7 @@ storage directory disappears, restore access before cleaning up links.
 ## Interruptions and recovery
 
 Stowaway expands explicit globs before taking the writer lock.
-It searches for configured patterns under the lock when writing with `stowaway --auto`.
+It searches for configured patterns under the lock when writing with `stowaway init`.
 Interrupting selection before the first write leaves working files untouched. During a batch
 write, SIGINT or SIGTERM finishes the current file or directory, prints the completed paths
 and stops. Repeat the command to continue. Exit codes are 130 for SIGINT and
@@ -51,6 +51,13 @@ A forced kill cannot print a summary or finish cleanup. The CLI stages a
 complete entry before replacing an existing file or link via atomic exchange.
 If the filesystem refuses exchange, the command reports the error and keeps
 the working entry. A private staging directory can remain after a forced kill.
+
+If Stowaway reports an unfinished [Git project merge](storage.md#merging-git-projects),
+pause edits in both repositories. Run `stowaway` in the repository where the
+merge started to resume it. Leave `.stowaway/projects.json` in place. It
+records the pending merge. Keep old link targets intact.
+If files changed during the interruption, back up your edits before restoring
+the original versions and retrying.
 
 After interruption, inspect `status` and repeat the original operation for
 unfinished paths. An interrupted storage switch attempts rollback on

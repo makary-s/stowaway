@@ -1,6 +1,7 @@
 package integrations
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -15,13 +16,18 @@ import (
 )
 
 const repository = "makary-s/stowaway"
+const releasesURL = "https://github.com/" + repository + "/releases"
 const vsix = "stowaway.vsix"
 
 var extensionTag = regexp.MustCompile(`^vscode-v[0-9]+\.[0-9]+\.[0-9]+$`)
 
-func githubGet(url string) (*http.Response, error) {
+func githubGet(ctx context.Context, url string) (*http.Response, error) {
 	client := http.Client{Timeout: time.Minute}
-	resp, err := client.Get(url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -32,14 +38,14 @@ func githubGet(url string) (*http.Response, error) {
 	return resp, nil
 }
 
-func latestExtension() (string, error) {
+func latestExtension(ctx context.Context) (string, error) {
 	// GitHub's "latest" is reserved for the CLI. Compare publication times
 	// across pages, including when a release targets an older commit.
 	var latest string
 	var published time.Time
 	for page := 1; ; page++ {
 		url := fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=100&page=%d", repository, page)
-		resp, err := githubGet(url)
+		resp, err := githubGet(ctx, url)
 		if err != nil {
 			return "", fmt.Errorf("Could not list VS Code releases: %w", err)
 		}
@@ -69,9 +75,13 @@ func latestExtension() (string, error) {
 	return latest, nil
 }
 
-func downloadVSIX(tag, file string) error {
-	base := "https://github.com/" + repository + "/releases/download/" + tag + "/"
-	sums, err := githubGet(base + "checksums.txt")
+func extensionAssets(tag string) string {
+	return releasesURL + "/download/" + tag + "/"
+}
+
+func downloadVSIX(ctx context.Context, tag, file string) error {
+	base := extensionAssets(tag)
+	sums, err := githubGet(ctx, base+"checksums.txt")
 	if err != nil {
 		return err
 	}
@@ -80,7 +90,7 @@ func downloadVSIX(tag, file string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := githubGet(base + vsix)
+	resp, err := githubGet(ctx, base+vsix)
 	if err != nil {
 		return err
 	}
@@ -104,8 +114,8 @@ func downloadVSIX(tag, file string) error {
 	return nil
 }
 
-func installVSIX(code string) (string, error) {
-	tag, err := latestExtension()
+func installVSIX(ctx context.Context, code string) (string, error) {
+	tag, err := latestExtension(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -115,9 +125,9 @@ func installVSIX(code string) (string, error) {
 	}
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, vsix)
-	if err := downloadVSIX(tag, file); err != nil {
+	if err := downloadVSIX(ctx, tag, file); err != nil {
 		return "", fmt.Errorf("Could not install %s: %w", tag, err)
 	}
-	_, err = invoke(code, "--install-extension", file, "--force")
+	_, err = invoke(ctx, code, "--install-extension", file, "--force")
 	return strings.TrimPrefix(tag, "vscode-v"), err
 }

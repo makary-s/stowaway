@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"stowaway/internal/filesystem"
 )
@@ -26,12 +27,21 @@ func (p *Tree) BrokenStore(key string) (string, error) {
 	if !filepath.IsAbs(target) || filepath.Clean(target) != target {
 		return "", nil
 	}
+	if p.Storage.MergeNeeded() {
+		if owner, err := p.Storage.SnapshotOwner(target, key); err != nil || owner != "" {
+			return "", err
+		}
+	}
+	target, err = p.Storage.CanonicalTarget(target)
+	if err != nil {
+		return "", err
+	}
 	for _, name := range p.Storage.StoreNames() {
 		dir, err := p.Storage.StoreDir(name)
 		if err != nil {
 			return "", err
 		}
-		if target != filepath.Join(dir, p.Project, key) {
+		if !slices.ContainsFunc(p.Storage.ProjectIDs(), func(id string) bool { return target == filepath.Join(dir, id, key) }) {
 			continue
 		}
 		parent := filepath.Dir(target)
@@ -82,64 +92,66 @@ func (p *Tree) BrokenLinks() (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		base := filepath.Join(dir, p.Project)
-		scope := filepath.Join(base, p.Scope)
-		if blocked, err := filesystem.BlockedDirectory(dir, scope); err != nil {
-			return nil, err
-		} else if blocked != "" {
-			continue
-		}
-		err = filepath.WalkDir(scope, func(path string, d fs.DirEntry, err error) error {
-			if path == scope && errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if !d.IsDir() {
-				return nil
-			}
-			rel, err := filepath.Rel(base, path)
-			if err != nil {
-				return err
-			}
-			if p.Paths.Check(rel) != nil {
-				return fs.SkipDir
-			}
-			if seen[rel] {
-				return nil
-			}
-			seen[rel] = true
-			work := filepath.Join(p.Root, rel)
-			if blocked, err := filesystem.BlockedDirectory(p.Root, work); err != nil {
-				return err
+		for _, project := range p.Storage.ProjectIDs() {
+			base := filepath.Join(dir, project)
+			scope := filepath.Join(base, p.Scope)
+			if blocked, err := filesystem.BlockedDirectory(dir, scope); err != nil {
+				return nil, err
 			} else if blocked != "" {
-				return fs.SkipDir
+				continue
 			}
-			entries, err := os.ReadDir(work)
-			if errors.Is(err, fs.ErrNotExist) {
-				return fs.SkipDir
-			}
-			if err != nil {
-				return err
-			}
-			for _, entry := range entries {
-				if entry.Type()&os.ModeSymlink == 0 || p.Paths.Protects(entry.Name()) {
-					continue
+			err = filepath.WalkDir(scope, func(path string, d fs.DirEntry, err error) error {
+				if path == scope && errors.Is(err, fs.ErrNotExist) {
+					return nil
 				}
-				key := filepath.Join(rel, entry.Name())
-				owner, err := p.BrokenStore(key)
 				if err != nil {
 					return err
 				}
-				if owner != "" {
-					broken[key] = owner
+				if !d.IsDir() {
+					return nil
 				}
+				rel, err := filepath.Rel(base, path)
+				if err != nil {
+					return err
+				}
+				if p.Paths.Check(rel) != nil {
+					return fs.SkipDir
+				}
+				if seen[rel] {
+					return nil
+				}
+				seen[rel] = true
+				work := filepath.Join(p.Root, rel)
+				if blocked, err := filesystem.BlockedDirectory(p.Root, work); err != nil {
+					return err
+				} else if blocked != "" {
+					return fs.SkipDir
+				}
+				entries, err := os.ReadDir(work)
+				if errors.Is(err, fs.ErrNotExist) {
+					return fs.SkipDir
+				}
+				if err != nil {
+					return err
+				}
+				for _, entry := range entries {
+					if entry.Type()&os.ModeSymlink == 0 || p.Paths.Protects(entry.Name()) {
+						continue
+					}
+					key := filepath.Join(rel, entry.Name())
+					owner, err := p.BrokenStore(key)
+					if err != nil {
+						return err
+					}
+					if owner != "" {
+						broken[key] = owner
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, err
 			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
 	}
 	return broken, nil

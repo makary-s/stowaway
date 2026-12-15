@@ -128,18 +128,6 @@ func gitRepository(cwd string) (Repository, error) {
 	if err != nil {
 		return Repository{}, err
 	}
-	remotes, err := runVCS(root, "git", "remote")
-	if err != nil {
-		return Repository{}, err
-	}
-	if slices.Contains(strings.Split(remotes, "\n"), "origin") {
-		address, err := runVCS(root, "git", "remote", "get-url", "origin")
-		if err != nil {
-			return Repository{}, err
-		}
-		id, err := gitOrigin(address, root)
-		return Repository{ID: id, Root: root}, err
-	}
 	common, err := runVCS(root, "git", "rev-parse", "--git-common-dir")
 	if err != nil {
 		return Repository{}, err
@@ -151,7 +139,26 @@ func gitRepository(cwd string) (Repository, error) {
 	if err != nil {
 		return Repository{}, err
 	}
-	return Repository{ID: hashKey("common", common), Root: root}, nil
+	uuid, err := GitRepositoryID(common, false)
+	if err != nil {
+		return Repository{}, err
+	}
+	repo := Repository{ID: hashKey("common", common), Root: root, GitCommon: common, GitUUID: uuid}
+	remotes, err := runVCS(root, "git", "remote")
+	if err != nil {
+		return Repository{}, err
+	}
+	if slices.Contains(strings.Split(remotes, "\n"), "origin") {
+		address, err := runVCS(root, "git", "remote", "get-url", "origin")
+		if err != nil {
+			return Repository{}, err
+		}
+		repo.ID, err = gitOrigin(address, root)
+		if err != nil {
+			return Repository{}, err
+		}
+	}
+	return repo, nil
 }
 
 func hashKey(kind, value string) string {

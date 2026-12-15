@@ -21,8 +21,8 @@ func overview(root *cobra.Command, sections []section) {
 	output.Heading(root.Name() + " · " + root.Short)
 	output.Prose("Edits appear in every linked working copy.")
 	output.Rows("Get started", []output.Row{
-		{Name: output.Code("stowaway --auto --dry-run"), Description: "See which files Stowaway can share automatically"},
-		{Name: output.Code("stowaway --auto"), Description: "Share matching files and restore missing links"},
+		{Name: output.Code("stowaway init --dry-run"), Description: "See which files Stowaway can share automatically"},
+		{Name: output.Code("stowaway init"), Description: "Set up integrations, share matches and restore links"},
 		{Name: output.Code("stowaway .env"), Description: "Share one ignored file"},
 		{Name: output.Code("stowaway"), Description: "Restore missing links and report issues"},
 	})
@@ -68,10 +68,10 @@ func configCommand() *cobra.Command {
 			output.Field("Config", output.ShortPath(path))
 		}
 		output.Prose("The first run of stowaway in a project creates this file if missing.")
-		output.Prose("Set default_links to a list of project-relative patterns for stowaway --auto. End a pattern with / for whole directories.")
+		output.Prose("Set default_links to a list of project-relative patterns for stowaway init. End a pattern with / for whole directories.")
 		output.Rows("Try it", []output.Row{
 			{Name: "stowaway config --print-defaults", Description: "Print the default config as YAML"},
-			{Name: "stowaway --auto --dry-run", Description: "Preview matching files and missing links"},
+			{Name: "stowaway init --dry-run", Description: "Preview matching files and missing links"},
 		})
 		output.Rows("Other settings", []output.Row{
 			{Name: "storage.directory", Description: "Absolute path to the stores, outside working copies"},
