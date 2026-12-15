@@ -1,6 +1,6 @@
-# <img src="editors/vscode/media/stowaway.svg" width="36" height="36" align="absmiddle" alt=""> Stowaway
+# <img src="assets/stowaway.svg" width="48" height="48" align="absmiddle" alt=""> Stowaway
 
-**Share ignored files and folders across worktrees.**
+**Share `.env` and other ignored files across worktrees and clones.**
 
 Edit a shared file in one worktree and the change is immediately visible
 in every other worktree linked to the same copy.
