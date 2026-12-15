@@ -52,7 +52,7 @@ func Stored(p *worktree.Tree) (*Inventory, error) {
 	var visible []string
 	for _, store := range p.Storage.StoreNames() {
 		dirs := map[string]bool{}
-		keys, err := p.Storage.Keys(store)
+		keys, err := p.KeysWithLinks(store)
 		if err != nil {
 			return nil, err
 		}

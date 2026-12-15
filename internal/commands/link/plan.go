@@ -21,6 +21,7 @@ var (
 type plan struct {
 	key, work, snap, source, link, action string
 	tree, allowLinks, ignoreBypassed      bool
+	fileDirection                         string
 	localVersion, sharedVersion           string
 	union                                 filesystem.TreeUnion
 }
@@ -134,15 +135,16 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 	if err = unix.Access(plan.source, unix.R_OK); err != nil {
 		return plan, err
 	}
-	if info, err := filesystem.Entry(plan.snap); err != nil {
+	plan.fileDirection = opts.Mode
+	if shared, err := filesystem.Entry(plan.snap); err != nil {
 		return plan, err
-	} else if info != nil {
+	} else if shared != nil {
 		same, err := filesystem.Identical(plan.source, plan.snap)
 		if err != nil {
 			return plan, err
 		}
 		plan.action = "overwrite"
-		if same {
+		if same && (opts.Mode != "use-local" || info.Mode().Perm() == shared.Mode().Perm()) {
 			plan.action = "preserve"
 		}
 	} else if err := p.Storage.CheckFile(key); err != nil {
@@ -205,6 +207,16 @@ func (a plan) matches(candidate, snap string) bool {
 			return false
 		}
 		candidate = resolved
+	}
+	if a.fileDirection == "use-local" {
+		local, err := os.Lstat(candidate)
+		if err != nil {
+			return false
+		}
+		shared, err := os.Lstat(snap)
+		if err != nil || local.Mode().Perm() != shared.Mode().Perm() {
+			return false
+		}
 	}
 	same, err := filesystem.Identical(candidate, snap)
 	return err == nil && same

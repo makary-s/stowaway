@@ -53,6 +53,15 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		if !opts.Prune {
 			return change{}, errors.New(hints.Broken(path, opts.Storage))
 		}
+		if opts.Directories[key] {
+			dir, err := p.Storage.WasDirectory(owner, key)
+			if err != nil {
+				return change{}, err
+			}
+			if !dir {
+				return change{}, errors.New("Expected a directory. Remove the trailing / to prune a file.")
+			}
+		}
 		if err := p.CheckFile(key); err != nil {
 			return change{}, err
 		}
@@ -139,7 +148,7 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 		}
 		return filesystem.Unlink(c.work, c.link)
 	case "replace":
-		current, err := inspect(p, store, c.key, execution.Options{Force: c.ignoreBypassed, ReplaceSymlinks: c.link != ""})
+		current, err := inspect(p, store, c.key, execution.Options{Mode: c.fileDirection, Force: c.ignoreBypassed, ReplaceSymlinks: c.link != ""})
 		if err != nil {
 			return err
 		}

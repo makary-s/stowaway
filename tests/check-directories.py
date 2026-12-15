@@ -88,13 +88,34 @@ def exercise(base):
     cli(a, "drop", "--keep", "--forget", "private/")
     assert not left.is_symlink() and right.is_symlink() and not right.exists()
     assert "Broken" in cli(b, "status")
-    cli(b, "--prune", "./private")
+    cli(b, "--prune", "--dry-run", "./private/")
+    assert right.is_symlink()
+    cli(b, "--prune", "./private/")
     assert not right.is_symlink()
+    # Reusing a forgotten directory name for a file retires its old kind.
+    reused = a / ".auto"
+    reused.mkdir()
+    cli(a, ".auto/")
+    cli(a, "drop", "--forget", ".auto")
+    reused.write_text("file")
+    cli(a, ".auto")
+    cli(b, ".auto")
+    cli(a, "drop", "--forget", ".auto")
+    cli(b, "--prune", ".auto/", fail=True)
+    assert (b / ".auto").is_symlink()
+    cli(b, "--prune", ".auto")
     (a / ".env").write_text("local")
     cli(a, ".env")
     cli(a, "drop", "--forget", ".env/", fail=True)
     cli(b, ".env/", fail=True)
     assert (a / ".env").is_symlink() and not (b / ".env").exists()
+
+    cli(b, ".env")
+    cli(a, "drop", "--forget", ".env")
+    for flags in ((), ("--literal",)):
+        cli(b, "--prune", *flags, ".env/", fail=True)
+        assert (b / ".env").is_symlink()
+    cli(b, "--prune", ".env")
 
     cfg = base / "config/stowaway/stowaway.yaml"
     cfg.write_text('default_links: ["**/.auto/item", "**/.auto/", "cache/"]\n')

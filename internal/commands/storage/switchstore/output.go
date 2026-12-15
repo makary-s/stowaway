@@ -22,6 +22,8 @@ func problemLines(scope string, problems []switchProblem) []string {
 		switch problem.err {
 		case errNotIgnored:
 			line += ". Check the project’s ignore rules"
+		case errMerged:
+			line += ". Detach it before switching with\nstowaway drop --keep " + output.Arg(output.ScopedPath(scope, problem.key))
 		case errMissing:
 			line += ". Share it there first or choose another store"
 		}

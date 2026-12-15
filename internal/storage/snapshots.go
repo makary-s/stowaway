@@ -3,7 +3,6 @@ package storage
 import (
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,20 +98,6 @@ func (p *Catalog) keys(name string) ([]string, error) {
 	}
 	slices.Sort(keys)
 	return keys, nil
-}
-
-func (p *Catalog) AllKeys() ([]string, error) {
-	set := map[string]bool{}
-	for _, name := range p.StoreNames() {
-		keys, err := p.Keys(name)
-		if err != nil {
-			return nil, err
-		}
-		for _, k := range keys {
-			set[k] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(set)), nil
 }
 
 func (p *Catalog) SnapshotPath(store, key string, create bool) (string, error) {

@@ -26,7 +26,7 @@ func run(p *worktree.Tree, args []string, opts execution.Options, stop func() bo
 	}
 	keys := args
 	if len(args) == 0 {
-		keys, err = p.Storage.AllKeys()
+		keys, err = p.LinkKeys()
 		if err != nil {
 			return 2, err
 		}
@@ -63,14 +63,16 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 			return none, err
 		}
 	}
-	if parent, err := p.Storage.DirectoryOwner(key); err != nil {
-		return none, err
-	} else if parent != "" {
-		return none, fmt.Errorf("Part of shared directory %s/. To keep a local copy, run\nstowaway drop --keep %s", parent, output.Arg(output.ScopedPath(p.Scope, parent)))
-	}
 	owner, err := p.LinkedStore(key)
 	if err != nil {
 		return none, err
+	}
+	if parent, err := p.Storage.DirectoryOwner(key); err != nil {
+		return none, err
+	} else if parent != "" && owner != "" && opts.Forget {
+		return none, fmt.Errorf("Cannot forget an individual file in %s/. To detach just this link, run\nstowaway drop --keep %s", parent, output.Arg(output.ScopedPath(p.Scope, key)))
+	} else if parent != "" && owner == "" {
+		return none, fmt.Errorf("Part of shared directory %s/. To keep a local copy, run\nstowaway drop --keep %s", parent, output.Arg(output.ScopedPath(p.Scope, parent)))
 	}
 	if owner == "" || opts.Storage != "" && opts.Storage != owner {
 		if bulk {
@@ -165,11 +167,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 		}
 	}
 	if opts.Forget && !opts.DryRun {
-		root, err := p.Storage.StoreDir(store)
-		if err == nil {
-			err = filesystem.Forget(snap, root, info, kept)
-		}
-		if err != nil {
+		if err := p.Storage.ForgetFile(store, key, snap, info, kept); err != nil {
 			return none, fmt.Errorf("%s. Could not forget the shared file: %w", r.localOutcome(), err)
 		}
 	}

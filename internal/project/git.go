@@ -200,6 +200,8 @@ func hashKey(kind, value string) string {
 
 var scpOrigin = regexp.MustCompile(`^(?:[^@/]+@)?(\[[^\]]+\]|[^/:]+):(.+)$`)
 
+const absoluteSCP = "scp-absolute"
+
 func gitOrigin(address, root string) (string, error) {
 	if !strings.Contains(address, "://") {
 		if strings.Contains(address, "::") {
@@ -208,7 +210,7 @@ func gitOrigin(address, root string) (string, error) {
 		if m := scpOrigin.FindStringSubmatch(address); m != nil {
 			service := ""
 			if strings.HasPrefix(m[2], "/") {
-				service = "scp-absolute/"
+				service = absoluteSCP
 			}
 			return networkOrigin(m[1], m[2], service)
 		}
@@ -245,7 +247,13 @@ func networkOrigin(host, path, service string) (string, error) {
 	if host == "" || repo == "" {
 		return "", errors.New("Expected Git origin host and repository.")
 	}
-	return hashKey("origin", service+strings.ToLower(host)+"/"+repo), nil
+	host = strings.ToLower(host)
+	// Older keys used the same prefix for absolute SCP paths and a host
+	// named scp-absolute. Neither side can safely claim that old hash.
+	if service == absoluteSCP || (service == "" && host == absoluteSCP && strings.Contains(repo, "/")) {
+		return hashKey("origin", service+"\x00"+host+"\x00"+repo), nil
+	}
+	return hashKey("origin", service+host+"/"+repo), nil
 }
 
 func localOrigin(path, root string) (string, error) {

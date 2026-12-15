@@ -12,6 +12,7 @@ import (
 
 var (
 	errNotIgnored = errors.New("not ignored here")
+	errMerged     = errors.New("file now belongs to a shared directory")
 	errMissing    = errors.New("missing in this store")
 )
 
@@ -27,6 +28,11 @@ type switchPath struct {
 func prepareSwitch(p *worktree.Tree, key, target, current string) (switchPath, error) {
 	if err := p.Paths.Check(key); err != nil {
 		return switchPath{}, err
+	}
+	if parent, err := p.Storage.DirectoryOwner(key); err != nil {
+		return switchPath{}, err
+	} else if parent != "" {
+		return switchPath{}, errMerged
 	}
 	next, err := p.Storage.SnapshotPath(target, key, false)
 	if err != nil {
@@ -94,7 +100,7 @@ func run(p *worktree.Tree, target string, force bool, stop func() bool) (int, er
 	if err != nil {
 		return 2, err
 	}
-	keys, err := p.Storage.AllKeys()
+	keys, err := p.LinkKeys()
 	if err != nil {
 		return 2, err
 	}

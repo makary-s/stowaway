@@ -69,3 +69,29 @@ func (p *Catalog) ForgetDirectory(store, key, snap, version string, policy files
 	id := p.ids[store]
 	return os.Remove(filepath.Join(p.directorySlot(id, key), "live"))
 }
+
+// ForgetFile retires an old folder record when the same path was reused
+// for a file. Otherwise --prune path/ could remove a broken file link.
+func (p *Catalog) ForgetFile(store, key, snap string, info os.FileInfo, kept string) error {
+	root, err := p.StoreDir(store)
+	if err != nil {
+		return err
+	}
+	if wasDir, err := p.WasDirectory(store, key); err != nil {
+		return err
+	} else if wasDir {
+		slot := p.directorySlot(p.ids[store], key)
+		stage, err := os.MkdirTemp(filepath.Dir(slot), ".stage-")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(stage)
+		record := filepath.Join(stage, "record")
+		if err := os.Rename(slot, record); err != nil {
+			return err
+		}
+		defer os.Remove(record)
+		defer os.Remove(filepath.Join(record, "path"))
+	}
+	return filesystem.Forget(snap, root, info, kept)
+}

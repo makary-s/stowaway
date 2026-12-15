@@ -23,7 +23,7 @@ def exercise(base):
     old, work, fresh = base / "old", base / "work", base / "fresh"
     for repo in old, work, fresh:
         repo.mkdir()
-        (repo / ".gitignore").write_text(".settings\n.visible/\n.nested\n.mixed\n")
+        (repo / ".gitignore").write_text(".env\n.settings\n.visible/\n.nested\n.mixed\n")
 
     source, folder = old / ".settings", work / ".settings"
     (source / "sub").mkdir(parents=True)
@@ -74,10 +74,31 @@ def exercise(base):
     assert inventory(fresh) == {".settings": "directory"}
     cli(fresh)
     assert (fresh / ".settings").is_symlink() and (fresh / ".settings").samefile(folder)
+    (old / ".env").write_text("default")
+    private = source / "private"
+    private.mkdir(mode=0)
+    try:
+        cli(old, ".env")
+    finally:
+        private.chmod(0o700)
+    env_target = (old / ".env").readlink()
     cli(fresh, "storage", "clone", "default", "other")
+
     cli(fresh, "storage", "switch", "other")
     (fresh / ".settings/config").write_text("independent")
     assert (source / "config").read_text() == "old worktree edit"
+
+    # Old file links still refer to the first store. Never switch just .env.
+    assert inventory(old)[".settings/config"] == "file"
+    blocked = cli(old, "storage", "switch", "other", "--force", fail=True)
+    assert ".settings/config" in blocked and (old / ".env").readlink() == env_target
+    cli(old, "drop", "--forget", ".settings/config", fail=True)
+    cli(old, "drop", "--keep", ".settings/config")
+    assert not (source / "config").is_symlink()
+    assert (source / "config").read_text() == (folder / "config").read_text()
+    cli(old, "drop", "--keep", ".settings/linked", ".settings/sub/remote")
+    cli(old, "storage", "switch", "other")
+    assert (old / ".env").readlink() != env_target
     cli(work, "drop", ".settings", "--keep")
     assert not folder.is_symlink() and (folder / "local").read_text() == "from work"
 

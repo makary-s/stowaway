@@ -90,6 +90,10 @@ func expandOne(policy filesystem.PathPolicy, cwd string, shared []string, arg st
 		if i == len(parts)-1 {
 			if directory {
 				target, e := os.Stat(path)
+				if entry.Mode()&os.ModeSymlink != 0 && os.IsNotExist(e) {
+					// A broken link can still be checked against the directory record by --prune.
+					return []string{local}, nil
+				}
 				if e != nil {
 					return nil, e
 				}

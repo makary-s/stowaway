@@ -140,4 +140,20 @@ cd ..
 fails s storage switch combined
 s storage switch combined --force
 test "$(cat shop-api/two.local)" = replacement-right
+# A merge elsewhere leaves individual links inside a local folder.
+mkdir -p settings.local/sub
+printf one > settings.local/sub/item
+printf two > settings.local/other
+s -s combined settings.local/sub/item settings.local/other
+(
+  cd "$scratch/builder/apps"
+  mkdir settings.local
+  s -s combined --merge settings.local
+)
+cd settings.local/sub
+s status --json | grep -F 'item'
+s drop --keep
+test ! -L item
+test "$(cat item)" = one
+test -L ../other
 echo 'subtree scenarios passed'

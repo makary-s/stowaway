@@ -34,7 +34,7 @@ func TestUseLocalKeepsConcurrentSave(t *testing.T) {
 			check(err)
 			published, err := os.Lstat(staged)
 			check(err)
-			token, _, err := a.comparison(work, strings.NewReader("first"))
+			token, _, err := a.comparison(work, strings.NewReader("first"), previous.Mode())
 			check(err)
 			check(a.checkVersion(token, staged, a.snap))
 

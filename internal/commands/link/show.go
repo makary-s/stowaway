@@ -50,7 +50,7 @@ func show(args []string, opts execution.Options) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	f, _, err := filesystem.OpenRegular(snap)
+	f, sharedInfo, err := filesystem.OpenRegular(snap)
 	if err != nil {
 		return 2, err
 	}
@@ -93,7 +93,7 @@ func show(args []string, opts execution.Options) (int, error) {
 				}
 			}
 		}
-		reply.Version, reply.LocalHash, err = a.comparison(a.source, bytes.NewReader(reply.Content))
+		reply.Version, reply.LocalHash, err = a.comparison(a.source, bytes.NewReader(reply.Content), sharedInfo.Mode())
 		if err != nil {
 			return 2, err
 		}
@@ -104,10 +104,10 @@ func show(args []string, opts execution.Options) (int, error) {
 	return 0, nil
 }
 
-// Bind the exact bytes shown by the editor to both paths, including an
+// Bind both files' bytes and permissions to their paths, including an
 // external link's target. A comparison from another worktree is not reusable.
-func (a plan) comparison(local string, shared io.Reader) (string, string, error) {
-	f, _, err := filesystem.OpenRegular(local)
+func (a plan) comparison(local string, shared io.Reader, sharedMode os.FileMode) (string, string, error) {
+	f, info, err := filesystem.OpenRegular(local)
 	if err != nil {
 		return "", "", err
 	}
@@ -118,7 +118,7 @@ func (a plan) comparison(local string, shared io.Reader) (string, string, error)
 	}
 	localHash := hex.EncodeToString(digest.Sum(nil))
 	digest.Reset()
-	fmt.Fprintf(digest, "stowaway-v1\x00%s\x00%s\x00%s\x00%s\x00%s\x00", a.work, a.source, a.link, a.snap, localHash)
+	fmt.Fprintf(digest, "stowaway-v2\x00%s\x00%s\x00%s\x00%s\x00%s\x00%o\x00%o\x00", a.work, a.source, a.link, a.snap, localHash, info.Mode().Perm(), sharedMode.Perm())
 	if _, err = io.Copy(digest, shared); err != nil {
 		return "", "", err
 	}
@@ -134,7 +134,7 @@ func (a plan) checkVersion(expected, local, shared string) error {
 		return err
 	}
 	defer f.Close()
-	version, _, err := a.comparison(local, f)
+	version, _, err := a.comparison(local, f, before.Mode())
 	if err != nil {
 		return err
 	}

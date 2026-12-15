@@ -18,6 +18,12 @@ Cloning copies the store and leaves links in place. Switching redirects existing
 managed links under the current directory. Run `stowaway`
 to restore additional files. To switch back, run `stowaway storage switch default`.
 
+If another worktree combined individual files into a shared directory with
+`--merge`, existing file links still share edits. `status` lists those links.
+Before switching to another store, detach them with `stowaway drop --keep <path>`.
+The switch stops before changing any links until you do this, even with `--force`.
+The detached files stay private.
+
 ## Choose a store
 
 Stowaway infers the store from connected links. A fresh copy uses the default.

@@ -101,6 +101,7 @@ run `stowaway .env` to reconnect. If they differ, compare them with
 versions separate or choose one of these actions.
 
 - To keep your edits and update every linked copy, run `stowaway .env --use-local`.
+  This also publishes permission changes, even when the file contents match.
 - To discard local edits and use the shared file, run `stowaway .env --use-shared`.
 
 For a detached directory, `stowaway diff .claude/commands` summarizes changes

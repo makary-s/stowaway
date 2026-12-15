@@ -123,6 +123,17 @@ def exercise(base):
     cli(b, "status", "--issues", "--quiet", code=1)
     cli(b, y.name)
     assert y.is_symlink()
+
+    # Choosing the local file publishes a chmod even when the bytes match.
+    cli(b, "drop", "--keep", y.name)
+    before = json.loads(cli(b, "show", "--shared", "--json", y.name))
+    y.chmod(0o700)
+    cli(b, "--use-local", "--expect", before["version"], y.name, code=2)
+    assert not y.is_symlink() and x.stat().st_mode & 0o777 == 0o600
+    current = json.loads(cli(b, "show", "--shared", "--json", y.name))
+    cli(b, "--use-local", "--expect", current["version"], y.name)
+    assert y.is_symlink() and x.stat().st_mode & 0o777 == 0o700
+
     target = x.resolve()
     cli(a, "storage", "rename", "default", "initial")
     cli(a, "storage", "create", "default")
