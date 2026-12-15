@@ -47,12 +47,15 @@ func Open(config *project.Config, access Access) (*Tree, error) {
 		return nil, err
 	}
 	t := &Tree{Config: config, Storage: catalog}
-	uuid, origin, common, err := config.GitIdentity(false)
+	if config.PluginName() != "git" || access == CatalogOnly {
+		return t, nil
+	}
+	uuid, origin, err := config.GitIdentity(false)
 	if err != nil {
 		return nil, err
 	}
-	if access != CatalogOnly && catalog.AffectedByMerge(uuid, origin, common) {
-		if access != Change || common == "" {
+	if catalog.AffectedByMerge(uuid, origin) {
+		if access != Change {
 			return nil, errors.New("unfinished project merge. Run stowaway to resume")
 		}
 		lock, err := catalog.Lock()
@@ -63,21 +66,19 @@ func Open(config *project.Config, access Access) (*Tree, error) {
 		if err = catalog.Reload(); err != nil {
 			return nil, err
 		}
-		if catalog.AffectedByMerge(uuid, origin, common) {
+		if catalog.AffectedByMerge(uuid, origin) {
 			if err = catalog.ResumeMerge(); err != nil {
 				return nil, err
 			}
 		}
 	}
-	if common != "" && access != CatalogOnly {
-		if err := catalog.ResolveGit(uuid, origin, common); err != nil {
+	if err := catalog.ResolveGit(uuid, origin); err != nil {
+		return nil, err
+	}
+	t.Project = catalog.ProjectID()
+	if access != Inspect && catalog.MergeNeeded() {
+		if err := catalog.CheckMerge(); err != nil {
 			return nil, err
-		}
-		t.Project = catalog.ProjectID()
-		if access != Inspect && catalog.MergeNeeded() {
-			if err := catalog.CheckMerge(); err != nil {
-				return nil, err
-			}
 		}
 	}
 	return t, nil

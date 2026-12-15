@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"stowaway/internal/commands/internal/answers"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/project"
 )
@@ -13,40 +12,27 @@ import (
 // Only the fact that the question was settled matters. Installed state
 // always comes from the integration itself, including after manual removal.
 func answerPath(name string, dryRun bool) (string, error) {
-	if name != "git.worktree" {
-		config, err := project.ConfigPath()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(filepath.Dir(config), "answered", name), nil
-	}
-	common, err := gitCommonDir()
+	config, err := project.ConfigPath()
 	if err != nil {
 		return "", err
 	}
-	id, err := project.GitRepositoryID(common, !dryRun)
-	if err != nil {
-		return "", err
-	}
-	if dryRun && id != "" {
-		legacy, err := answers.GitAnswerPath(common, "")
+	if name == "git.worktree" {
+		common, err := gitCommonDir()
 		if err != nil {
 			return "", err
 		}
-		if err := filesystem.RequireFile(legacy); !os.IsNotExist(err) {
-			return legacy, err
-		}
-	} else if !dryRun {
-		if err := answers.MigrateGitAnswer(common, id); err != nil {
+		id, err := project.GitRepositoryID(common, !dryRun)
+		if err != nil || id == "" {
 			return "", err
 		}
+		name += "-" + id
 	}
-	return answers.GitAnswerPath(common, id)
+	return filepath.Join(filepath.Dir(config), "answered", name), nil
 }
 
 func answered(name string, dryRun bool) (bool, error) {
 	path, err := answerPath(name, dryRun)
-	if err != nil {
+	if err != nil || path == "" {
 		return false, err
 	}
 	err = filesystem.RequireFile(path)

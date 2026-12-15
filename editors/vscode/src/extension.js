@@ -299,7 +299,7 @@ function activate(context) {
       if (file.error) items.push({ label: 'Retry', action: 'retry' })
       const detail = file.error?.message || (file.target ? 'Target: ' + file.target :
         !result.store ? 'Several stores are in use. Open a subfolder using one store.' :
-        !file.ignored ? 'Only ignored files and folders can be shared. Check the ignore rules.' :
+        !file.ignored ? 'Check the ignore rules or use stowaway --force with an exact path in the terminal.' :
         file.type + ' · ' + file.store)
       if (!items.length) return window.showInformationMessage('Stowaway: ' + relative + ' · ' + detail)
       action = (await window.showQuickPick(items, { title: relative, placeHolder: detail }))?.action

@@ -21,9 +21,12 @@ type rule struct {
 // Ignore checks a project-relative path. A trailing slash denotes a directory.
 type Ignore func(string) (bool, error)
 
-// New reads a command's rules once, or loads ignore files lazily as directories
-// are visited.
-func New(root string, files, command []string, fold bool) (Ignore, error) {
+// New reads global rules once. Directory rules are loaded lazily and
+// override global patterns in the same project-relative namespace.
+func New(root string, files, globalFiles, command []string, fold bool) (Ignore, error) {
+	if globalFiles != nil && files == nil {
+		return nil, errors.New("ignore.globalFiles requires ignore.files")
+	}
 	if files == nil && command == nil {
 		return func(string) (bool, error) { return false, nil }, nil
 	}
@@ -47,6 +50,10 @@ func New(root string, files, command []string, fold bool) (Ignore, error) {
 		if name == "." || name == ".." || strings.Contains(name, "/") {
 			return nil, fmt.Errorf("ignore.files entries must be file names: %s", name)
 		}
+	}
+	global, err := readRuleFiles(globalFiles, fold, os.Stat)
+	if err != nil {
+		return nil, err
 	}
 	cache := map[string][]rule{}
 	if command != nil {
@@ -75,6 +82,9 @@ func New(root string, files, command []string, fold bool) (Ignore, error) {
 				if err != nil {
 					return false, err
 				}
+				if dir == "" {
+					list = append(global, list...)
+				}
 				cache[dir] = list
 			}
 			path := filepath.Join(dir, name)
@@ -99,10 +109,19 @@ func readRules(dir string, names []string, fold bool) ([]rule, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("expected an ordinary directory: %s", dir)
 	}
+	paths := make([]string, len(names))
+	for i, name := range names {
+		paths[i] = filepath.Join(dir, name)
+	}
+	return readRuleFiles(paths, fold, os.Lstat)
+}
+
+// Global dotfiles can be symlinks. Never follow an ignore file symlink
+// supplied by a checkout.
+func readRuleFiles(paths []string, fold bool, stat func(string) (os.FileInfo, error)) ([]rule, error) {
 	var result []rule
-	for _, name := range names {
-		path := filepath.Join(dir, name)
-		info, err := os.Lstat(path)
+	for _, path := range paths {
+		info, err := stat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}

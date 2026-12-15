@@ -80,6 +80,11 @@ confirmation, use `--use-local --replace-symlinks --expect TOKEN` with its
 
 Each mutation reports `dryRun` and a list of `results`. Each result includes
 `path`, `result` (changed, planned, unchanged or failed), and an action or error.
+A planned or completed [ignore exception](files.md#one-time-ignore-exceptions)
+has `"ignoreBypassed": true` on that result. The next `status` still reports
+the actual `ignored` value. A visible link needs attention. A missing path
+outside the rules is skipped by ordinary restore. Never infer consent to
+pass `--force` from a previous result.
 A failed preflight can report only the rejected paths without attempting the
 rest. Explicitly linking a tracked path fails with error code `tracked`.
 Automatic linking can report it as `unchanged` with action `tracked`.

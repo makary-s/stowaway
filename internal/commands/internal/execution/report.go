@@ -39,6 +39,8 @@ func ProblemFor(err error) *Problem {
 	}
 	code := "operation_failed"
 	switch {
+	case errors.Is(err, project.ErrDirectoryNotIgnored), errors.Is(err, project.ErrLinkNotIgnored):
+		code = "not_ignored"
 	case project.IsTracked(err):
 		code = "tracked"
 	case errors.Is(err, project.ErrOutside):
@@ -56,10 +58,11 @@ func ProblemFor(err error) *Problem {
 }
 
 type Result struct {
-	Path   string   `json:"path"`
-	Result string   `json:"result"`
-	Action string   `json:"action,omitempty"`
-	Error  *Problem `json:"error,omitempty"`
+	IgnoreBypassed bool     `json:"ignoreBypassed,omitempty"`
+	Path           string   `json:"path"`
+	Result         string   `json:"result"`
+	Action         string   `json:"action,omitempty"`
+	Error          *Problem `json:"error,omitempty"`
 }
 
 type IntegrationResult struct {
@@ -81,14 +84,14 @@ func (r *Report) Failure(path string, err error) {
 	r.Results = append(r.Results, Result{Path: path, Result: "failed", Error: ProblemFor(err)})
 }
 
-func (r *Report) Success(path, action string, unchanged bool) {
+func (r *Report) Success(path, action string, unchanged, ignoreBypassed bool) {
 	outcome := "changed"
 	if unchanged {
 		outcome = "unchanged"
 	} else if r.DryRun {
 		outcome = "planned"
 	}
-	r.Results = append(r.Results, Result{Path: path, Result: outcome, Action: action})
+	r.Results = append(r.Results, Result{Path: path, Result: outcome, Action: action, IgnoreBypassed: ignoreBypassed})
 }
 
 func WriteJSON(value any) error { return json.NewEncoder(os.Stdout).Encode(value) }

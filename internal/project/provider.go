@@ -2,7 +2,11 @@ package project
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -16,9 +20,8 @@ type Provider struct {
 	Hook      Hook
 	vcsName   string
 	protected []string
-	ignore    func() (ignoreConfig, error)
+	ignore    func(root string) (ignoreConfig, error)
 	tracked   func(root, key string, fold bool) (bool, error)
-	displayID func(string) string
 }
 
 type Lookup func(cwd string, provider Provider) (Repository, bool, error)
@@ -30,7 +33,7 @@ func externalProvider(dir string, m manifest, data []byte) Provider {
 			return runResolver(m.Resolver, dir, cwd, m.Name+".resolver")
 		},
 		Hook: externalHook(m.Hook.Marker, m.Hook.Watch),
-		ignore: func() (ignoreConfig, error) {
+		ignore: func(_ string) (ignoreConfig, error) {
 			rules, err := decodeRules(m.Ignore)
 			if err == nil && len(rules.Command) > 0 {
 				rules.Command[0], err = pluginExecutable(dir, rules.Command[0])
@@ -56,6 +59,22 @@ func decodeRules(node yaml.Node) (ignoreConfig, error) {
 		if rules.Files == nil && rules.Command == nil {
 			return rules, errors.New("Choose exactly one of ignore.files and ignore.command.")
 		}
+	}
+	if rules.GlobalFiles != nil && rules.Files == nil {
+		return rules, errors.New("ignore.globalFiles requires ignore.files")
+	}
+	for i, path := range rules.GlobalFiles {
+		if strings.HasPrefix(path, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return rules, err
+			}
+			path = filepath.Join(home, path[2:])
+		}
+		if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+			return rules, fmt.Errorf("expected an absolute or ~/ path in ignore.globalFiles: %q", path)
+		}
+		rules.GlobalFiles[i] = path
 	}
 	return rules, nil
 }

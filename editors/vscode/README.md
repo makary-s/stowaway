@@ -3,6 +3,9 @@
 Open a working copy and choose **Restore All** to reconnect missing shared
 files and folders. **Show Missing** lets you review them first. Restoring
 leaves existing local files and folders alone.
+The extension respects ignore rules. If you shared a path with the CLI's
+`--force`, update the rules or repeat the exception in the terminal to
+restore it in another working copy.
 
 Install the [Stowaway CLI](https://github.com/makary-s/stowaway/blob/main/docs/installation.md)
 with support for `stowaway <path>`, `stowaway drop` and JSON schema 1

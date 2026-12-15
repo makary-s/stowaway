@@ -20,7 +20,6 @@ type Config struct {
 	IgnoreFiles                     []string
 	DefaultLinks                    []string
 	Ignored                         func(string) (bool, error)
-	DisplayID                       string
 	Paths                           filesystem.PathPolicy
 	newConfig                       string
 	provider                        Provider
@@ -35,6 +34,14 @@ func (c *Config) SameRepository(next *Config) bool {
 }
 
 func (c *Config) PluginName() string { return c.provider.Name }
+
+func (c *Config) DisplayID() string {
+	if c.PluginName() != "git" {
+		return c.repository.ID
+	}
+	id := strings.TrimPrefix(c.Project, "git%2Fproject%2F")
+	return "git/project/" + id[:min(len(id), 12)]
+}
 
 // YAML decoding into []string silently converts numbers and booleans.
 // Preserve the resolver and ignore contracts even when a value looks like a path.
@@ -65,8 +72,9 @@ type config struct {
 }
 
 type ignoreConfig struct {
-	Files   stringList
-	Command stringList
+	Files       stringList
+	GlobalFiles stringList `yaml:"globalFiles"`
+	Command     stringList
 }
 
 type Repository struct {
@@ -179,17 +187,13 @@ func resolve(lookup Lookup, source string) (*Config, error) {
 	if root == "/" || directory == "/" || root == directory || strings.HasPrefix(root, directory+"/") || strings.HasPrefix(directory, root+"/") {
 		return nil, errors.New("Working tree and storage must be separate trees. Set storage.directory to a path outside your working copies.")
 	}
-	displayID := repo.ID
-	if provider.displayID != nil {
-		displayID = provider.displayID(repo.ID)
-	}
 	vcsName := provider.vcsName
 	if vcsName == "" {
 		vcsName = "version control"
 	}
 	return &Config{
 		newConfig: newConfig, DefaultLinks: cfg.DefaultLinks, Root: root, Scope: scope,
-		Project: projectComponent(repo.ID), Directory: directory, DisplayID: displayID,
+		Project: projectComponent(repo.ID), Directory: directory,
 		provider: provider, repository: repo, VCSName: vcsName, fold: repo.IgnoreCase, Paths: provider.protected,
 	}, nil
 }
@@ -199,7 +203,7 @@ func (c *Config) LoadRules() error {
 }
 
 func (c *Config) loadRules(automatic bool) error {
-	ignore, err := c.provider.ignore()
+	ignore, err := c.provider.ignore(c.Root)
 	if err != nil {
 		return err
 	}
@@ -207,7 +211,7 @@ func (c *Config) loadRules(automatic bool) error {
 		// A user-configured command can run a script supplied by the new checkout.
 		return errors.New("automatic restore skipped because Git uses ignore.command. Review it before running stowaway")
 	}
-	ignored, err := selection.New(c.Root, ignore.Files, ignore.Command, c.fold)
+	ignored, err := selection.New(c.Root, ignore.Files, ignore.GlobalFiles, ignore.Command, c.fold)
 	if err != nil {
 		return err
 	}

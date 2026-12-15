@@ -45,7 +45,7 @@ func Conflict(path, store string) string {
 
 const External = "External links may belong to another tool. To replace them, add --replace-symlinks to --use-shared or --use-local. Preview with --dry-run."
 const BrokenExternal = "The external target is missing. Restore it or fix the link. Stowaway will leave it in place."
-const OutsideRules = "Only ignored files can be shared. Check your project's ignore rules."
+const OutsideRules = "Check your project's ignore rules or use --force once for untracked paths."
 
 func Broken(path, store string) string {
 	suffix := ""

@@ -1,7 +1,6 @@
 """Run setup with real terminal input and isolated user state."""
 import errno
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -123,17 +122,13 @@ def exercise(base):
     assert "integrations" not in json.loads(run(*batch, cwd=other))
     assert not (base / ".bashrc").exists() and not (base / "unwanted").exists()
 
-    # Migrate an old path-based answer once. Moving the repository keeps the
-    # decision, and an unrelated replacement at the old path can opt in.
-    legacy = base / "legacy"
-    run("git", "init", "-q", legacy)
-    digest = hashlib.sha256(os.fsencode(legacy / ".git")).hexdigest()
-    (cfg.parent / "answered" / ("git.worktree-" + digest)).touch()
-    assert "integrations" not in json.loads(run(*batch, cwd=legacy))
-    moved = legacy.rename(base / "moved")
+    # The answer follows the repository UUID when its directory moves.
+    repo_id = run("git", "config", "--local", "--get", "stowaway.id", cwd=other).strip()
+    assert (cfg.parent / "answered" / ("git.worktree-" + repo_id)).is_file()
+    moved = other.rename(base / "moved")
     assert "integrations" not in json.loads(run(*batch, cwd=moved))
-    run("git", "init", "-q", legacy)
-    preview = json.loads(run(*batch, "--dry-run", cwd=legacy))
+    run("git", "init", "-q", other)
+    preview = json.loads(run(*batch, "--dry-run", cwd=other))
     assert preview["integrations"] == [{"name": "git.worktree", "result": "planned"}]
 
     third = base / "third"

@@ -18,7 +18,7 @@ type Options struct {
 	Report                                      *Report
 	Mode, Storage                               string
 	Discover, Yes, DryRun, Keep, Forget, Prune  bool
-	Quiet                                       bool
+	Quiet, Force                                bool
 }
 
 type Handler func([]string, Options) (int, error)
@@ -120,6 +120,8 @@ func options(c *cobra.Command) (Options, error) {
 		}
 		seen[flag] = true
 		switch flag {
+		case "force":
+			opts.Force = true
 		case "yes":
 			opts.Yes = true
 		case "json":

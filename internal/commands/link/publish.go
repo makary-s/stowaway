@@ -102,7 +102,7 @@ func (a plan) swapSnapshot(staged, expected string, previous, published os.FileI
 }
 
 func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool, expected string) error {
-	current, err := inspect(p, store, a.key, execution.Options{ReplaceSymlinks: a.link != ""})
+	current, err := inspect(p, store, a.key, execution.Options{Force: a.ignoreBypassed, ReplaceSymlinks: a.link != ""})
 	if err != nil {
 		return err
 	}

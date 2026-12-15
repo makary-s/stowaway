@@ -63,6 +63,5 @@ func gitStamp(root string, c HookPaths, stamp string) string {
 			stamp += fmt.Sprintf(":%s:%d:%d", MarkerIdentity(path), info.ModTime().UnixNano(), info.Size())
 		}
 	}
-	// Older sessions cached only the origin or directory hash.
-	return stamp + ":uuid"
+	return stamp
 }

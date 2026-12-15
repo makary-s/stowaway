@@ -77,7 +77,8 @@ func configCommand() *cobra.Command {
 			{Name: "storage.directory", Description: "Absolute path to the stores, outside working copies"},
 			{Name: "plugins", Description: "Enabled plugins in lookup order, e.g. [workspace]"},
 			{Name: "enableBuiltinPlugins", Description: "Set to false to disable built-in Git support"},
-			{Name: "ignore.files", Description: "Ignore filenames for Git, e.g. [.gitignore]"},
+			{Name: "ignore.files", Description: "Override Git defaults with local filenames, e.g. [.gitignore]"},
+			{Name: "ignore.globalFiles", Description: "Read these paths before explicit ignore.files, e.g. [~/.config/git/ignore]"},
 			{Name: "ignore.command", Description: "Command and arguments to print rules instead of ignore.files"},
 		})
 	})

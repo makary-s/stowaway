@@ -9,8 +9,8 @@ import (
 	"stowaway/internal/filesystem"
 )
 
-// Simulate process death after publishing the file root but before the
-// directory root. A second writer must inspect the original merge plan.
+// Reject edits after planning, then simulate process death between
+// publishing the snapshots and their directory records.
 func TestResumeMerge(t *testing.T) {
 	check := func(err error) {
 		t.Helper()
@@ -33,7 +33,7 @@ func TestResumeMerge(t *testing.T) {
 	for _, project := range []*Catalog{catalog, old} {
 		content, err = project.DirectoryPath("default", "settings", true)
 		check(err)
-		check(os.Mkdir(content, 0700))
+		check(project.PublishDirectory("default", "settings", func() error { return os.Mkdir(content, 0700) }))
 		check(os.WriteFile(filepath.Join(content, "first"), []byte("original"), 0600))
 	}
 	catalog.other = old
@@ -42,10 +42,6 @@ func TestResumeMerge(t *testing.T) {
 	catalog.identity.Pending = plan
 	catalog.identity.Repositories["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"] = b
 	check(catalog.saveJSON(indexName, catalog.identity))
-	check(mergeRoot(catalog.meta, filepath.Join(dir, "default", b), filepath.Join(dir, "default", a), plan.Roots["default"]))
-	if !filesystem.PointsTo(filepath.Dir(file), a) {
-		t.Fatal("old root no longer redirects to the merged project")
-	}
 	extra := filepath.Join(content, "second")
 	check(os.WriteFile(extra, []byte("new"), 0600))
 	reopened, err := Open(dir, "", a)
@@ -54,6 +50,10 @@ func TestResumeMerge(t *testing.T) {
 		t.Fatal("merged an edited whole directory")
 	}
 	check(os.Remove(extra))
+	check(mergeRoot(catalog.meta, filepath.Join(dir, "default", b), filepath.Join(dir, "default", a), plan.Roots["default"]))
+	if !filesystem.PointsTo(filepath.Dir(file), a) {
+		t.Fatal("old root no longer redirects to the merged project")
+	}
 	check(reopened.ResumeMerge())
 	check(reopened.Reload())
 	if reopened.PendingMerge() {

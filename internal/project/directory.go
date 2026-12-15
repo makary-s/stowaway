@@ -6,7 +6,9 @@ import (
 	"stowaway/internal/filesystem"
 )
 
-var ErrDirectoryNotIgnored = errors.New("Only fully ignored directories can be shared. Update the ignore rules or share individual ignored files.")
+var ErrDirectoryNotIgnored = errors.New("The directory is not ignored. Update the ignore rules or use --force once for an untracked directory.")
+
+var ErrLinkNotIgnored = errors.New("The directory is ignored, but its symlink would be visible to version control. Remove the trailing / in the ignore rule or use --force once.")
 
 // CheckDirectory verifies both forms of the working path before sharing a tree.
 // Ignore rules alone cannot tell whether files were tracked before a rule changed.
@@ -14,6 +16,10 @@ func (c *Config) CheckDirectory(key string) error {
 	if err := c.CheckDirectoryIgnore(key); err != nil {
 		return err
 	}
+	return c.CheckDirectoryUntracked(key)
+}
+
+func (c *Config) CheckDirectoryUntracked(key string) error {
 	return c.checkUntracked(key, true)
 }
 
@@ -36,7 +42,7 @@ func (c *Config) CheckDirectoryIgnore(key string) error {
 		return err
 	}
 	if !link {
-		return errors.New("The directory is ignored, but its symlink would be visible to version control. Update the ignore rules to cover both.")
+		return ErrLinkNotIgnored
 	}
 
 	return nil

@@ -2,11 +2,9 @@ package execution
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"syscall"
 
-	"stowaway/internal/commands/internal/answers"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/storage"
 	"stowaway/internal/worktree"
@@ -19,12 +17,12 @@ func Inspect(rules bool) (*worktree.Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	uuid, origin, common, err := p.GitIdentity(false)
+	if p.PluginName() != "git" {
+		return p, nil
+	}
+	uuid, origin, err := p.GitIdentity(false)
 	if err != nil {
 		return nil, err
-	}
-	if common == "" {
-		return p, nil
 	}
 	if p.Storage.MergeNeeded() {
 		return nil, mergeRequired
@@ -49,43 +47,42 @@ func commitIdentity(p *worktree.Tree, merge bool) error {
 	if err := p.Storage.Reload(); err != nil {
 		return err
 	}
-	uuid, origin, common, err := p.GitIdentity(false)
-	if err != nil || common == "" {
+	if p.PluginName() != "git" {
+		return nil
+	}
+	uuid, origin, err := p.GitIdentity(false)
+	if err != nil {
 		return err
 	}
 	if !p.Storage.KnownGit(uuid, origin) {
 		if err := p.RefreshGitIdentity(); err != nil {
 			return err
 		}
-		uuid, origin, common, err = p.GitIdentity(false)
+		uuid, origin, err = p.GitIdentity(false)
 		if err != nil {
 			return err
 		}
 	}
-	if err = p.Storage.ResolveGit(uuid, origin, common); err != nil {
+	if err = p.Storage.ResolveGit(uuid, origin); err != nil {
 		return err
 	}
 	if !merge && p.Storage.MergeNeeded() {
 		return mergeRequired
 	}
 	if uuid == "" {
-		uuid, _, _, err = p.GitIdentity(true)
+		uuid, _, err = p.GitIdentity(true)
 		if err != nil {
 			if !merge {
 				return nil
 			}
 			return err
 		}
-		if err = p.Storage.ResolveGit(uuid, origin, common); err != nil {
+		if err = p.Storage.ResolveGit(uuid, origin); err != nil {
 			return err
 		}
 		if !merge && p.Storage.MergeNeeded() {
 			return mergeRequired
 		}
-	}
-	p.Project = p.Storage.ProjectID()
-	if err := answers.MigrateGitAnswer(p.GitCommonDir(), uuid); err != nil {
-		return fmt.Errorf("migrate Git integration answer: %w", err)
 	}
 	err = p.Storage.CommitGit(uuid, origin)
 	p.Project = p.Storage.ProjectID()

@@ -8,9 +8,9 @@ import (
 )
 
 type Description struct {
-	Action                    string
-	Title, Hint               string
-	Unchanged, Issue, Preview bool
+	Action                                    string
+	Title, Hint                               string
+	Unchanged, Issue, Preview, IgnoreBypassed bool
 	// CountOnly replaces routine unchanged paths with a single message
 	// when they cover the whole request, or just a count in a mixed batch.
 	CountOnly func(int) string

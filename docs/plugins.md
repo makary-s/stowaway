@@ -30,10 +30,6 @@ repository ID and address already identify separate projects, preview
 `stowaway --dry-run`. Previews and Bash reminders never record an ID or
 update associations.
 
-On upgrade, Stowaway reuses existing shared files in place. For a repository
-without a remote, run Stowaway at its old location before moving it so it can
-recognize the previous path and save the ID.
-
 For other version control systems, the plugin's [resolver](#resolver-contract)
 decides which working copies belong to the same project.
 
@@ -218,7 +214,7 @@ Each project's own rules apply when linking files from the clone.
 
 ## Sharing whole directories
 
-The directory and the symlink at the same path must both be ignored. For
+By default, the directory and the symlink at the same path must both be ignored. For
 example, in Git, `/settings/` ignores a directory but leaves a symlink visible.
 Use `/settings` to cover both. Built-in Git checks the index automatically.
 If the directory contains tracked files, share individual ignored, untracked
@@ -226,22 +222,38 @@ files instead.
 
 ## Ignore rules
 
+By default, Git projects use these rules in order of increasing priority.
+
+1. The file specified by Git's `core.excludesFile`, or, if unset,
+   `$XDG_CONFIG_HOME/git/ignore` (usually `~/.config/git/ignore`).
+2. The repository's `info/exclude`, shared across linked worktrees.
+3. Each `.gitignore` from the repository root to the path's parent.
+
+An explicit `ignore.files` or `ignore.command` in
+[`stowaway.yaml`](configuration.md) replaces these defaults.
+
 For each candidate, matching starts at the repository root and continues down
-to the file's parent. Each ignore file applies relative to its own directory.
+to the file's parent. Each local ignore file applies relative to its own directory.
 Files at the same level are combined in config order. Missing names are skipped.
 Directory exclusions and negations follow gitignore semantics. A rule for a
 directory does not require enumerating its contents. Alternatively,
 `ignore.command` runs once at the repository root and prints root-relative
 rules. As with the resolver, a relative executable path such as `./rules`
-is relative to the installed plugin directory. Use only one ignore source.
+is relative to the installed plugin directory. Choose either files or a command.
 
-For built-in Git, you can configure `ignore.files` or `ignore.command` in
-[stowaway.yaml](configuration.md). For external plugins, set the ignore
-source in the plugin file. For example, to read two rule files, use
+In an external plugin's `plugin.yaml`, pair `files` with optional
+`globalFiles` to read personal rules before local rules. For example,
+an Arc plugin can use
 
 ```yaml
 ignore:
-  files: [".gitignore", ".localignore"]
+  globalFiles: ["~/.arcignore"]
+  files: [".arcignore"]
 ```
+
+Use absolute paths or `~/` in `globalFiles`. Each file's rules apply relative
+to the working copy root, in list order. Stowaway skips missing files and
+reports read or parse errors even with `--force`. Reinstall the updated
+plugin with `stowaway plugin add` followed by its source directory.
 
 [Back to Stowaway](../README.md)

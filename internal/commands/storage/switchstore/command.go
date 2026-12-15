@@ -11,7 +11,7 @@ import (
 
 func New(code *int) *cobra.Command {
 	handle := mutation.Run(true, func(p *worktree.Tree, args []string, opts execution.Options, stop func() bool) (int, error) {
-		return run(p, args[0], opts.Mode == "force", stop)
+		return run(p, args[0], opts.Force, stop)
 	})
 	c := execution.Command(code, "switch <name>", "Redirect existing links", cobra.ExactArgs(1), handle)
 	c.Flags().Bool("force", false, "Switch links even when multiple stores are in use")

@@ -29,21 +29,54 @@ func gitProvider(rules yaml.Node) Provider {
 			return repo, true, err
 		},
 		Hook: gitHook(),
-		ignore: func() (ignoreConfig, error) {
+		ignore: func(root string) (ignoreConfig, error) {
 			if rules.IsZero() {
-				return ignoreConfig{Files: stringList{".gitignore"}}, nil
+				return gitIgnoreRules(root)
 			}
 			return decodeRules(rules)
 		},
 		tracked: gitTracked,
-		displayID: func(id string) string {
-			digest := filepath.Base(id)
-			if len(digest) == 64 {
-				return strings.TrimSuffix(id, digest) + digest[:12]
-			}
-			return id
-		},
 	}
+}
+
+// Git reads the personal file before the repository exclusions. Resolve
+// both in the current worktree so conditional config and linked copies work.
+func gitIgnoreRules(root string) (ignoreConfig, error) {
+	rules := ignoreConfig{Files: stringList{".gitignore"}}
+	cmd := exec.Command("git", "config", "--null", "--path", "--get", "core.excludesFile")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	path := strings.TrimSuffix(string(out), "\x00")
+	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return rules, fmt.Errorf("read Git core.excludesFile: %w", err)
+		}
+		dir := os.Getenv("XDG_CONFIG_HOME")
+		if dir == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return rules, err
+			}
+			dir = filepath.Join(home, ".config")
+		}
+		path = filepath.Join(dir, "git", "ignore")
+	}
+	if path != "" && path != os.DevNull {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		rules.GlobalFiles = append(rules.GlobalFiles, path)
+	}
+	exclude, err := runVCS(root, "git", "rev-parse", "--git-path", "info/exclude")
+	if err != nil {
+		return rules, err
+	}
+	if !filepath.IsAbs(exclude) {
+		exclude = filepath.Join(root, exclude)
+	}
+	rules.GlobalFiles = append(rules.GlobalFiles, exclude)
+	return rules, nil
 }
 
 func gitIgnoreCase(root string, env []string) (bool, error) {
@@ -143,7 +176,7 @@ func gitRepository(cwd string) (Repository, error) {
 	if err != nil {
 		return Repository{}, err
 	}
-	repo := Repository{ID: hashKey("common", common), Root: root, GitCommon: common, GitUUID: uuid}
+	repo := Repository{ID: "git", Root: root, GitCommon: common, GitUUID: uuid}
 	remotes, err := runVCS(root, "git", "remote")
 	if err != nil {
 		return Repository{}, err

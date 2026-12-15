@@ -22,7 +22,7 @@ func TestIgnoreScopes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check, err := New(root, []string{".localignore", "custom"}, nil, false)
+	check, err := New(root, []string{".localignore", "custom"}, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

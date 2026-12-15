@@ -20,7 +20,7 @@ def exercise(base):
 
     a, b, git, plugin = (base / name for name in ("a", "b", "git", "workspace"))
     plugin.mkdir()
-    project = "git/origin/" + "a" * 64
+    project = "git/project/" + "a" * 32
     manifest = dict(name="workspace", resolver=["sh", "-c", 'cat "$0/.workspace/id" 2>/dev/null || exit 1'],
                     tracked=["true"], ignore={"files": [".localignore"]})
     for invalid in ("..", "a/b", "*.private", "a\\b", "a[1]"):

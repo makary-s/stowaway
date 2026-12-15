@@ -46,9 +46,14 @@ func (p *Catalog) keys(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := p.directoryKeys(name, true, p.scope)
+	keys, err := p.directoryKeys(name, p.scope)
 	if err != nil {
 		return nil, err
+	}
+	if p.scope != "" {
+		if owner, err := p.directoryAtOrAbove(p.scope); err != nil || owner != "" {
+			return keys, err
+		}
 	}
 	if blocked != "" {
 		// A file in another store can occupy the path of a working directory.
@@ -60,6 +65,7 @@ func (p *Catalog) keys(name string) ([]string, error) {
 			return nil, fmt.Errorf("Expected a snapshot directory: %s", blocked)
 		}
 	} else {
+		directoryCount := len(keys)
 		err = filepath.WalkDir(prefix, func(path string, d fs.DirEntry, err error) error {
 			if path == prefix && os.IsNotExist(err) {
 				return nil
@@ -68,6 +74,13 @@ func (p *Catalog) keys(name string) ([]string, error) {
 				return err
 			}
 			if d.IsDir() {
+				key, err := filepath.Rel(base, path)
+				if err != nil {
+					return err
+				}
+				if _, ok := slices.BinarySearch(keys[:directoryCount], key); ok {
+					return filepath.SkipDir
+				}
 				return nil
 			}
 			if !d.Type().IsRegular() {
@@ -144,15 +157,6 @@ func (p *Catalog) SnapshotOwner(normalized, key string) (string, error) {
 		return "", err
 	}
 	for id, name := range p.names {
-		if normalized == filepath.Join(p.directorySlot(id, key), "content") ||
-			p.other != nil && normalized == filepath.Join(p.other.directorySlot(id, key), "content") {
-			if live, err := p.IsDirectory(name, key); err != nil {
-				return "", err
-			} else if live {
-				return name, nil
-			}
-			return "", nil
-		}
 		if normalized != filepath.Join(p.directory, id, p.project, key) &&
 			(p.other == nil || normalized != filepath.Join(p.directory, id, p.other.project, key)) {
 			continue
@@ -169,6 +173,13 @@ func (p *Catalog) SnapshotOwner(normalized, key string) (string, error) {
 		snapshot, err := filesystem.Entry(normalized)
 		if err != nil {
 			return "", err
+		}
+		if snapshot != nil && snapshot.IsDir() {
+			if path, err := p.liveDirectory(name, key); err != nil {
+				return "", err
+			} else if path == normalized {
+				return name, nil
+			}
 		}
 		if snapshot != nil && snapshot.Mode().IsRegular() {
 			return name, nil

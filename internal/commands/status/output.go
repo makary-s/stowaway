@@ -90,9 +90,9 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 			rules = strings.Join(ignoreFiles, ", ")
 		}
 		if s.kind == regularFile && ctx.detail && !ctx.multipleStores && !s.otherStore && !s.stored {
-			return "Only ignored files can be shared. Update " + rules + " to ignore this file, then run\nstowaway " + hints.PathArg(path)
+			return "Use --force once or update " + rules + " to ignore this file, then run\nstowaway " + hints.PathArg(path)
 		}
-		return "Only ignored files can be shared. Check " + rules + "."
+		return "Use --force once for an untracked path or check " + rules + "."
 	case s.otherStore && s.owner == "":
 		if !ctx.detail {
 			return "Several stores have this file. Inspect one path to see the choices.\n" + hints.Status(path)
@@ -192,7 +192,7 @@ func printDetails(target string, ignored bool) {
 }
 
 func printProject(p *worktree.Tree, indent string) {
-	id := p.DisplayID
+	id := p.DisplayID()
 	if strings.ContainsAny(id, "\r\n\x1b") {
 		id = p.Project
 	}

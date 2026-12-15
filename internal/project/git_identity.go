@@ -13,13 +13,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func (c *Config) GitCommonDir() string {
-	if c.provider.Name != "git" {
-		return ""
-	}
-	return c.repository.GitCommon
-}
-
 // A glob expansion or dialog can outlive a remote change. Recheck Git
 // under the writer lock before binding a new address to an existing project.
 func (c *Config) RefreshGitIdentity() error {
@@ -37,24 +30,19 @@ func (c *Config) RefreshGitIdentity() error {
 	return nil
 }
 
-// GitIdentity returns the clone UUID and the legacy storage keys derived
-// from origin and the common directory. Only Git participates in this index.
-func (c *Config) GitIdentity(create bool) (uuid, origin, common string, err error) {
-	if c.provider.Name != "git" {
-		return "", "", "", nil
-	}
+// GitIdentity returns the clone UUID and optional normalized origin key.
+func (c *Config) GitIdentity(create bool) (uuid, origin string, err error) {
 	repo := &c.repository
 	if !filepath.IsAbs(repo.GitCommon) {
-		return "", "", "", errors.New("missing Git common directory")
+		return "", "", errors.New("missing Git common directory")
 	}
-	common = projectComponent(hashKey("common", repo.GitCommon))
-	if !strings.HasPrefix(repo.ID, "git/common/") {
+	if repo.ID != "git" {
 		origin = projectComponent(repo.ID)
 	}
 	if create && repo.GitUUID == "" {
 		repo.GitUUID, err = GitRepositoryID(repo.GitCommon, true)
 	}
-	return repo.GitUUID, origin, common, err
+	return repo.GitUUID, origin, err
 }
 
 var gitUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

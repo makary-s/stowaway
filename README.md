@@ -73,6 +73,8 @@ stowaway 'services/*/.env'
 You can combine all three in one command. Quote [globs](docs/files.md#paths-and-globs)
 so Stowaway expands them. A trailing `/` shares a [whole folder](docs/files.md#directories)
 as one link. In Git, use `.vscode` in `.gitignore` to cover both the folder and the link.
+Stowaway also reads [global Git ignore rules](docs/plugins.md#ignore-rules).
+For a one-time exception, see [sharing with `--force`](docs/files.md#one-time-ignore-exceptions).
 
 ### Restore files in another worktree or clone
 

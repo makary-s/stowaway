@@ -64,6 +64,9 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		return change{}, errors.New("Not a broken Stowaway link. Check stowaway status.")
 	}
 	a, err := inspect(p, store, key, opts)
+	if err != nil {
+		err = mergeHint(p, key, store, opts, err)
+	}
 	switch {
 	case errors.Is(err, errExternal):
 		return change{}, fmt.Errorf("%w. To redirect it, add --replace-symlinks to --use-shared or --use-local. Preview with --dry-run.", errExternal)
@@ -72,7 +75,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		if len(p.IgnoreFiles) > 0 {
 			rules = strings.Join(p.IgnoreFiles, " or ")
 		}
-		return change{}, execution.Problem{Code: "not_ignored", Message: fmt.Sprintf("Only ignored files can be shared. Add a matching rule for %s to %s, then run\nstowaway %s", path, rules, arg)}
+		return change{}, execution.Problem{Code: "not_ignored", Message: fmt.Sprintf("This path is not ignored. Use --force once for an untracked path or add a matching rule for %s to %s, then run\nstowaway %s", path, rules, arg)}
 	case errors.Is(err, errMissingFile):
 		return change{}, fmt.Errorf("No local or shared file found. Check the path and store with\n%s", hints.Status(path))
 	case err != nil:
@@ -136,7 +139,7 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 		}
 		return filesystem.Unlink(c.work, c.link)
 	case "replace":
-		current, err := inspect(p, store, c.key, execution.Options{ReplaceSymlinks: c.link != ""})
+		current, err := inspect(p, store, c.key, execution.Options{Force: c.ignoreBypassed, ReplaceSymlinks: c.link != ""})
 		if err != nil {
 			return err
 		}
@@ -169,22 +172,22 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 // separately and use only the create-new-link operation, even if a local
 // version has appeared and happens to match the snapshot.
 func restoreOnly(p *worktree.Tree, keys []string, store string, opts execution.Options, stop func() bool) (int, error) {
-	return batch.Run(p.Scope, "link", keys, len(keys) == 1, stop, func(key string) (string, error) {
+	return batch.Run(p.Scope, "link", keys, len(keys) == 1, stop, func(key string) (outcome, error) {
 		c, err := automatic(p, key, store, opts, "")
 		if err != nil {
-			return "", err
+			return outcome{}, err
 		}
 		if c.work != "" {
 			if c.actionName != "restore" {
-				return "", execution.ErrStale
+				return outcome{}, execution.ErrStale
 			}
 			if !opts.DryRun {
 				if err := c.applyTo(p, store, nil); err != nil {
-					return "", err
+					return outcome{}, err
 				}
 			}
 		}
-		return c.actionName, nil
+		return c.outcome(), nil
 	}, describe(p, store, opts), nil, opts)
 }
 
@@ -238,7 +241,7 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 		}
 		return 2, nil
 	}
-	code, err := batch.Run(p.Scope, "link", keys, true, stop, func(key string) (string, error) {
+	code, err := batch.Run(p.Scope, "link", keys, true, stop, func(key string) (outcome, error) {
 		c := plans[key]
 		if c.tree && !opts.JSON && (c.actionName == "replace" || c.actionName == "overwrite") {
 			before, after := c.source, c.snap
@@ -253,7 +256,7 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 			} else if opts.DryRun {
 				comparison, err := inspection.CompareTrees(p.Paths, before, after)
 				if err != nil {
-					return "", err
+					return outcome{}, err
 				}
 				output.Heading("Would replace the entire " + side + " directory " + path)
 				output.Say(strings.TrimSuffix(comparison.Summary, "\n"))
@@ -263,14 +266,14 @@ func selected(p *worktree.Tree, keys []string, store string, opts execution.Opti
 		}
 		if !opts.DryRun && c.work != "" {
 			if err := c.applyTo(p, store, replaced); err != nil {
-				return "", err
+				return outcome{}, err
 			}
 		}
-		return c.actionName, nil
+		return c.outcome(), nil
 	}, describe(p, store, opts), nil, opts)
 	if code == 0 && !opts.JSON && !opts.DryRun && !stop() {
 		for _, c := range plans {
-			if c.actionName == "create" || c.actionName == "overwrite" {
+			if !c.ignoreBypassed && (c.actionName == "create" || c.actionName == "overwrite") {
 				hintNextCopy(p, store)
 				break
 			}

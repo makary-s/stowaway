@@ -40,6 +40,10 @@ different stores. Check `stowaway status` in the parent, then enter the
 directory you want to link. Ambiguous store selection fails before links change.
 To redirect links from several stores to one, check the target first and use
 `stowaway storage switch dev --force` if `dev` is the intended destination.
+Here `--force` only allows mixed stores. If a link falls outside the ignore
+rules, first verify the target store has the shared version. Detach the link
+with `stowaway drop .settings`, switch the remaining links, then run
+`stowaway -s dev --restore-only --force .settings` for that path.
 
 ## Merging Git projects
 
@@ -69,7 +73,10 @@ both versions, resolve the differences and preview again before retrying.
 The default data directory is `$XDG_DATA_HOME/stowaway` or
 `~/.local/share/stowaway`. Keep it outside working copies.
 `stowaway status` shows the physical store path. Each project ID occupies one
-encoded path component. Stowaway recognizes the initial `default` store and
+encoded path component. Files and directories keep their project-relative
+paths inside it. Stowaway records which directories are shared as a unit.
+
+Stowaway recognizes the initial `default` store and
 stores registered in `.stowaway/state.json`. Use `storage create` or
 `storage clone` to register a new store.
 

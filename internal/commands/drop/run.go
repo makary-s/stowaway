@@ -127,7 +127,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 		}
 	}
 	if dir {
-		return updateDirectory(p.Paths, work, snap, store, local, previous, opts)
+		return updateDirectory(p, key, work, snap, store, local, previous, opts)
 	}
 	r := result{store: store, linked: owner != "", keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun}
 	kept := ""
@@ -176,7 +176,8 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 	return r, nil
 }
 
-func updateDirectory(policy filesystem.PathPolicy, work, snap, store string, local os.FileInfo, previous string, opts execution.Options) (result, error) {
+func updateDirectory(p *worktree.Tree, key, work, snap, store string, local os.FileInfo, previous string, opts execution.Options) (result, error) {
+	policy := p.Paths
 	linked := previous != ""
 	r := result{store: store, linked: linked, keep: opts.Keep, forget: opts.Forget, preview: opts.DryRun, directory: true}
 	if !linked && local != nil && !local.IsDir() {
@@ -219,7 +220,7 @@ func updateDirectory(policy filesystem.PathPolicy, work, snap, store string, loc
 				return result{}, fmt.Errorf("%s. Local copy changed. Shared directory kept.", r.localOutcome())
 			}
 		}
-		if err := policy.ForgetTree(snap, version, false); err != nil {
+		if err := p.Storage.ForgetDirectory(store, key, snap, version, policy); err != nil {
 			return result{}, fmt.Errorf("%s. Could not forget the shared directory: %w", r.localOutcome(), err)
 		}
 	}

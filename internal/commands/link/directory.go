@@ -8,14 +8,25 @@ import (
 
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/filesystem"
+	"stowaway/internal/project"
 	"stowaway/internal/worktree"
 )
 
 var errExternal = errors.New("External link kept")
 var errNested = errors.New("Directory contains a protected link")
 
+func (a *plan) checkDirectory(p *worktree.Tree, force bool) error {
+	if err := p.CheckDirectoryIgnore(a.key); err != nil {
+		if !force || (err != project.ErrDirectoryNotIgnored && err != project.ErrLinkNotIgnored) {
+			return err
+		}
+		a.ignoreBypassed = true
+	}
+	return p.CheckDirectoryUntracked(a.key)
+}
+
 func (a *plan) inspectTree(p *worktree.Tree, store string, opts execution.Options) error {
-	if err := p.CheckDirectory(a.key); err != nil {
+	if err := a.checkDirectory(p, opts.Force); err != nil {
 		return err
 	}
 	for _, pair := range [][2]string{{a.source, p.Directory}, {p.Directory, a.source}, {a.source, a.work}} {
@@ -29,6 +40,9 @@ func (a *plan) inspectTree(p *worktree.Tree, store string, opts execution.Option
 	var err error
 	a.tree = true
 	a.allowLinks = opts.ReplaceSymlinks
+	if opts.Mode == "merge" {
+		return a.planMerge(p, store)
+	}
 	a.snap, err = p.Storage.DirectoryPath(store, a.key, false)
 	if err != nil {
 		return err
@@ -45,6 +59,10 @@ func (a *plan) inspectTree(p *worktree.Tree, store string, opts execution.Option
 	if err != nil {
 		return treeError(err, opts.Mode == "use-local")
 	}
+	if managed, err := p.Storage.IsDirectory(store, a.key); err != nil || !managed {
+		// Only empty containers left behind by forgotten files can reach here.
+		return err
+	}
 	a.action = "overwrite"
 	if a.localVersion == a.sharedVersion {
 		a.action = "preserve"
@@ -60,8 +78,10 @@ func treeError(err error, displaced bool) error {
 }
 
 func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bool) error {
-	opts := execution.Options{ReplaceSymlinks: c.allowLinks}
-	if c.actionName == "replace" {
+	opts := execution.Options{Force: c.ignoreBypassed, ReplaceSymlinks: c.allowLinks}
+	if c.actionName == "merge" {
+		opts.Mode = "merge"
+	} else if c.actionName == "replace" {
 		opts.Mode = "use-shared"
 	} else if c.action == "overwrite" {
 		opts.Mode = "use-local"
@@ -77,6 +97,8 @@ func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bo
 		return err
 	}
 	switch c.action {
+	case "merge":
+		return p.Storage.MergeDirectory(store, c.key, c.work, c.snap, p.Paths, c.union)
 	case "linked":
 		return nil
 	case "restore":
@@ -108,5 +130,7 @@ func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bo
 	if dst != c.snap {
 		return execution.ErrStale
 	}
-	return p.Paths.PublishTree(c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, connect)
+	return p.Paths.PublishTree(c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, func() error {
+		return p.Storage.PublishDirectory(store, c.key, connect)
+	})
 }

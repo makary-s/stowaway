@@ -22,6 +22,9 @@ func AddFlags(c *cobra.Command) {
 	c.Flags().Bool("replace-symlinks", false, "Allow replacing external links, even inside folders")
 	c.Flags().Bool("use-local", false, "Update all linked copies from the selected paths")
 	c.Flags().Bool("use-shared", false, "Discard local edits to the selected paths")
+	c.Flags().Bool("merge", false, "Combine a local directory with its separately shared files")
+	_ = c.Flags().MarkHidden("merge")
+	c.Flags().Bool("force", false, "Bypass ignore rules once for exact paths or all missing links")
 	c.Flags().Bool("prune", false, "Remove broken Stowaway links")
 	c.Flags().Bool("literal", false, "Treat file names literally, without expanding globs")
 	c.Flags().Bool("restore-only", false, "Only restore missing files at the given paths")
@@ -30,6 +33,22 @@ func AddFlags(c *cobra.Command) {
 }
 
 func Validate(args []string, opts execution.Options) error {
+	if opts.Mode == "merge" {
+		if len(args) != 1 || opts.Prune || opts.RestoreOnly || opts.ReplaceSymlinks || opts.Expect != "" ||
+			(!opts.Literal && strings.ContainsAny(args[0], "*?[")) {
+			return errors.New("Use --merge with one exact directory path and no replacement flags.")
+		}
+	}
+	if opts.Force {
+		if opts.Prune {
+			return errors.New("Run --prune separately from --force.")
+		}
+		for _, path := range args {
+			if !opts.Literal && strings.ContainsAny(path, "*?[") {
+				return errors.New("Use exact paths with --force. For a literal name containing glob characters, add --literal.")
+			}
+		}
+	}
 	if opts.Mode != "" && len(args) == 0 {
 		return errors.New("Choose a path or a quoted glob with --use-local or --use-shared.")
 	}
@@ -55,7 +74,7 @@ func Validate(args []string, opts execution.Options) error {
 
 func Run(p *worktree.Tree, args []string, opts execution.Options, showIssues bool) (int, error) {
 	execution.PreviewMerge(p, opts)
-	opts.Literal = opts.Literal || opts.RestoreOnly || opts.Expect != ""
+	opts.Literal = opts.Mode == "merge" || opts.Force || opts.Literal || opts.RestoreOnly || opts.Expect != ""
 	if !opts.DryRun {
 		if err := p.EnsureConfig(); err != nil {
 			return 2, err

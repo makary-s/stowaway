@@ -103,7 +103,10 @@ Changing this path switches where Stowaway looks for data. It does not move
 existing files or redirect links.
 
 By default, Stowaway uses its built-in Git plugin for
-[project detection](plugins.md#project-detection) and reads `.gitignore`.
+[project detection](plugins.md#project-detection). It reads
+[global and repository ignore rules](plugins.md#ignore-rules) as well as
+`.gitignore`. After upgrading, preview `stowaway init --dry-run` again.
+Personal rules can make additional files eligible for sharing.
 
 Run `stowaway plugin` to see enabled and disabled plugins. The `plugins` list
 sets the lookup order for enabled external plugins. Enabling the first plugin

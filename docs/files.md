@@ -46,6 +46,30 @@ in the index. For a path inside a nested Git repository, Stowaway checks
 both the outer and nested Git indexes. Neither `--use-local` nor `--use-shared`
 overrides this check.
 
+## One-time ignore exceptions
+
+Use `--force` to share an untracked path outside the ignore rules.
+**Version control may show the resulting symlink as a change.** Check
+`stowaway status --issues` before staging files.
+
+```sh
+stowaway --force .settings --dry-run
+stowaway --force .settings
+```
+
+Give one or more exact paths. Quote names containing glob characters and
+use `--literal`. Run `--prune` separately. The flag only bypasses ignore
+rules. Tracked files, protected metadata, external links and conflicting
+versions retain their usual safeguards.
+
+The exception lasts for one command. In another working copy, repeat
+`--force` or update the ignore rules. To restore only that missing link,
+run `stowaway --force --restore-only .settings`. With no paths, `stowaway --force`
+restores missing links from the selected store under the current directory.
+It leaves local files alone and never shares new matches. Preview the full
+selection with `stowaway --force --dry-run`. Ordinary restore, `init` and
+worktree hooks continue to respect ignore rules.
+
 ## Directories
 
 | Selection | Effect |
@@ -55,7 +79,7 @@ overrides this check.
 | `stowaway '.claude/*/'` | Link each matching immediate subdirectory as a separate tree |
 | `stowaway '.claude/commands/**'` | Link matching files individually |
 
-A whole directory can be empty. It must be ignored both as a directory and
+A whole directory can be empty. By default, it must be ignored both as a directory and
 as the symlink that will replace it. The project plugin must be able to
 confirm that version control tracks nothing inside it. Share individual
 ignored files instead if the directory also contains tracked files.

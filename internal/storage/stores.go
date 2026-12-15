@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"stowaway/internal/filesystem"
 )
@@ -113,6 +114,10 @@ func (p *Catalog) SetDefault(name string) error {
 }
 
 func (p *Catalog) copyStoreTree(from, to string) error {
+	id, err := filepath.Rel(p.directory, from)
+	if err != nil {
+		return err
+	}
 	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 		if path == from && os.IsNotExist(err) {
 			return nil
@@ -134,6 +139,19 @@ func (p *Catalog) copyStoreTree(from, to string) error {
 		}
 		target := filepath.Join(to, rel)
 		if d.IsDir() {
+			// Copy complete trees with their original permissions.
+			if project, key, ok := strings.Cut(rel, "/"); ok {
+				catalog := *p
+				catalog.project = project
+				if managed, err := catalog.IsDirectory(p.names[id], key); err != nil {
+					return err
+				} else if managed {
+					if err := filesystem.CopyTree(path, target); err != nil {
+						return err
+					}
+					return filepath.SkipDir
+				}
+			}
 			return os.Mkdir(target, 0700)
 		}
 		if !d.Type().IsRegular() {

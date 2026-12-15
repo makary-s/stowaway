@@ -75,7 +75,7 @@ func Run[R comparable](scope, command string, keys []string, single bool, stop f
 		}
 		if opts.JSON {
 			d := describe(result, "")
-			opts.Report.Success(output.ScopedPath(scope, key), d.Action, d.Unchanged || d.CountOnly != nil)
+			opts.Report.Success(output.ScopedPath(scope, key), d.Action, d.Unchanged || d.CountOnly != nil, d.IgnoreBypassed)
 			continue
 		}
 		if _, ok := batch.groups[result]; !ok {

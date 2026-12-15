@@ -29,11 +29,7 @@ type projectIndex struct {
 
 var uuidPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 var projectPattern = regexp.MustCompile(`^git%2Fproject%2F[a-f0-9]{32}$`)
-var legacyPattern = regexp.MustCompile(`^git%2F(origin|local|common)%2F[a-f0-9]{64}$`)
-
-func validProject(id string) bool {
-	return legacyPattern.MatchString(id) || projectPattern.MatchString(id)
-}
+var originPattern = regexp.MustCompile(`^git%2F(origin|local)%2F[a-f0-9]{64}$`)
 
 func (p *Catalog) loadIndex() error {
 	path := filepath.Join(p.meta, indexName)
@@ -55,17 +51,17 @@ func (p *Catalog) loadIndex() error {
 		return invalid
 	}
 	for id, target := range idx.Repositories {
-		if !uuidPattern.MatchString(id) || !validProject(target) || idx.Aliases[target] != "" {
+		if !uuidPattern.MatchString(id) || !projectPattern.MatchString(target) || idx.Aliases[target] != "" {
 			return invalid
 		}
 	}
 	for origin, target := range idx.Origins {
-		if !legacyPattern.MatchString(origin) || !validProject(target) || idx.Aliases[target] != "" {
+		if !originPattern.MatchString(origin) || !projectPattern.MatchString(target) || idx.Aliases[target] != "" {
 			return invalid
 		}
 	}
 	for old, target := range idx.Aliases {
-		if !validProject(old) || !validProject(target) {
+		if !projectPattern.MatchString(old) || !projectPattern.MatchString(target) {
 			return invalid
 		}
 		for n := 0; target != ""; n++ {
@@ -75,7 +71,7 @@ func (p *Catalog) loadIndex() error {
 			target = idx.Aliases[target]
 		}
 	}
-	if j := idx.Pending; j != nil && (j.Roots == nil || !validProject(j.From) || !validProject(j.To) || j.From == j.To || idx.Aliases[j.From] != "" || idx.Aliases[j.To] != "") {
+	if j := idx.Pending; j != nil && (j.Roots == nil || !projectPattern.MatchString(j.From) || !projectPattern.MatchString(j.To) || j.From == j.To || idx.Aliases[j.From] != "" || idx.Aliases[j.To] != "") {
 		return invalid
 	}
 	p.identity = idx
@@ -94,38 +90,12 @@ func (p *Catalog) ProjectIDs() []string {
 	return ids
 }
 
-func (p *Catalog) legacyProject(id string) (string, error) {
-	if id == "" || p.identity.Aliases[id] != "" {
-		return "", nil
-	}
-	// A legacy path may belong to a previous occupant of the checkout.
-	for _, bound := range p.identity.Repositories {
-		if bound == id {
-			return "", nil
-		}
-	}
-	for store := range p.names {
-		for _, root := range []string{filepath.Join(p.directory, store), p.directoryRoot(store)} {
-			path := filepath.Join(root, id)
-			if err := filesystem.CheckDirectories(p.directory, path); err != nil {
-				return "", err
-			}
-			if info, err := filesystem.Entry(path); err != nil {
-				return "", err
-			} else if info != nil {
-				return id, nil
-			}
-		}
-	}
-	return "", nil
-}
-
-func (p *Catalog) AffectedByMerge(uuid, origin, common string) bool {
+func (p *Catalog) AffectedByMerge(uuid, origin string) bool {
 	j := p.identity.Pending
 	if j == nil {
 		return false
 	}
-	for _, id := range []string{p.identity.Repositories[uuid], p.identity.Origins[origin], origin, common} {
+	for _, id := range []string{p.identity.Repositories[uuid], p.identity.Origins[origin]} {
 		if id == j.From || id == j.To {
 			return true
 		}
@@ -134,29 +104,16 @@ func (p *Catalog) AffectedByMerge(uuid, origin, common string) bool {
 }
 
 // ResolveGit is pure. A second lookup under the writer lock precedes any publication.
-func (p *Catalog) ResolveGit(uuid, origin, common string) error {
-	if uuid != "" && !uuidPattern.MatchString(uuid) || origin != "" && !legacyPattern.MatchString(origin) || !legacyPattern.MatchString(common) {
+func (p *Catalog) ResolveGit(uuid, origin string) error {
+	if uuid != "" && !uuidPattern.MatchString(uuid) || origin != "" && !originPattern.MatchString(origin) {
 		return errors.New("invalid Git identity")
 	}
-	if p.AffectedByMerge(uuid, origin, common) {
+	if p.AffectedByMerge(uuid, origin) {
 		return errors.New("unfinished project merge. Run stowaway to resume")
 	}
 	p.other = nil
 	p.directoryIndex = nil
 	a, b := p.identity.Repositories[uuid], p.identity.Origins[origin]
-	var err error
-	if a == "" {
-		a, err = p.legacyProject(common)
-		if err != nil {
-			return err
-		}
-	}
-	if b == "" {
-		b, err = p.legacyProject(origin)
-		if err != nil {
-			return err
-		}
-	}
 	switch {
 	case a != "":
 		p.project = a
@@ -244,21 +201,20 @@ func (p *Catalog) aliasTarget(root, old string) (string, error) {
 
 func (p *Catalog) CanonicalTarget(target string) (string, error) {
 	for id := range p.names {
-		for _, root := range []string{filepath.Join(p.directory, id), p.directoryRoot(id)} {
-			rel, ok := strings.CutPrefix(target, root+"/")
-			if !ok {
-				continue
-			}
-			old, rest, ok := strings.Cut(rel, "/")
-			if !ok || p.identity.Aliases[old] == "" {
-				continue
-			}
-			current, err := p.aliasTarget(root, old)
-			if err != nil {
-				return "", err
-			}
-			return filepath.Join(root, current, rest), nil
+		root := filepath.Join(p.directory, id)
+		rel, ok := strings.CutPrefix(target, root+"/")
+		if !ok {
+			continue
 		}
+		old, rest, ok := strings.Cut(rel, "/")
+		if !ok || p.identity.Aliases[old] == "" {
+			continue
+		}
+		current, err := p.aliasTarget(root, old)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(root, current, rest), nil
 	}
 	return target, nil
 }

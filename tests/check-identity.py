@@ -1,5 +1,4 @@
-"""Git identities, migration and project merges in disposable local stores."""
-import hashlib
+"""Git identities and project merges in disposable local stores."""
 import json
 import os
 from pathlib import Path
@@ -39,19 +38,18 @@ def exercise(base):
         return {p.relative_to(data): p.readlink() if p.is_symlink() else p.read_bytes()
                 for p in data.rglob("*") if p.is_symlink() or p.is_file()}
 
-    # Upgrade in place from the legacy path-based project. A future repository
-    # at the same path must not inherit those files.
+    # Moving a repository preserves its files. Reusing the path does not.
     local = repo("local")
-    digest = hashlib.sha256(os.fsencode(local / ".git")).hexdigest()
-    old = data / "default" / ("git%2Fcommon%2F" + digest) / ".env"
-    old.parent.mkdir(parents=True)
-    old.write_text("before move")
-    (local / ".env").symlink_to(old)
+    (local / ".env").write_text("before move")
+    run(local, binary, ".env")
+    target = (local / ".env").readlink()
+    assert target.parent.parent == data / "default"
+    assert target.parent.name.startswith("git%2Fproject%2F")
     assert status(local)["files"][0]["type"] == "linked"
     local_id = repository_id(local)
     moved = local.rename(base / "moved")
     assert status(moved)["files"][0]["type"] == "linked"
-    assert (moved / ".env").readlink() == old
+    assert (moved / ".env").readlink() == target
     assert not status(repo("local"))["files"]
 
     # Inspection records origin changes. Both addresses stay valid for
@@ -68,7 +66,7 @@ def exercise(base):
         clone = repo(name, address)
         run(clone, binary)
         assert repository_id(clone) != local_id
-        assert (clone / ".env").samefile(old)
+        assert (clone / ".env").samefile(target)
 
     # Reconcile two existing projects, preserving links on both sides.
     address = "https://example.invalid/team/merge"
@@ -80,6 +78,7 @@ def exercise(base):
         key = root.name + ".private"
         (root / key).write_text(root.name)
         run(root, binary, ".env", ".shared/", key)
+        assert (root / ".shared").readlink() == (root / ".env").readlink().parent / ".shared"
     untouched = repo("untouched", address)
     run(untouched, binary)
     links = {root / key: (root / key).readlink() for root in (a, b, untouched) for key in (".env", ".shared")}
@@ -119,8 +118,8 @@ def exercise(base):
         run(root, binary, "--prune")
         assert not any((root / key).is_symlink() for key in broken)
 
-    # A separately shared child cannot be folded into a whole directory,
-    # even when both versions of the child have the same contents.
+    # Git project reconciliation refuses a whole directory and a separately
+    # shared child even when both versions of the child have the same contents.
     address = "https://example.invalid/team/layout"
     folder, child = repo("folder", address), repo("child")
     for root in (folder, child):

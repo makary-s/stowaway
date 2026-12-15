@@ -56,7 +56,7 @@ func Run(script, version string) int {
 		if err := link.Validate(args, opts); err != nil {
 			return 2, execution.Problem{Code: "invalid_arguments", Message: err.Error()}
 		}
-		plainRestore := len(args) == 0 && !opts.Prune && opts.Storage == "" && !opts.JSON
+		plainRestore := len(args) == 0 && !opts.Prune && !opts.Force && opts.Storage == "" && !opts.JSON
 		p, err := worktree.Load(true, worktree.Mutation(opts.DryRun))
 		if plainRestore && errors.Is(err, project.ErrOutside) {
 			return 0, root.Help()

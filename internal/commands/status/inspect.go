@@ -205,10 +205,19 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 		tree = tree || sharedDir
 	}
 	if kind == obsoleteLink {
-		if name, e := p.Storage.BrokenDirectoryOwner(target, key); e != nil {
+		if wasDir, e := p.Storage.WasDirectory(owner, key); e != nil {
 			return fileStatus{}, e
-		} else if name != "" {
+		} else if wasDir {
 			tree = true
+		}
+	}
+	if tree && kind != obsoleteLink {
+		switch err := p.CheckDirectoryIgnore(key); err {
+		case project.ErrDirectoryNotIgnored, project.ErrLinkNotIgnored:
+			ignored = false
+		case nil:
+		default:
+			return fileStatus{}, err
 		}
 	}
 	var trackedBy string
@@ -219,11 +228,11 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			trackedBy = p.VCSName
 		}
 		if tree {
-			inspectErr = errors.Join(inspectErr, p.CheckDirectoryIgnore(key), p.CheckStoredTree(owner, key))
+			inspectErr = errors.Join(inspectErr, p.CheckStoredTree(owner, key))
 		}
 	} else if inspectErr == nil {
 		if tree && kind != obsoleteLink {
-			inspectErr = p.CheckDirectory(key)
+			inspectErr = p.CheckDirectoryUntracked(key)
 			if inspectErr == nil && kind == regularFile {
 				inspectErr = p.Paths.CheckTree(path)
 			}

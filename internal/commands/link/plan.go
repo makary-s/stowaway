@@ -20,8 +20,9 @@ var (
 
 type plan struct {
 	key, work, snap, source, link, action string
-	tree, allowLinks                      bool
+	tree, allowLinks, ignoreBypassed      bool
 	localVersion, sharedVersion           string
+	union                                 filesystem.TreeUnion
 }
 
 func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan, error) {
@@ -30,7 +31,8 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 	if err != nil {
 		return plan, err
 	}
-	if !ok {
+	plan.ignoreBypassed = !ok && opts.Force
+	if !ok && !opts.Force {
 		if _, info, e := p.Inspect(key); e == nil && info != nil && info.IsDir() {
 			return plan, p.CheckDirectory(key)
 		}
@@ -49,12 +51,15 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 	}
 	plan.source = plan.work
 	local, err := os.Lstat(plan.work)
+	if opts.Mode == "merge" && (err == nil && !local.IsDir() || errors.Is(err, os.ErrNotExist)) {
+		return plan, errors.New("Choose an existing local directory to merge.")
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		if dir, e := p.Storage.IsDirectory(store, key); e != nil {
 			return plan, e
 		} else if dir {
 			plan.action, plan.tree = "restore", true
-			if err := p.CheckDirectory(key); err != nil {
+			if err := plan.checkDirectory(p, opts.Force); err != nil {
 				return plan, err
 			}
 			plan.sharedVersion, err = p.Paths.TreeVersion(plan.snap, false)

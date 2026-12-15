@@ -74,21 +74,21 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 		return 0, nil
 	}
 	sharedNew := false
-	code, err := batch.Run(p.Scope, "link", keys, false, stop, func(key string) (string, error) {
+	code, err := batch.Run(p.Scope, "link", keys, false, stop, func(key string) (outcome, error) {
 		c, err := plan(key)
 		if err != nil {
-			return "", err
+			return outcome{}, err
 		}
 		if !opts.DryRun && c.work != "" {
 			if err := c.applyTo(p, store, nil); err != nil {
-				return "", err
+				return outcome{}, err
 			}
 			sharedNew = sharedNew || c.actionName == "create"
 		}
 		if setup && (c.actionName == "broken" || c.actionName == "external-broken") {
-			return "reported-by-status", nil
+			return outcome{action: "reported-by-status"}, nil
 		}
-		return c.actionName, nil
+		return c.outcome(), nil
 	}, describe(p, store, opts), nil, opts)
 	if sharedNew && code == 0 && !opts.JSON && !stop() {
 		hintNextCopy(p, store)
@@ -119,7 +119,7 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 	if err != nil {
 		return change{}, err
 	}
-	if !ignored {
+	if !ignored && !opts.Force {
 		return change{actionName: "ignored"}, nil
 	}
 	work, local, err := p.Inspect(key)
@@ -166,6 +166,9 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 	// Bulk --prune also restores missing files. An explicit path only prunes.
 	opts.Prune = false
 	c, err := prepare(p, key, store, opts)
+	if !opts.RestoreOnly && errors.Is(err, project.ErrDirectoryNotIgnored) {
+		return change{actionName: "ignored"}, nil
+	}
 	if project.IsTracked(err) && !opts.RestoreOnly {
 		return change{actionName: "tracked"}, nil
 	}
@@ -178,7 +181,16 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 	return c, err
 }
 
-func describe(p *worktree.Tree, store string, opts execution.Options) func(string, string) batch.Description {
+type outcome struct {
+	action   string
+	bypassed bool
+}
+
+func (c change) outcome() outcome {
+	return outcome{action: c.actionName, bypassed: c.ignoreBypassed && c.actionName != "linked"}
+}
+
+func describe(p *worktree.Tree, store string, opts execution.Options) func(outcome, string) batch.Description {
 	var linkedTo, sharedIn string
 	if !opts.JSON && (opts.Storage != "" || len(p.Storage.StoreNames()) > 1) {
 		name := "'" + store + "'"
@@ -187,7 +199,8 @@ func describe(p *worktree.Tree, store string, opts execution.Options) func(strin
 		}
 		linkedTo, sharedIn = " to store "+name, " in store "+name
 	}
-	return func(action, path string) batch.Description {
+	return func(o outcome, path string) batch.Description {
+		action := o.action
 		switch action {
 		case "reported-by-status":
 			return batch.Description{Action: action, Unchanged: true}
@@ -218,6 +231,9 @@ func describe(p *worktree.Tree, store string, opts execution.Options) func(strin
 		result := "linked"
 		title, future := "Linked"+linkedTo, "link"+linkedTo
 		switch action {
+		case "merge":
+			result = "merged"
+			title, future = "Merged into one shared directory"+sharedIn, "merge into one shared directory"+sharedIn
 		case "restore":
 			result = "restored"
 		case "create":
@@ -236,7 +252,15 @@ func describe(p *worktree.Tree, store string, opts execution.Options) func(strin
 		if opts.DryRun {
 			title = "Would " + future
 		}
-		return batch.Description{Action: result, Title: title, Preview: opts.DryRun}
+		d := batch.Description{Action: result, Title: title, Preview: opts.DryRun, IgnoreBypassed: o.bypassed}
+		if o.bypassed {
+			d.Issue = true
+			d.Hint = "Ignore rules bypassed. These links may be visible to " + p.VCSName + ". Use --force again to restore them elsewhere unless ignored."
+			if opts.DryRun {
+				d.Hint = "Would bypass ignore rules. These links may be visible to " + p.VCSName + "."
+			}
+		}
+		return d
 	}
 }
 

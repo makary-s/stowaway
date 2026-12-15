@@ -84,8 +84,8 @@ func validatePlugin(dir, name string) error {
 		return err
 	}
 	if !m.Ignore.IsZero() {
-		var rules ignoreConfig
-		if err := m.Ignore.Decode(&rules); err != nil {
+		rules, err := decodeRules(m.Ignore)
+		if err != nil {
 			return err
 		}
 		if (rules.Files == nil) == (rules.Command == nil) || len(rules.Files)+len(rules.Command) == 0 {
