@@ -51,47 +51,96 @@ func (p *Catalog) MergeFiles(store, key string) ([]string, error) {
 	return files, nil
 }
 
-func (p *Catalog) MergeDirectory(store, key, work, snap string, policy filesystem.PathPolicy, plan filesystem.TreeUnion) error {
-	id := p.ids[store]
-	if id == "" || snap != filepath.Join(p.directory, id, p.project, key) {
-		return fmt.Errorf("Shared path changed for %s", key)
-	}
-	return policy.ApplyUnion(work, snap, p.meta, plan, func(install func() error) error {
-		return p.PublishDirectory(store, key, install)
-	})
-}
-
-func (p *Catalog) ForgetDirectory(store, key, snap, version string, policy filesystem.PathPolicy) error {
-	if err := policy.ForgetTree(snap, version, false); err != nil {
+func (p *Catalog) MergeDirectory(store, key, work, snap string, policy filesystem.PathPolicy, plan filesystem.TreeUnion, forced bool) error {
+	if err := p.CheckUnion(); err != nil {
 		return err
 	}
-	delete(p.directoryIndex, store)
 	id := p.ids[store]
-	return os.Remove(filepath.Join(p.directorySlot(id, key), "live"))
-}
-
-// ForgetFile retires an old folder record when the same path was reused
-// for a file. Otherwise --prune path/ could remove a broken file link.
-func (p *Catalog) ForgetFile(store, key, snap string, info os.FileInfo, kept string) error {
-	root, err := p.StoreDir(store)
+	if id == "" || snap != filepath.Join(p.projectRoot(id), "files", key) {
+		return fmt.Errorf("Shared path changed for %s", key)
+	}
+	content, err := p.prepareContent(store, key, true)
 	if err != nil {
 		return err
 	}
-	if wasDir, err := p.WasDirectory(store, key); err != nil {
+	j := unionJournal{Project: p.project, Store: id, Key: key, Work: work, Forced: forced}
+	err = policy.ApplyUnion(work, snap, content, p.meta, plan, p.unionWriter(j))
+	if p.union != nil {
+		// A normal failure rolls back publication. Keep the journal if the
+		// published tree survived a failed rollback.
+		if _, statErr := os.Lstat(content); os.IsNotExist(statErr) {
+			return errors.Join(err, p.clearUnion())
+		}
+	}
+	return err
+}
+
+// Only --merge leaves a redirect in the file namespace. Never follow an
+// arbitrary storage link, even when it points somewhere else in this store.
+func checkRedirect(root, key string) error {
+	path := filepath.Join(root, "files", key)
+	content := directoryContent(root, key)
+	rel, err := filepath.Rel(filepath.Dir(path), content)
+	if err != nil {
 		return err
-	} else if wasDir {
-		slot := p.directorySlot(p.ids[store], key)
-		stage, err := os.MkdirTemp(filepath.Dir(slot), ".stage-")
+	}
+	if !filesystem.PointsTo(path, rel) {
+		return fmt.Errorf("Invalid file redirect: %s", path)
+	}
+	slot := filepath.Dir(content)
+	if err := filesystem.CheckDirectories(root, slot); err != nil {
+		return err
+	}
+	_, live, err := readDirectorySlot(slot, key)
+	if err != nil {
+		return err
+	}
+	if !live {
+		return fmt.Errorf("Missing shared directory for %s", path)
+	}
+	return nil
+}
+
+func (p *Catalog) ForgetDirectory(store, key, snap, version string, policy filesystem.PathPolicy) error {
+	root := p.projectRoot(p.ids[store])
+	path, err := filesystem.CheckedPath(root, filepath.Join("files", key), false)
+	if err != nil {
+		return err
+	}
+	info, err := filesystem.Entry(path)
+	if err != nil {
+		return err
+	}
+	// Remove the redirect first. Even an interrupted forget must leave the
+	// project readable without a redirect pointing at a missing tree.
+	var redirect string
+	if info != nil && info.Mode()&os.ModeSymlink != 0 {
+		if err := checkRedirect(root, key); err != nil {
+			return err
+		}
+		redirect, err = filepath.Rel(filepath.Dir(path), snap)
 		if err != nil {
 			return err
 		}
-		defer os.Remove(stage)
-		record := filepath.Join(stage, "record")
-		if err := os.Rename(slot, record); err != nil {
+		if err := filesystem.Unlink(path, redirect); err != nil {
 			return err
 		}
-		defer os.Remove(record)
-		defer os.Remove(filepath.Join(record, "path"))
+	}
+	err = policy.ForgetTree(snap, version, false)
+	if err != nil && !filesystem.TreeCommitted(err) {
+		if redirect != "" {
+			return errors.Join(err, os.Symlink(redirect, path))
+		}
+		return err
+	}
+	delete(p.directoryIndex, store)
+	return err
+}
+
+func (p *Catalog) ForgetFile(store, snap string, info os.FileInfo, kept string) error {
+	root, err := p.StoreDir(store)
+	if err != nil {
+		return err
 	}
 	return filesystem.Forget(snap, root, info, kept)
 }

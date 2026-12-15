@@ -35,12 +35,15 @@ func TestDirectoryLifecycle(t *testing.T) {
 	if _, err := os.Lstat(store); !os.IsNotExist(err) {
 		t.Fatal("preview created storage")
 	}
+	lock, err := catalog.Lock()
+	check(err)
+	defer lock.Close()
 	target, err := catalog.DirectoryPath("default", key, true)
 	check(err)
-	if preview != target || target != filepath.Join(store, "default", projectID, key) {
+	if preview != target {
 		t.Fatal("preview path differs from published path")
 	}
-	check(catalog.PublishDirectory("default", key, func() error { return os.Mkdir(target, 0700) }))
+	check(os.Mkdir(target, 0700))
 	check(os.MkdirAll(filepath.Dir(filepath.Join(root, key)), 0700))
 	check(os.Symlink(target, filepath.Join(root, key)))
 	check(catalog.Rename("default", "primary"))

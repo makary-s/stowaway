@@ -43,16 +43,6 @@ in_repo "$b" init
 cmp "$a/shared.private" "$b/shared.private"
 git -C "$b" remote set-url origin ssh://git@example.test:22/org/project.git
 in_repo "$b" status shared.private | grep -q 'Linked · default'
-# Simulate an older address record. Neither spelling can claim this hash
-# without a repository ID, even when the other spelling has not been seen yet.
-python3 - "$XDG_DATA_HOME/stowaway/.stowaway/projects.json" "$(git -C "$a" config --local stowaway.id)" <<'PY'
-import hashlib, json, pathlib, sys
-path = pathlib.Path(sys.argv[1])
-index = json.loads(path.read_text())
-legacy = hashlib.sha256(b"scp-absolute/example.test/org/project").hexdigest()
-index["origins"]["git%2Forigin%2F" + legacy] = index["repositories"][sys.argv[2]]
-path.write_text(json.dumps(index))
-PY
 # Different addresses start out independent. A known clone keeps its ID
 # through remote changes and records each address for subsequent clones.
 fresh="$scratch/fresh"
@@ -63,7 +53,7 @@ git -C "$b" remote set-url origin git@example.test:/org/project.git
 in_repo "$b"
 in_repo "$fresh"
 cmp "$a/shared.private" "$fresh/shared.private"
-# A hostname can literally match the old absolute SCP address prefix.
+# A hostname can literally match the absolute SCP service name.
 other="$scratch/other-host"
 make_git "$other"
 git -C "$other" remote add origin https://scp-absolute/example.test/org/project.git

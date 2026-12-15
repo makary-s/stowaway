@@ -34,8 +34,9 @@ Match leading dots explicitly. Glob expansion skips directory symlinks.
 An exact local or stored name takes precedence over a pattern. For example,
 `stowaway --use-shared 'cfg[1]/'` selects only `cfg[1]/` when that folder exists
 locally or in the selected store. Use `--literal` to disable patterns entirely.
-With `--use-shared`, patterns also find missing stored files and, with a
-trailing slash, missing stored directories.
+With `--use-shared`, patterns also find missing individually shared files.
+They skip the contents of shared directories. Use a trailing slash to match
+the directories themselves.
 `status` and `diff` match quoted patterns against known paths.
 Each explicit glob must match. Explicit selections are checked for conflicts and
 ignore rules before linking. Enter a directory to restore its missing links.

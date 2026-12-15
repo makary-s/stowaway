@@ -52,7 +52,8 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 	}
 	plan.source = plan.work
 	local, err := os.Lstat(plan.work)
-	if opts.Mode == "merge" && (err == nil && !local.IsDir() || errors.Is(err, os.ErrNotExist)) {
+	// Retrying --merge after recovery can find the installed directory link.
+	if opts.Mode == "merge" && (errors.Is(err, os.ErrNotExist) || err == nil && local.Mode()&(os.ModeDir|os.ModeSymlink) == 0) {
 		return plan, errors.New("Choose an existing local directory to merge.")
 	}
 	if errors.Is(err, os.ErrNotExist) {
@@ -95,6 +96,9 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 			plan.tree, err = p.Storage.IsDirectory(store, key)
 			if err != nil || plan.tree {
 				return plan, err
+			}
+			if opts.Mode == "merge" {
+				return plan, errors.New("Choose an existing local directory to merge.")
 			}
 			return plan, filesystem.RequireFile(plan.snap)
 		}

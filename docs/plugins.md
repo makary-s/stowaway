@@ -23,13 +23,6 @@ project so old clones can keep sharing files after a move.
 **If an old address is reused, a new clone at that address can also access
 the project's shared files.** Only restore files in copies you trust.
 
-Older versions could give an absolute SCP address like `git@example.org:/team/app`
-and a URL like `https://scp-absolute/example.org/team/app` the same hash.
-After upgrading, run `stowaway status` in an existing clone of each affected
-project before using a fresh clone. Stowaway uses its saved repository ID to
-record the new address hash. The old hash alone cannot identify which address
-it belonged to. Projects already joined remain joined.
-
 `status`, `diff` and `show` can save the repository ID and update these
 associations. They leave shared files and working copies alone. If the
 repository ID and address already identify separate projects, preview

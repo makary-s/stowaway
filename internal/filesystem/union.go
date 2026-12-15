@@ -66,9 +66,25 @@ func (policy PathPolicy) PlanUnion(work, snap string, managed func(rel, target s
 	return TreeUnion{work, snap, lv, sv}, nil
 }
 
-// ApplyUnion keeps the old snapshots at their original paths for other worktrees.
-// connect publishes the store record and calls install to replace the working tree.
-func (policy PathPolicy) ApplyUnion(work, snap, meta string, plan TreeUnion, connect func(install func() error) error) error {
+// UnionRecord binds recovery to the two inputs and the verified private copy.
+type UnionRecord struct {
+	Stage        string `json:"stage"`
+	LocalBackup  string `json:"localBackup,omitempty"`
+	SharedBackup string `json:"sharedBackup,omitempty"`
+	Local        string `json:"local"`
+	Shared       string `json:"shared"`
+	Result       string `json:"result"`
+}
+
+// Commit removes the journal only after checking both displaced trees,
+// before cleanup can leave partially deleted backups.
+type UnionJournal struct {
+	Save   func(UnionRecord) error
+	Commit func() error
+}
+
+// ApplyUnion publishes one directory and redirects existing individual file links to it.
+func (policy PathPolicy) ApplyUnion(work, snap, content, meta string, plan TreeUnion, journal UnionJournal) error {
 	local, lv, err := policy.TreeEntries(work)
 	if err != nil {
 		return err
@@ -100,15 +116,138 @@ func (policy PathPolicy) ApplyUnion(work, snap, meta string, plan TreeUnion, con
 		if !maps.Equal(copied, union) {
 			return true, errors.New("directory changed during merge")
 		}
-		prepare := func(dst string) error { return moveNew(stage, dst) }
-		install := func() error { return policy.InstallTree(work, snap, lv, version, true) }
-		return true, policy.swapTreeAt(stagePath, snap, prepare, policy.treeCheck(sv, false), version, func() error {
-			if connect == nil {
-				return install()
-			}
-			return connect(install)
-		})
+		return true, policy.publishUnion(stagePath, stage, content, version, plan, journal)
 	})
+}
+
+// Keep both previous trees until the working link is installed. The relative
+// redirect stays within its project when the store is cloned or moved.
+func (policy PathPolicy) publishUnion(stagePath, stage, content, version string, plan TreeUnion, journal UnionJournal) error {
+	record := UnionRecord{Local: plan.localVersion, Shared: plan.sharedVersion, Result: version}
+	prepare := func(dst string) error {
+		if err := moveNew(stage, dst); err != nil {
+			return err
+		}
+		record.Stage = filepath.Base(filepath.Dir(dst))
+		return journal.Save(record)
+	}
+	return policy.swapTreeAt(stagePath, content, prepare, nil, version, func() error {
+		return policy.connectUnion(plan.work, plan.snap, content, filepath.Dir(stagePath), record, journal)
+	})
+}
+
+func unionStage(base, name string) (string, error) {
+	if !strings.HasPrefix(name, ".stowaway-") || filepath.Base(name) != name {
+		return "", errors.New("invalid merge stage")
+	}
+	return CheckedPath(base, filepath.Join(name, "entry"), false)
+}
+
+// Record each backup before exchanging entries. Even a kill immediately
+// after Exchange must leave the displaced original available for validation.
+func (policy PathPolicy) connectUnion(work, snap, content, meta string, r UnionRecord, j UnionJournal) error {
+	target, err := filepath.Rel(filepath.Dir(snap), content)
+	if err != nil {
+		return err
+	}
+	link := func(to string, backup *string) func(string) error {
+		return func(stage string) error {
+			*backup = filepath.Base(filepath.Dir(stage))
+			if err := j.Save(r); err != nil {
+				return err
+			}
+			return os.Symlink(to, stage)
+		}
+	}
+	commit := func() error {
+		if !PointsTo(work, content) || !PointsTo(snap, target) {
+			return errors.New("merge links changed")
+		}
+		if err := policy.checkUnionSources(work, snap, meta, true, true, r); err != nil {
+			return err
+		}
+		if err := policy.treeCheck(r.Result, false)(content); err != nil {
+			return err
+		}
+		return j.Commit()
+	}
+	install := func() error {
+		if PointsTo(work, content) {
+			return commit()
+		}
+		if err := policy.treeCheck(r.Result, false)(content); err != nil {
+			return err
+		}
+		return policy.swapTree(work, link(content, &r.LocalBackup), policy.treeCheck(r.Local, true), "", commit)
+	}
+	if PointsTo(snap, target) {
+		return install()
+	}
+	return policy.swapTreeAt(filepath.Join(meta, "union"), snap, link(target, &r.SharedBackup), policy.treeCheck(r.Shared, false), "", install)
+}
+
+func (policy PathPolicy) checkUnionSources(work, snap, meta string, linked, redirected bool, r UnionRecord) error {
+	var err error
+	if linked {
+		work, err = unionStage(filepath.Dir(work), r.LocalBackup)
+		if err != nil {
+			return err
+		}
+	}
+	if redirected {
+		snap, err = unionStage(meta, r.SharedBackup)
+		if err != nil {
+			return err
+		}
+	}
+	if err := policy.treeCheck(r.Local, true)(work); err != nil {
+		return fmt.Errorf("local tree %s: %w", work, err)
+	}
+	if err := policy.treeCheck(r.Shared, false)(snap); err != nil {
+		return fmt.Errorf("shared files %s: %w", snap, err)
+	}
+	return nil
+}
+
+// ResumeUnion infers completed exchanges from their exact targets.
+func (policy PathPolicy) ResumeUnion(work, snap, content, meta string, r UnionRecord, j UnionJournal) error {
+	stage, err := unionStage(meta, r.Stage)
+	if err != nil {
+		return err
+	}
+	target, err := filepath.Rel(filepath.Dir(snap), content)
+	if err != nil {
+		return err
+	}
+	redirected, linked := PointsTo(snap, target), PointsTo(work, content)
+	if linked && !redirected {
+		return errors.New("missing file redirect")
+	}
+	if err := policy.checkUnionSources(work, snap, meta, linked, redirected, r); err != nil {
+		return err
+	}
+	info, err := Entry(content)
+	if err != nil {
+		return err
+	}
+	if info == nil && !redirected {
+		// A successful rollback can remove the staged copy just before the
+		// process exits. Both untouched originals have already been verified.
+		if _, err := os.Lstat(stage); os.IsNotExist(err) {
+			return j.Commit()
+		}
+		if err := policy.treeCheck(r.Result, false)(stage); err != nil {
+			return fmt.Errorf("staged tree %s: %w", stage, err)
+		}
+		if err := moveNew(stage, content); err != nil {
+			return err
+		}
+		_ = os.Remove(filepath.Dir(stage))
+	}
+	if err := policy.treeCheck(r.Result, false)(content); err != nil {
+		return fmt.Errorf("merged tree %s: %w", content, err)
+	}
+	return policy.connectUnion(work, snap, content, meta, r, j)
 }
 
 func (policy PathPolicy) copyUnion(stage, work, snap string, union, shared map[string]TreeEntry) error {

@@ -59,10 +59,6 @@ func (a *plan) inspectTree(p *worktree.Tree, store string, opts execution.Option
 	if err != nil {
 		return treeError(err, opts.Mode == "use-local")
 	}
-	if managed, err := p.Storage.IsDirectory(store, a.key); err != nil || !managed {
-		// Only empty containers left behind by forgotten files can reach here.
-		return err
-	}
 	a.action = "overwrite"
 	if a.localVersion == a.sharedVersion {
 		a.action = "preserve"
@@ -98,7 +94,7 @@ func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bo
 	}
 	switch c.action {
 	case "merge":
-		return p.Storage.MergeDirectory(store, c.key, c.work, c.snap, p.Paths, c.union)
+		return p.Storage.MergeDirectory(store, c.key, c.work, c.snap, p.Paths, c.union, c.ignoreBypassed)
 	case "linked":
 		return nil
 	case "restore":
@@ -130,7 +126,5 @@ func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bo
 	if dst != c.snap {
 		return execution.ErrStale
 	}
-	return p.Paths.PublishTree(c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, func() error {
-		return p.Storage.PublishDirectory(store, c.key, connect)
-	})
+	return p.Paths.PublishTree(c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, connect)
 }

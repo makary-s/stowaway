@@ -22,6 +22,7 @@ type Catalog struct {
 	ids, names                map[string]string
 	directoryIndex            map[string][]string
 	identity                  projectIndex
+	union                     *unionJournal
 	other                     *Catalog // second project visible during merge preflight
 }
 
@@ -125,7 +126,10 @@ func (p *Catalog) Reload() error {
 	p.state, p.ids, p.names = state, ids, names
 	p.directoryIndex = nil
 	p.other = nil
-	return p.loadIndex()
+	if err := p.loadIndex(); err != nil {
+		return err
+	}
+	return p.loadUnion()
 }
 
 func (p *Catalog) save() error {

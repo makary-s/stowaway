@@ -17,7 +17,7 @@ var ErrTreeSymlink = errors.New("directory contains a symbolic link")
 // TreeVersion fingerprints a directory, including empty directories and permissions.
 // For a tree being displaced, allowLinks includes link text, never target contents.
 func (policy PathPolicy) TreeVersion(path string, allowLinks bool) (string, error) {
-	return policy.scanTree(path, "", allowLinks, nil)
+	return treeScan{policy: policy, allowLinks: allowLinks}.scan(path, "")
 }
 
 type TreeEntry struct {
@@ -28,7 +28,7 @@ type TreeEntry struct {
 // TreeEntries returns file digests, link text and the version from the same scan.
 func (policy PathPolicy) TreeEntries(path string) (map[string]TreeEntry, string, error) {
 	entries := make(map[string]TreeEntry)
-	version, err := policy.scanTree(path, "", true, entries)
+	version, err := treeScan{policy: policy, allowLinks: true, entries: entries}.scan(path, "")
 	return entries, version, err
 }
 
@@ -36,21 +36,22 @@ type treeScan struct {
 	policy     PathPolicy
 	allowLinks bool
 	entries    map[string]TreeEntry
+	redirects  map[string]string
 	hash       io.Writer
 }
 
-// scanTree can also produce a private copy while computing the version.
+// A scan can also produce a private copy while computing the version.
 // Open children relative to the parent descriptor so changing a directory
 // to a symlink mid-scan cannot redirect reads to another tree.
-func (policy PathPolicy) scanTree(src, dst string, allowLinks bool, entries map[string]TreeEntry) (string, error) {
+func (s treeScan) scan(src, dst string) (string, error) {
 	root, err := os.OpenFile(src, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
 	hash := sha256.New()
-	scan := treeScan{policy, allowLinks, entries, hash}
-	if err := scan.directory(root, ".", dst); err != nil {
+	s.hash = hash
+	if err := s.directory(root, ".", dst); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
@@ -104,7 +105,7 @@ func (s treeScan) child(parent *os.File, name, key, dst string) error {
 	flags := unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	switch stat.Mode & unix.S_IFMT {
 	case unix.S_IFLNK:
-		if !s.allowLinks || dst != "" {
+		if !s.allowLinks && s.redirects[path] == "" {
 			return fmt.Errorf("%w: %s", ErrTreeSymlink, path)
 		}
 		buf := make([]byte, unix.PathMax+1)
@@ -114,6 +115,15 @@ func (s treeScan) child(parent *os.File, name, key, dst string) error {
 		}
 		if n == len(buf) {
 			return fmt.Errorf("link target too long: %s", path)
+		}
+		if dst != "" {
+			// Project merges copy only the exact redirects checked in their plan.
+			if s.redirects[path] != string(buf[:n]) {
+				return fmt.Errorf("%w: %s", ErrTreeSymlink, path)
+			}
+			if err := os.Symlink(string(buf[:n]), dst); err != nil {
+				return err
+			}
 		}
 		if s.entries != nil {
 			s.entries[key] = TreeEntry{Mode: os.ModeSymlink, Digest: string(buf[:n])}

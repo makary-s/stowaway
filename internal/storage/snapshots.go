@@ -26,17 +26,33 @@ func (p *Catalog) collectKeys(read func(*Catalog) ([]string, error)) ([]string, 
 }
 
 func (p *Catalog) Keys(name string) ([]string, error) {
-	return p.collectKeys(func(project *Catalog) ([]string, error) {
-		return project.keys(name)
-	})
+	keys, _, err := p.KeysWithDirectories(name)
+	return keys, err
 }
 
-func (p *Catalog) keys(name string) ([]string, error) {
+// KeysWithDirectories returns all snapshots and the sorted subset shared as trees.
+func (p *Catalog) KeysWithDirectories(name string) ([]string, []string, error) {
+	dirs, err := p.DirectoryKeys(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	keys, err := p.collectKeys(func(project *Catalog) ([]string, error) {
+		return project.fileKeys(name)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	keys = append(keys, dirs...)
+	slices.Sort(keys)
+	return slices.Compact(keys), dirs, nil
+}
+
+func (p *Catalog) fileKeys(name string) ([]string, error) {
 	store, err := p.StoreDir(name)
 	if err != nil {
 		return nil, err
 	}
-	base := filepath.Join(store, p.project)
+	base := filepath.Join(store, p.project, "files")
 	if err := filesystem.CheckDirectories(store, base); err != nil {
 		return nil, err
 	}
@@ -45,10 +61,7 @@ func (p *Catalog) keys(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := p.directoryKeys(name, p.scope)
-	if err != nil {
-		return nil, err
-	}
+	var keys []string
 	if p.scope != "" {
 		if owner, err := p.directoryAtOrAbove(p.scope); err != nil || owner != "" {
 			return keys, err
@@ -64,7 +77,6 @@ func (p *Catalog) keys(name string) ([]string, error) {
 			return nil, fmt.Errorf("Expected a snapshot directory: %s", blocked)
 		}
 	} else {
-		directoryCount := len(keys)
 		err = filepath.WalkDir(prefix, func(path string, d fs.DirEntry, err error) error {
 			if path == prefix && os.IsNotExist(err) {
 				return nil
@@ -72,14 +84,14 @@ func (p *Catalog) keys(name string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() {
+			if d.Type()&os.ModeSymlink != 0 {
 				key, err := filepath.Rel(base, path)
 				if err != nil {
 					return err
 				}
-				if _, ok := slices.BinarySearch(keys[:directoryCount], key); ok {
-					return filepath.SkipDir
-				}
+				return checkRedirect(filepath.Dir(base), key)
+			}
+			if d.IsDir() {
 				return nil
 			}
 			if !d.Type().IsRegular() {
@@ -96,7 +108,6 @@ func (p *Catalog) keys(name string) ([]string, error) {
 			return nil, err
 		}
 	}
-	slices.Sort(keys)
 	return keys, nil
 }
 
@@ -111,19 +122,31 @@ func (p *Catalog) SnapshotPath(store, key string, create bool) (string, error) {
 	if path, err := p.liveDirectory(store, key); err != nil || path != "" {
 		return path, err
 	}
+	if !create {
+		if parent, err := p.DirectoryOwner(key); err != nil {
+			return "", err
+		} else if parent != "" {
+			if root, err := p.liveDirectory(store, parent); err != nil {
+				return "", err
+			} else if root != "" {
+				rel, _ := filepath.Rel(parent, key)
+				return filesystem.CheckedPath(root, rel, false)
+			}
+		}
+	}
 	if create {
 		if err := p.CheckFile(key); err != nil {
 			return "", err
 		}
 	}
-	path, err := filesystem.CheckedPath(dir, filepath.Join(p.project, key), create)
+	path, err := filesystem.CheckedPath(dir, filepath.Join(p.project, "files", key), create)
 	if create || err != nil || p.other == nil {
 		return path, err
 	}
 	if info, err := filesystem.Entry(path); err != nil || info != nil {
 		return path, err
 	}
-	other, err := filesystem.CheckedPath(dir, filepath.Join(p.other.project, key), false)
+	other, err := filesystem.CheckedPath(dir, filepath.Join(p.other.project, "files", key), false)
 	if err != nil {
 		return "", err
 	}
@@ -133,42 +156,70 @@ func (p *Catalog) SnapshotPath(store, key string, create bool) (string, error) {
 	return path, nil
 }
 
-func (p *Catalog) SnapshotOwner(normalized, key string) (string, error) {
-	if !filepath.IsAbs(normalized) || filepath.Clean(normalized) != normalized {
-		return "", nil
+// LinkTarget checks the exact address written to a worktree and returns
+// the physical entry to inspect, including individual links kept by --merge.
+func (p *Catalog) LinkTarget(target, key string) (store, path string, tree bool, err error) {
+	if !filepath.IsAbs(target) || filepath.Clean(target) != target {
+		return "", "", false, nil
 	}
-	normalized, err := p.CanonicalTarget(normalized)
+	target, err = p.CanonicalTarget(target)
 	if err != nil {
-		return "", err
+		return "", "", false, err
 	}
 	for id, name := range p.names {
-		if normalized != filepath.Join(p.directory, id, p.project, key) &&
-			(p.other == nil || normalized != filepath.Join(p.directory, id, p.other.project, key)) {
-			continue
-		}
-		if err := filesystem.CheckDirectories(p.directory, filepath.Dir(normalized)); err != nil {
-			return "", err
-		}
-		if p.other != nil {
-			normalized, err = p.SnapshotPath(name, key, false)
-			if err != nil {
-				return "", err
+		for _, project := range p.ProjectIDs() {
+			root := filepath.Join(p.directory, id, project)
+			content := directoryContent(root, key)
+			tree = target == content
+			if !tree && target != filepath.Join(root, "files", key) {
+				continue
 			}
+			blocked, err := filesystem.BlockedDirectory(p.directory, filepath.Dir(target))
+			if err != nil {
+				return "", "", false, err
+			}
+			if blocked != "" {
+				parent, err := filepath.Rel(filepath.Join(root, "files"), blocked)
+				if err != nil || tree || !filepath.IsLocal(parent) || parent == "." {
+					return "", "", false, fmt.Errorf("Invalid storage directory: %s", blocked)
+				}
+				if err := checkRedirect(root, parent); err != nil {
+					return "", "", false, err
+				}
+				rel, _ := filepath.Rel(blocked, target)
+				target, err = filesystem.CheckedPath(directoryContent(root, parent), rel, false)
+				if err != nil {
+					return "", "", false, err
+				}
+			}
+			if tree {
+				if _, _, err := readDirectorySlot(filepath.Dir(target), key); err != nil {
+					return "", "", false, err
+				}
+			}
+			return name, target, tree, nil
 		}
-		snapshot, err := filesystem.Entry(normalized)
+	}
+	return "", "", false, nil
+}
+
+func (p *Catalog) SnapshotOwner(target, key string) (string, error) {
+	name, path, tree, err := p.LinkTarget(target, key)
+	if err != nil || name == "" {
+		return "", err
+	}
+	if p.other != nil {
+		path, err = p.SnapshotPath(name, key, false)
 		if err != nil {
 			return "", err
 		}
-		if snapshot != nil && snapshot.IsDir() {
-			if path, err := p.liveDirectory(name, key); err != nil {
-				return "", err
-			} else if path == normalized {
-				return name, nil
-			}
-		}
-		if snapshot != nil && snapshot.Mode().IsRegular() {
-			return name, nil
-		}
+	}
+	info, err := filesystem.Entry(path)
+	if err != nil || info == nil {
+		return "", err
+	}
+	if tree && info.IsDir() || !tree && info.Mode().IsRegular() {
+		return name, nil
 	}
 	return "", nil
 }

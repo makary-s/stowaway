@@ -54,7 +54,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 			return change{}, errors.New(hints.Broken(path, opts.Storage))
 		}
 		if opts.Directories[key] {
-			dir, err := p.Storage.WasDirectory(owner, key)
+			dir, err := p.BrokenDirectory(key)
 			if err != nil {
 				return change{}, err
 			}

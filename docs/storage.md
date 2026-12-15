@@ -78,9 +78,19 @@ both versions, resolve the differences and preview again before retrying.
 
 The default data directory is `$XDG_DATA_HOME/stowaway` or
 `~/.local/share/stowaway`. Keep it outside working copies.
+Stores live directly in the configured data directory.
 `stowaway status` shows the physical store path. Each project ID occupies one
-encoded path component. Files and directories keep their project-relative
-paths inside it. Stowaway records which directories are shared as a unit.
+encoded path component. Individual files keep their project-relative paths under
+`files/`. After `--merge`, a relative link under `files/` keeps existing
+individual links working.
+
+Each shared folder gets a single entry under `directories/`. For example,
+`services/api/.vscode` becomes `services／api／.vscode`. Paths starting with a
+dot get a leading `／` so Finder shows them, as in `／.claude／commands`.
+A literal `／` becomes `%EF%BC%8F` and a literal `%` becomes `%25`.
+Names over 255 bytes keep a readable prefix followed by `%~` and a short
+hash. Inside each entry, `path` holds the full original path and `content/`
+holds the shared tree.
 
 Stowaway recognizes the initial `default` store and
 stores registered in `.stowaway/state.json`. Use `storage create` or

@@ -48,7 +48,7 @@ func commitIdentity(p *worktree.Tree, merge bool) error {
 		return err
 	}
 	if p.PluginName() != "git" {
-		return nil
+		return p.Storage.CheckProjectUnion()
 	}
 	uuid, origin, err := p.GitIdentity(false)
 	if err != nil {
@@ -66,6 +66,9 @@ func commitIdentity(p *worktree.Tree, merge bool) error {
 	if err = p.Storage.ResolveGit(uuid, origin); err != nil {
 		return err
 	}
+	if err = p.Storage.CheckProjectUnion(); err != nil {
+		return err
+	}
 	if !merge && p.Storage.MergeNeeded() {
 		return mergeRequired
 	}
@@ -78,6 +81,9 @@ func commitIdentity(p *worktree.Tree, merge bool) error {
 			return err
 		}
 		if err = p.Storage.ResolveGit(uuid, origin); err != nil {
+			return err
+		}
+		if err = p.Storage.CheckProjectUnion(); err != nil {
 			return err
 		}
 		if !merge && p.Storage.MergeNeeded() {

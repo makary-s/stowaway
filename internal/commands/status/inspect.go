@@ -194,7 +194,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			owner, stored = stores[0], true
 		}
 	}
-	if owner != "" && (stored || kind == linkedFile) {
+	if owner != "" && kind != obsoleteLink && (stored || kind == linkedFile) {
 		sharedDir, e := p.Storage.IsDirectory(owner, key)
 		if e != nil {
 			return fileStatus{}, e
@@ -205,7 +205,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 		tree = tree || sharedDir
 	}
 	if kind == obsoleteLink {
-		if wasDir, e := p.Storage.WasDirectory(owner, key); e != nil {
+		if wasDir, e := p.BrokenDirectory(key); e != nil {
 			return fileStatus{}, e
 		} else if wasDir {
 			tree = true

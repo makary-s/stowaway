@@ -48,41 +48,83 @@ func Open(config *project.Config, access Access) (*Tree, error) {
 		return nil, err
 	}
 	t := &Tree{Config: config, Storage: catalog}
-	if config.PluginName() != "git" || access == CatalogOnly {
+	if access == CatalogOnly {
 		return t, nil
 	}
-	uuid, origin, err := config.GitIdentity(false)
-	if err != nil {
-		return nil, err
-	}
-	if catalog.AffectedByMerge(uuid, origin) {
-		if access != Change {
-			return nil, errors.New("unfinished project merge. Run stowaway to resume")
-		}
-		lock, err := catalog.Lock()
+	if config.PluginName() == "git" {
+		uuid, origin, err := config.GitIdentity(false)
 		if err != nil {
 			return nil, err
 		}
-		defer lock.Close()
-		if err = catalog.Reload(); err != nil {
-			return nil, err
-		}
 		if catalog.AffectedByMerge(uuid, origin) {
-			if err = catalog.ResumeMerge(); err != nil {
+			if access != Change {
+				return nil, errors.New("unfinished project merge. Run stowaway to resume")
+			}
+			lock, err := catalog.Lock()
+			if err != nil {
 				return nil, err
 			}
+			defer lock.Close()
+			if err = catalog.Reload(); err != nil {
+				return nil, err
+			}
+			if catalog.AffectedByMerge(uuid, origin) {
+				if err = catalog.ResumeMerge(); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if err := catalog.ResolveGit(uuid, origin); err != nil {
+			return nil, err
+		}
+		t.Project = catalog.ProjectID()
+	}
+	if catalog.UnionPending() {
+		if access != Change {
+			return nil, catalog.CheckUnion()
+		}
+		if err := t.resumeDirectory(); err != nil {
+			return nil, err
 		}
 	}
-	if err := catalog.ResolveGit(uuid, origin); err != nil {
-		return nil, err
-	}
-	t.Project = catalog.ProjectID()
 	if access != Inspect && catalog.MergeNeeded() {
 		if err := catalog.CheckMerge(); err != nil {
 			return nil, err
 		}
 	}
 	return t, nil
+}
+
+func (p *Tree) resumeDirectory() error {
+	lock, err := p.Storage.Lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := p.Storage.Reload(); err != nil {
+		return err
+	}
+	if p.PluginName() == "git" {
+		uuid, origin, err := p.GitIdentity(false)
+		if err != nil {
+			return err
+		}
+		if err := p.Storage.ResolveGit(uuid, origin); err != nil {
+			return err
+		}
+		p.Project = p.Storage.ProjectID()
+	}
+	return p.Storage.ResumeUnion(p.Root, p.Paths, func(key string, forced bool) error {
+		if forced {
+			return p.CheckDirectoryUntracked(key)
+		}
+		if p.Ignored == nil {
+			if err := p.LoadRules(); err != nil {
+				return err
+			}
+		}
+		return p.CheckDirectory(key)
+	})
 }
 
 func (p *Tree) LinkedStore(key string) (string, error) {
@@ -112,11 +154,7 @@ func (p *Tree) LinkedStore(key string) (string, error) {
 // --merge. They still point into the shared tree but are no longer snapshots
 // that can be restored or forgotten independently.
 func (p *Tree) KeysWithLinks(store string) ([]string, error) {
-	keys, err := p.Storage.Keys(store)
-	if err != nil {
-		return nil, err
-	}
-	dirs, err := p.Storage.DirectoryKeys(store)
+	keys, dirs, err := p.Storage.KeysWithDirectories(store)
 	if err != nil {
 		return nil, err
 	}

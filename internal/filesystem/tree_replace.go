@@ -52,7 +52,7 @@ func (policy PathPolicy) copyAndInstall(src, dst, version string, check func(str
 		return err
 	}
 	prepare := func(stage string) error {
-		copied, err := policy.scanTree(src, stage, false, nil)
+		copied, err := treeScan{policy: policy}.scan(src, stage)
 		if err != nil {
 			return err
 		}
@@ -244,16 +244,35 @@ func (policy PathPolicy) ForgetTree(path, version string, allowLinks bool) error
 func RedirectTree(meta, from, to, version, targetVersion string) error {
 	var policy PathPolicy
 	prepare := func(stage string) error { return os.Symlink(filepath.Base(to), stage) }
-	return policy.swapTreeAt(filepath.Join(meta, "merge"), from, prepare, policy.treeCheck(version, false), "", func() error {
-		return policy.treeCheck(targetVersion, false)(to)
+	return policy.swapTreeAt(filepath.Join(meta, "merge"), from, prepare, policy.treeCheck(version, true), "", func() error {
+		return policy.treeCheck(targetVersion, true)(to)
 	})
 }
 
+// RedirectEmptyTree replaces only directory scaffolding left by forgotten files.
+func RedirectEmptyTree(meta, path, target string) error {
+	var policy PathPolicy
+	prepare := func(stage string) error { return os.Symlink(target, stage) }
+	check := func(stage string) error {
+		entries, _, err := policy.TreeEntries(stage)
+		if err != nil {
+			return err
+		}
+		for key, entry := range entries {
+			if !entry.Mode.IsDir() {
+				return fmt.Errorf("unexpected entry in empty container: %s", filepath.Join(path, key))
+			}
+		}
+		return nil
+	}
+	return policy.swapTreeAt(filepath.Join(meta, "merge"), path, prepare, check, "", nil)
+}
+
 // Keep partial copies outside snapshot roots, including after process death.
-func CopyMergeTree(meta, src, dst string) error {
+func CopyMergeTree(meta, src, dst string, redirects map[string]string) error {
 	return withTreeStage(filepath.Join(meta, "merge"), func(stage string) (bool, error) {
-		var policy PathPolicy
-		if _, err := policy.scanTree(src, stage, false, nil); err != nil {
+		scan := treeScan{redirects: redirects}
+		if _, err := scan.scan(src, stage); err != nil {
 			return true, err
 		}
 		return true, moveNew(stage, dst)

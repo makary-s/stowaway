@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
+	"strings"
 
 	"stowaway/internal/filesystem"
 )
@@ -32,32 +32,38 @@ func (p *Tree) BrokenStore(key string) (string, error) {
 			return "", err
 		}
 	}
-	target, err = p.Storage.CanonicalTarget(target)
-	if err != nil {
+	name, physical, _, err := p.Storage.LinkTarget(target, key)
+	if err != nil || name == "" {
 		return "", err
 	}
-	for _, name := range p.Storage.StoreNames() {
-		dir, err := p.Storage.StoreDir(name)
-		if err != nil {
-			return "", err
-		}
-		if !slices.ContainsFunc(p.Storage.ProjectIDs(), func(id string) bool { return target == filepath.Join(dir, id, key) }) {
-			continue
-		}
-		parent := filepath.Dir(target)
-		if err := filesystem.CheckDirectories(p.Directory, parent); err != nil {
-			return "", err
-		}
-		if _, err := os.Stat(parent); err != nil {
-			return "", fmt.Errorf("Cannot check storage for %s. Verify the store is mounted: %w", key, err)
-		}
-		_, err = os.Lstat(target)
+	if _, err := os.Stat(filepath.Dir(physical)); err != nil {
+		// Re-sharing a forgotten folder restores its content, but not the
+		// redirect used by old individual links.
 		if errors.Is(err, fs.ErrNotExist) {
-			return name, nil
+			recorded, e := p.Storage.HasRecordedAncestor(name, key)
+			if e != nil {
+				return "", e
+			}
+			if recorded {
+				return name, nil
+			}
 		}
-		return "", err
+		return "", fmt.Errorf("Cannot check storage for %s. Verify the store is mounted: %w", key, err)
 	}
-	return "", nil
+	_, err = os.Lstat(physical)
+	if errors.Is(err, fs.ErrNotExist) {
+		return name, nil
+	}
+	return "", err
+}
+
+func (p *Tree) BrokenDirectory(key string) (bool, error) {
+	target, err := os.Readlink(filepath.Join(p.Root, key))
+	if err != nil {
+		return false, err
+	}
+	_, _, tree, err := p.Storage.LinkTarget(target, key)
+	return tree, err
 }
 
 // Forget leaves the snapshot's parent directory in place. Only inspect the
@@ -70,8 +76,27 @@ func (p *Tree) BrokenLinks() (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
+		forgotten, err := p.Storage.ForgottenDirectories(name)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range forgotten {
+			if (p.Scope != "" && !strings.HasPrefix(key, p.Scope+"/")) || p.Paths.Check(key) != nil {
+				continue
+			}
+			if blocked, err := filesystem.BlockedDirectory(p.Root, filepath.Dir(filepath.Join(p.Root, key))); err != nil {
+				return nil, err
+			} else if blocked != "" {
+				continue
+			}
+			if owner, err := p.BrokenStore(key); err != nil {
+				return nil, err
+			} else if owner != "" {
+				broken[key] = owner
+			}
+		}
 		for _, project := range p.Storage.ProjectIDs() {
-			base := filepath.Join(dir, project)
+			base := filepath.Join(dir, project, "files")
 			scope := filepath.Join(base, p.Scope)
 			if blocked, err := filesystem.BlockedDirectory(dir, scope); err != nil {
 				return nil, err

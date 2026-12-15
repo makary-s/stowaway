@@ -21,6 +21,11 @@ is immediately visible in every other worktree that shares it.
 
 ## Install
 
+**Upgrading from the previous storage format?** Back up your data and run
+`stowaway drop --keep` with the previous CLI in each linked working copy
+before upgrading. Move the old data directory aside, then share your files
+again from one copy using the [new layout](docs/storage.md#where-files-live).
+
 On macOS or Linux (arm64 or amd64), install or update the CLI with
 
 ```sh

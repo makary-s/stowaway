@@ -233,7 +233,7 @@ func gitOrigin(address, root string) (string, error) {
 	}
 	service := ""
 	if port := u.Port(); port != "" && port != standard {
-		service = u.Scheme + ":" + port + "/"
+		service = u.Scheme + ":" + port
 	}
 	host := u.Hostname()
 	if strings.Contains(host, ":") {
@@ -248,12 +248,7 @@ func networkOrigin(host, path, service string) (string, error) {
 		return "", errors.New("Expected Git origin host and repository.")
 	}
 	host = strings.ToLower(host)
-	// Older keys used the same prefix for absolute SCP paths and a host
-	// named scp-absolute. Neither side can safely claim that old hash.
-	if service == absoluteSCP || (service == "" && host == absoluteSCP && strings.Contains(repo, "/")) {
-		return hashKey("origin", service+"\x00"+host+"\x00"+repo), nil
-	}
-	return hashKey("origin", service+host+"/"+repo), nil
+	return hashKey("origin", service+"\x00"+host+"\x00"+repo), nil
 }
 
 func localOrigin(path, root string) (string, error) {

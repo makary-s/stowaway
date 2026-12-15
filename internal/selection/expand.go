@@ -26,10 +26,12 @@ func Expand(policy filesystem.PathPolicy, root, cwd string, shared, args []strin
 	if err != nil || !filepath.IsLocal(prefix) {
 		return nil, []ExpansionError{{cwd, errors.New("Current directory is outside the project")}}
 	}
-	relativeDirs := make(map[string]bool, len(storedDirs))
-	for _, key := range storedDirs {
+	// Only independent snapshots participate in storage globs. A shared
+	// directory contributes its own key, never the files below it.
+	stored := make(map[string]bool, len(shared))
+	for _, key := range shared {
 		if rel, err := filepath.Rel(prefix, key); err == nil && filepath.IsLocal(rel) {
-			relativeDirs[rel] = true
+			_, stored[rel] = slices.BinarySearch(storedDirs, key)
 		}
 	}
 	selected := map[string]bool{}
@@ -39,7 +41,7 @@ func Expand(policy filesystem.PathPolicy, root, cwd string, shared, args []strin
 			problems = append(problems, ExpansionError{arg, err})
 			continue
 		}
-		matches, err := expandOne(policy, cwd, shared, arg, includeStored, relativeDirs)
+		matches, err := expandOne(policy, cwd, arg, includeStored, stored)
 		if err != nil {
 			problems = append(problems, ExpansionError{arg, err})
 			continue
@@ -55,7 +57,7 @@ func Expand(policy filesystem.PathPolicy, root, cwd string, shared, args []strin
 	return slices.Sorted(maps.Keys(selected)), problems
 }
 
-func expandOne(policy filesystem.PathPolicy, cwd string, shared []string, arg string, includeStored bool, storedDirs map[string]bool) ([]string, error) {
+func expandOne(policy filesystem.PathPolicy, cwd, arg string, includeStored bool, stored map[string]bool) ([]string, error) {
 	directory := strings.HasSuffix(arg, "/")
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
@@ -110,44 +112,24 @@ func expandOne(policy filesystem.PathPolicy, cwd string, shared []string, arg st
 			return nil, fmt.Errorf("expected a directory: %s", path)
 		}
 	}
-	if !wildcard || storedDirs[local] {
+	if tree, ok := stored[local]; !wildcard || ok && (tree || !directory) {
 		return []string{local}, nil
-	}
-
-	if !directory {
-		for _, base := range shared {
-			path := filepath.Join(base, local)
-			if err := filesystem.CheckDirectories(base, filepath.Dir(path)); err != nil {
-				return nil, err
-			}
-			if info, err := filesystem.Entry(path); err != nil {
-				return nil, err
-			} else if info != nil && info.Mode().IsRegular() {
-				return []string{local}, nil
-			}
-		}
 	}
 
 	matches, err := glob(policy, cwd, "", parts, nil, directory)
 	if err != nil {
 		return nil, err
 	}
-	if includeStored && directory {
-		for rel := range storedDirs {
-			if strings.Count("/"+local, "/.") != strings.Count("/"+rel, "/.") {
+	if includeStored {
+		for rel, tree := range stored {
+			if tree != directory || strings.Count("/"+local, "/.") != strings.Count("/"+rel, "/.") {
 				continue
 			}
-			if ok, _ := doublestar.Match(local, rel); ok {
+			if ok, err := doublestar.Match(local, rel); err != nil {
+				return nil, err
+			} else if ok {
 				matches = append(matches, rel)
 			}
-		}
-	} else if includeStored {
-		for _, base := range shared {
-			stored, err := glob(policy, base, "", parts, nil, false)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-			matches = append(matches, stored...)
 		}
 	}
 	if len(matches) == 0 {

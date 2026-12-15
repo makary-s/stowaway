@@ -167,7 +167,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 		}
 	}
 	if opts.Forget && !opts.DryRun {
-		if err := p.Storage.ForgetFile(store, key, snap, info, kept); err != nil {
+		if err := p.Storage.ForgetFile(store, snap, info, kept); err != nil {
 			return none, fmt.Errorf("%s. Could not forget the shared file: %w", r.localOutcome(), err)
 		}
 	}

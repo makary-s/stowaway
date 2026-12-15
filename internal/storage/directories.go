@@ -9,23 +9,43 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"stowaway/internal/filesystem"
 )
 
-// Directory records distinguish whole snapshots from parent directories
-// created for individually shared files. Both use the same snapshot tree.
-func (p *Catalog) directoryRoot(id string) string {
-	return filepath.Join(p.meta, "directories", id)
+var directoryEscapes = strings.NewReplacer("%", "%25", "／", "%EF%BC%8F", "/", "／")
+
+func directoryName(key string) string {
+	name := directoryEscapes.Replace(key)
+	// Keep dot folders visible in Finder and distinct from private staging paths.
+	if strings.HasPrefix(name, ".") {
+		name = "／" + name
+	}
+	const maxBytes = 255
+	if len(name) <= maxBytes {
+		return name
+	}
+	// A literal percent is escaped, so a short name cannot mimic this suffix.
+	sum := sha256.Sum256([]byte(key))
+	suffix := fmt.Sprintf("%%~%x", sum[:12])
+	end := maxBytes - len(suffix)
+	for !utf8.RuneStart(name[end]) {
+		end--
+	}
+	return name[:end] + suffix
 }
 
-func (p *Catalog) directorySlot(id, key string) string {
-	return filepath.Join(p.directoryRoot(id), p.project, fmt.Sprintf("%x", sha256.Sum256([]byte(key))))
+// Each tree has its own slot so sharing a child cannot revive a forgotten parent.
+func directoryContent(root, key string) string {
+	return filepath.Join(root, "directories", directoryName(key), "content")
 }
 
-// Keep the path after --forget so status can identify dangling folder links.
-// Only a live marker distinguishes a shared tree from a new container at that path.
-func (p *Catalog) readDirectorySlot(id, slot string) (key string, live bool, err error) {
+func (p *Catalog) projectRoot(id string) string {
+	return filepath.Join(p.directory, id, p.project)
+}
+
+func readDirectorySlot(slot, expected string) (key string, live bool, err error) {
 	file, _, err := filesystem.OpenRegular(filepath.Join(slot, "path"))
 	if err != nil {
 		return "", false, err
@@ -36,28 +56,26 @@ func (p *Catalog) readDirectorySlot(id, slot string) (key string, live bool, err
 		return "", false, err
 	}
 	key = string(data)
-	if filesystem.ValidKey(key) != nil || filepath.Base(slot) != fmt.Sprintf("%x", sha256.Sum256(data)) {
+	if filesystem.ValidKey(key) != nil || filepath.Base(slot) != directoryName(key) || expected != "" && key != expected {
 		return "", false, fmt.Errorf("Invalid shared directory record: %s", slot)
 	}
-	if err := filesystem.RequireFile(filepath.Join(slot, "live")); errors.Is(err, os.ErrNotExist) {
-		return key, false, nil
-	} else if err != nil {
-		return "", false, err
+	content := filepath.Join(slot, "content")
+	info, err := filesystem.Entry(content)
+	if err != nil || info == nil {
+		return key, false, err
 	}
-	path := filepath.Join(p.directory, id, p.project, key)
-	if err := filesystem.CheckDirectories(p.directory, path); err != nil {
-		return "", false, err
+	if !info.IsDir() {
+		return "", false, fmt.Errorf("Expected a shared directory: %s", content)
 	}
-	info, err := filesystem.Entry(path)
-	return key, info != nil, err
+	return key, true, nil
 }
 
-func (p *Catalog) directoryKeys(name, scope string) ([]string, error) {
+func (p *Catalog) directoryKeys(name, scope string, live bool) ([]string, error) {
 	id, ok := p.ids[name]
 	if !ok {
 		return nil, p.unknownStore(name)
 	}
-	base := filepath.Join(p.directoryRoot(id), p.project)
+	base := filepath.Join(p.projectRoot(id), "directories")
 	if err := filesystem.CheckDirectories(p.directory, base); err != nil {
 		return nil, err
 	}
@@ -76,11 +94,11 @@ func (p *Catalog) directoryKeys(name, scope string) ([]string, error) {
 		if !entry.IsDir() {
 			return nil, fmt.Errorf("Expected a shared directory record: %s", filepath.Join(base, entry.Name()))
 		}
-		key, present, err := p.readDirectorySlot(id, filepath.Join(base, entry.Name()))
+		key, present, err := readDirectorySlot(filepath.Join(base, entry.Name()), "")
 		if err != nil {
 			return nil, err
 		}
-		if present && (scope == "" || strings.HasPrefix(key, scope+"/")) {
+		if present == live && (scope == "" || strings.HasPrefix(key, scope+"/")) {
 			keys = append(keys, key)
 		}
 	}
@@ -90,30 +108,14 @@ func (p *Catalog) directoryKeys(name, scope string) ([]string, error) {
 
 func (p *Catalog) DirectoryKeys(name string) ([]string, error) {
 	return p.collectKeys(func(project *Catalog) ([]string, error) {
-		return project.directoryKeys(name, p.scope)
+		return project.directoryKeys(name, p.scope, true)
 	})
 }
 
-// A forgotten directory leaves a record for status in other working copies.
-func (p *Catalog) WasDirectory(name, key string) (bool, error) {
-	id, ok := p.ids[name]
-	if !ok {
-		return false, p.unknownStore(name)
-	}
-	slot := p.directorySlot(id, key)
-	if err := filesystem.CheckDirectories(p.directory, slot); err != nil {
-		return false, err
-	}
-	if info, err := filesystem.Entry(slot); err != nil {
-		return false, err
-	} else if info != nil {
-		_, _, err := p.readDirectorySlot(id, slot)
-		return err == nil, err
-	}
-	if p.other != nil {
-		return p.other.WasDirectory(name, key)
-	}
-	return false, nil
+func (p *Catalog) ForgottenDirectories(name string) ([]string, error) {
+	return p.collectKeys(func(project *Catalog) ([]string, error) {
+		return project.directoryKeys(name, "", false)
+	})
 }
 
 func (p *Catalog) IsDirectory(name, key string) (bool, error) {
@@ -122,27 +124,44 @@ func (p *Catalog) IsDirectory(name, key string) (bool, error) {
 }
 
 func (p *Catalog) liveDirectory(name, key string) (string, error) {
+	content, _, err := p.directoryRecord(name, key)
+	if err != nil || content != "" || p.other == nil {
+		return content, err
+	}
+	return p.other.liveDirectory(name, key)
+}
+
+// A forgotten directory retains its record even when content is absent.
+func (p *Catalog) directoryRecord(name, key string) (content string, recorded bool, err error) {
 	id, ok := p.ids[name]
 	if !ok {
-		return "", p.unknownStore(name)
+		return "", false, p.unknownStore(name)
 	}
-	slot := p.directorySlot(id, key)
+	content = directoryContent(p.projectRoot(id), key)
+	slot := filepath.Dir(content)
 	if err := filesystem.CheckDirectories(p.directory, slot); err != nil {
-		return "", err
+		return "", false, err
 	}
-	if info, err := filesystem.Entry(slot); err != nil {
-		return "", err
-	} else if info != nil {
-		if _, live, err := p.readDirectorySlot(id, slot); err != nil {
-			return "", err
-		} else if live {
-			return filepath.Join(p.directory, id, p.project, key), nil
+	if info, err := filesystem.Entry(slot); err != nil || info == nil {
+		return "", false, err
+	}
+	_, live, err := readDirectorySlot(slot, key)
+	if !live {
+		return "", err == nil, err
+	}
+	return content, true, nil
+}
+
+func (p *Catalog) HasRecordedAncestor(name, key string) (bool, error) {
+	if err := filesystem.ValidKey(key); err != nil {
+		return false, err
+	}
+	for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
+		if _, recorded, err := p.directoryRecord(name, parent); err != nil || recorded {
+			return recorded, err
 		}
 	}
-	if p.other != nil {
-		return p.other.liveDirectory(name, key)
-	}
-	return "", nil
+	return false, nil
 }
 
 // DirectoryOwner finds a strict ancestor, even outside the command's scope.
@@ -179,7 +198,7 @@ func (p *Catalog) directoryConflict(name, key string, directory bool) (string, e
 	keys, ok := p.directoryIndex[name]
 	if !ok {
 		var err error
-		keys, err = p.directoryKeys(name, "")
+		keys, err = p.directoryKeys(name, "", true)
 		if err != nil {
 			return "", err
 		}
@@ -222,7 +241,7 @@ func (p *Catalog) checkOverlap(key string, directory bool) error {
 		if err != nil {
 			return err
 		}
-		path, err := filesystem.CheckedPath(store, filepath.Join(p.project, key), false)
+		path, err := filesystem.CheckedPath(store, filepath.Join(p.project, "files", key), false)
 		if err != nil {
 			return err
 		}
@@ -241,7 +260,7 @@ func (p *Catalog) checkOverlap(key string, directory bool) error {
 			}
 			if !entry.IsDir() {
 				if entry.Type().IsRegular() {
-					rel, err := filepath.Rel(filepath.Join(store, p.project), path)
+					rel, err := filepath.Rel(filepath.Join(store, p.project, "files"), path)
 					if err != nil {
 						return err
 					}
@@ -259,57 +278,36 @@ func (p *Catalog) checkOverlap(key string, directory bool) error {
 }
 
 func (p *Catalog) DirectoryPath(name, key string, create bool) (string, error) {
+	if _, err := p.StoreDir(name); err != nil {
+		return "", err
+	}
 	if err := p.checkOverlap(key, true); err != nil {
 		return "", err
 	}
-	if !create {
-		return p.SnapshotPath(name, key, false)
+	if path, err := p.liveDirectory(name, key); err != nil || path != "" {
+		return path, err
 	}
-	dir, err := p.StoreDir(name)
-	if err != nil {
-		return "", err
-	}
-	return filesystem.CheckedPath(dir, filepath.Join(p.project, key), true)
+	return p.prepareContent(name, key, create)
 }
 
-// Register only while installing the tree. Roll back a new marker if the
-// installation fails, so later individual files stay visible.
-func (p *Catalog) PublishDirectory(name, key string, install func() error) error {
-	id, ok := p.ids[name]
-	if !ok {
-		return p.unknownStore(name)
+func (p *Catalog) prepareContent(name, key string, create bool) (string, error) {
+	content := directoryContent(p.projectRoot(p.ids[name]), key)
+	if !create {
+		return content, nil
 	}
-	slot := p.directorySlot(id, key)
+	slot := filepath.Dir(content)
 	if err := filesystem.CheckDirectories(p.directory, slot); err != nil {
-		return err
+		return "", err
 	}
 	if info, err := filesystem.Entry(slot); err != nil {
-		return err
-	} else if info != nil {
-		if _, _, err := p.readDirectorySlot(id, slot); err != nil {
-			return err
+		return "", err
+	} else if info == nil {
+		if err := prepareDirectorySlot(slot, key); err != nil {
+			return "", err
 		}
-	} else if err := prepareDirectorySlot(slot, key); err != nil {
-		return err
 	}
 	delete(p.directoryIndex, name)
-	marker := filepath.Join(slot, "live")
-	if err := filesystem.RequireFile(marker); err == nil {
-		return install()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	if err = f.Close(); err == nil {
-		err = install()
-	}
-	if err != nil && !filesystem.TreeCommitted(err) {
-		return errors.Join(err, os.Remove(marker))
-	}
-	return err
+	return content, nil
 }
 
 func prepareDirectorySlot(slot, key string) error {
@@ -326,43 +324,4 @@ func prepareDirectorySlot(slot, key string) error {
 		return err
 	}
 	return os.Rename(stage, slot)
-}
-
-// Clone all projects, excluding deleted objects and private staging paths.
-// The target store is not registered until all copies succeed.
-func (p *Catalog) cloneDirectories(name, id string) error {
-	root := p.directoryRoot(p.ids[name])
-	projects, err := os.ReadDir(root)
-	if err != nil {
-		return err
-	}
-	for _, project := range projects {
-		if project.Type()&os.ModeSymlink != 0 {
-			if target, err := p.aliasTarget(root, project.Name()); err != nil {
-				return err
-			} else if target != "" {
-				continue
-			}
-		}
-		if !project.IsDir() {
-			return fmt.Errorf("Invalid directory store entry: %s", project.Name())
-		}
-		catalog := *p
-		catalog.project = project.Name()
-		keys, err := catalog.directoryKeys(name, "")
-		if err != nil {
-			return err
-		}
-		if len(keys) > 0 {
-			if err := os.MkdirAll(filepath.Join(p.directoryRoot(id), catalog.project), 0700); err != nil {
-				return err
-			}
-		}
-		for _, key := range keys {
-			if err := filesystem.CopyTree(catalog.directorySlot(p.ids[name], key), catalog.directorySlot(id, key)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

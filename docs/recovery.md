@@ -20,8 +20,10 @@ an independent copy here. If someone added symlinks or special files inside
 the shared tree, move them out before using `--keep` or `--forget`.
 
 Other working copies can have broken links until you visit them. Creating
-the same kind of object again at the same path reconnects surviving links. Writing
-through a broken link can also recreate the shared file.
+the same kind of object again at the same path reconnects surviving links.
+Sharing an individual file or a subfolder inside a forgotten folder leaves
+the old folder link broken. Writing through a broken file link can also
+recreate the shared file.
 
 Run `stowaway status --type broken` to inspect broken links. Preview cleanup
 with `stowaway --prune --dry-run`. Removing `--dry-run`
@@ -34,8 +36,8 @@ storage directory disappears, restore access before cleaning up links.
 
 After `--merge`, another working copy can still have individual links into
 the shared directory. If you delete a file there, bulk discovery may miss
-its old link. With the parent directory still present in storage, preview
-and remove that link by name in the other working copy.
+its old link. Preview and remove that link by name in the other working
+copy. This also works after forgetting the merged folder.
 
 ```sh
 stowaway --prune --dry-run .settings/config
@@ -61,6 +63,18 @@ A forced kill cannot print a summary or finish cleanup. The CLI stages a
 complete entry before replacing an existing file or link via atomic exchange.
 If the filesystem refuses exchange, the command reports the error and keeps
 the working entry. A private staging directory can remain after a forced kill.
+
+If `--merge` stops while combining files into a directory, pause edits and
+run `stowaway` in the original working copy. Keep `.stowaway/union.json`
+and private staging directories in place. The journal records paths and
+fingerprints of the local directory, shared files and merged tree. Stowaway
+checks the remaining inputs and finishes missing steps under the writer lock.
+`status` and `--dry-run` report the interruption without resuming it.
+
+If a fingerprint changed, back up both versions before restoring the original
+contents and permissions and retrying. Until recovery completes, Stowaway
+blocks writes to that project, store administration and further directory
+merges. Other working copies can still edit files through existing links.
 
 If Stowaway reports an unfinished [Git project merge](storage.md#merging-git-projects),
 pause edits in both repositories. Run `stowaway` in the repository where the

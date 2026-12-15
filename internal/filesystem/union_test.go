@@ -10,7 +10,11 @@ import (
 
 func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	base := t.TempDir()
-	work, snap := filepath.Join(base, "work"), filepath.Join(base, "snap")
+	work, snap := filepath.Join(base, "work"), filepath.Join(base, "files", "settings")
+	content := filepath.Join(base, "directories", "slot", "content")
+	if err := os.MkdirAll(filepath.Dir(content), 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, root := range []string{work, snap} {
 		writeTree(t, root, "same")
 	}
@@ -35,13 +39,25 @@ func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := policy.ApplyUnion(work, snap, base, plan, nil); err != nil {
+	if err := policy.ApplyUnion(work, snap, content, base, plan, UnionJournal{Commit: func() error { return nil }, Save: func(record UnionRecord) error {
+		if record.SharedBackup != "" {
+			return nil
+		}
+		staged := filepath.Join(base, record.Stage, "entry")
+		if versionOfTree(t, staged) != record.Result {
+			t.Fatal("journal does not identify the staged tree")
+		}
+		if _, err := os.Lstat(content); !os.IsNotExist(err) {
+			t.Fatal("published before journal")
+		}
+		return nil
+	}}); err != nil {
 		t.Fatal(err)
 	}
-	if !PointsTo(work, snap) {
-		t.Fatal("working directory was not linked")
+	if !PointsTo(work, content) || !PointsTo(snap, "../directories/slot/content") {
+		t.Fatal("working directory or existing file links were not redirected")
 	}
-	entries, _, err := policy.TreeEntries(snap)
+	entries, _, err := policy.TreeEntries(content)
 	if err != nil || len(entries) != 7 || entries["settings"].Mode != 0600 ||
 		!entries["nested/local"].Mode.IsDir() || !entries["nested/shared"].Mode.IsDir() {
 		t.Fatalf("merged tree: %v (%v)", entries, err)
@@ -72,12 +88,14 @@ func TestUnionConflictAndChangedWorkingTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var edited string
-	err = policy.ApplyUnion(work, snap, base, plan, func(install func() error) error {
-		edited = writeTree(t, work, "concurrent edit")
-		return install()
-	})
+	stage, content := filepath.Join(base, "stage"), filepath.Join(base, "content")
+	version := writeTree(t, stage, "shared")
+	edited := writeTree(t, work, "concurrent edit")
+	err = policy.publishUnion(stage, stage, content, version, plan, UnionJournal{Save: func(UnionRecord) error { return nil }, Commit: func() error { return nil }})
 	if err == nil || TreeCommitted(err) || versionOfTree(t, work) != edited || versionOfTree(t, snap) != old {
 		t.Fatalf("failed to restore both versions: %v", err)
+	}
+	if _, err := os.Lstat(content); !os.IsNotExist(err) {
+		t.Fatalf("failed merge left a published directory: %v", err)
 	}
 }

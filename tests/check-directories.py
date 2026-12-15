@@ -16,7 +16,7 @@ def exercise(base):
         subprocess.run(["git", "init", "-q", repo], env=env, check=True)
         subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/trees"],
                        cwd=repo, env=env, check=True)
-        (repo / ".gitignore").write_text("private\ncache\n.env\nonly-dir/\n.auto\nnode_modules\n")
+        (repo / ".gitignore").write_text("private\n.settings\ncache\n.env\nonly-dir/\n.auto\nnode_modules\n")
 
     def cli(repo, *args, fail=False):
         result = subprocess.run([binary, *args], cwd=repo, env=env, capture_output=True, text=True, timeout=15)
@@ -93,7 +93,7 @@ def exercise(base):
     assert right.is_symlink()
     cli(b, "--prune", "./private/")
     assert not right.is_symlink()
-    # Reusing a forgotten directory name for a file retires its old kind.
+    # Pruning a file must check the link target even if a folder once used its name.
     reused = a / ".auto"
     reused.mkdir()
     cli(a, ".auto/")
@@ -164,6 +164,30 @@ def exercise(base):
     cli(work, "drop", "cfg[1]")
     cli(work, "--use-shared", "cfg*/")
     assert literal.is_symlink() and sibling.is_symlink()
+
+    # A missing tree must not contribute its children to a stored file glob.
+    (source / "cfg1/item").write_text("inside tree")
+    (source / "cfg2").mkdir()
+    (source / "cfg2/item").write_text("standalone")
+    cli(source, "cfg2/item")
+    cli(work, "drop", "cfg1")
+    cli(work, "--use-shared", "cfg*/item")
+    assert (work / "cfg2/item").is_symlink() and not sibling.exists()
+    cli(work, "--use-shared", "cfg1/item", fail=True)
+
+    # An individual file and a nested tree cannot revive a forgotten folder.
+    settings = a / ".settings"
+    (settings / "sub").mkdir(parents=True)
+    (settings / "item").write_text("standalone")
+    cli(a, ".settings/")
+    cli(b, ".settings/")
+    cli(a, "drop", "--keep", "--forget", ".settings/")
+    cli(a, ".settings/item", ".settings/sub/")
+    assert (b / ".settings").is_symlink() and not (b / ".settings").exists()
+    cli(b, "--prune", ".settings/")
+    cli(b, ".settings/item", ".settings/sub/")
+    assert (b / ".settings/item").samefile(settings / "item")
+    assert (b / ".settings/sub").samefile(settings / "sub")
 
 
 with tempfile.TemporaryDirectory() as tmp:

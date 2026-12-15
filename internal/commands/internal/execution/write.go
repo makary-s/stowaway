@@ -59,6 +59,9 @@ func write(p *worktree.Tree, projectFiles bool, run func(stop func() bool) (int,
 		err = commitIdentity(p, true)
 	} else {
 		err = p.Storage.Reload()
+		if err == nil {
+			err = p.Storage.CheckUnion()
+		}
 		if err == nil && p.Storage.PendingMerge() {
 			err = mergeRequired
 		}

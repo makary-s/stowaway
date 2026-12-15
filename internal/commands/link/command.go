@@ -11,7 +11,6 @@ import (
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
-	"stowaway/internal/filesystem"
 	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
@@ -159,18 +158,7 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 	var shared []string
 	var directories []string
 	if source != "" {
-		dir, err := p.Storage.StoreDir(source)
-		if err != nil {
-			return nil, nil, "", err
-		}
-		for _, project := range p.Storage.ProjectIDs() {
-			path := filepath.Join(dir, project, p.Scope)
-			if err := filesystem.CheckDirectories(dir, path); err != nil {
-				return nil, nil, "", err
-			}
-			shared = append(shared, path)
-		}
-		directories, err = p.Storage.DirectoryKeys(source)
+		shared, directories, err = p.Storage.KeysWithDirectories(source)
 		if err != nil {
 			return nil, nil, "", err
 		}

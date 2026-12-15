@@ -106,15 +106,19 @@ func showFile(p *worktree.Tree, inv *inventory, s fileStatus) error {
 		if err != nil {
 			return err
 		}
-		if s.tree && (s.stored || s.kind == linkedFile) {
+		output.Detail("  Store: " + s.owner)
+		if s.stored || s.kind == linkedFile {
 			snap, e := p.Storage.SnapshotPath(s.owner, s.key, false)
 			if e != nil {
 				return e
 			}
-			output.Detail("  Store: " + s.owner)
-			output.PathField("Shared directory", snap)
+			label := "Shared file"
+			if s.tree {
+				label = "Shared directory"
+			}
+			output.PathField(label, snap)
 		} else {
-			printOwner(s, dir, p.Project)
+			output.PathField("Directory", dir)
 		}
 	} else {
 		visible := inv.Visible

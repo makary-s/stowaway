@@ -199,15 +199,6 @@ func printProject(p *worktree.Tree, indent string) {
 	output.Detail(indent + "Project: " + id + " · " + filepath.Clean(p.Scope))
 }
 
-func printOwner(s fileStatus, dir, project string) {
-	output.Detail("  Store: " + s.owner)
-	if s.stored || s.kind == linkedFile {
-		output.PathField("Shared file", filepath.Join(dir, project, s.key))
-	} else {
-		output.PathField("Directory", dir)
-	}
-}
-
 func printMultipleStores()              { output.Say("  Stores available for this path") }
 func printStoreOption(name, dir string) { output.Prose("    " + name + "  " + output.ShortPath(dir)) }
 
