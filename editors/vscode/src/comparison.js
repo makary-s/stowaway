@@ -66,6 +66,7 @@ function comparisons(context) {
       return { actions: file.actions, token: data.version, content: data.summary }
     }
     const data = await run(cwd, ['show', '--shared', '--json', ...storeFlag(file.store), '--', file.path])
+    if (data.target !== file.target) throw new Error('Cannot verify the link target. Compare again or update the Stowaway CLI.')
     const buffer = await readFile(local.fsPath)
     const doc = await workspace.openTextDocument(local)
     if (!data.version || data.localHash !== createHash('sha256').update(buffer).digest('hex') ||

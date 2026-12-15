@@ -66,6 +66,7 @@ func show(args []string, opts execution.Options) (int, error) {
 		Content       []byte `json:"content"`
 		Version       string `json:"version,omitempty"`
 		LocalHash     string `json:"localHash,omitempty"`
+		Target        string `json:"target,omitempty"`
 	}
 	reply.SchemaVersion = 1
 	reply.Content, err = io.ReadAll(f)
@@ -83,6 +84,7 @@ func show(args []string, opts execution.Options) (int, error) {
 			if err != nil {
 				return 2, err
 			}
+			reply.Target = a.link
 			a.source, err = filepath.EvalSymlinks(work)
 			if err != nil {
 				return 2, err

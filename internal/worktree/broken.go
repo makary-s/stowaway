@@ -99,6 +99,8 @@ func (p *Tree) BrokenLinks() (map[string]string, error) {
 					if managed, err := p.Storage.IsDirectory(name, rel); err != nil {
 						return err
 					} else if managed {
+						// EDGE_CASE: Deleted files after --merge can leave old links discoverable only by explicit path.
+						// Storage no longer lists them, and detached working trees may contain unreadable private folders.
 						return fs.SkipDir
 					}
 				}

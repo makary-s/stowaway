@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"stowaway/internal/filesystem"
 )
@@ -33,6 +35,20 @@ func IsTracked(err error) bool {
 }
 
 func (c *Config) CheckFile(key string) error {
+	if err := c.CheckFileUntracked(key); err != nil {
+		return err
+	}
+	// Local rules must stay readable without following checkout symlinks.
+	base := filepath.Base(key)
+	for _, name := range c.IgnoreFiles {
+		if base == name || c.fold && strings.EqualFold(base, name) {
+			return fmt.Errorf("Cannot link %s. Local ignore files must remain ordinary files.", key)
+		}
+	}
+	return nil
+}
+
+func (c *Config) CheckFileUntracked(key string) error {
 	return c.checkUntracked(key, false)
 }
 

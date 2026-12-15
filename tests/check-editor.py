@@ -72,6 +72,15 @@ def exercise(base):
         cli(second, "drop", "--keep", "--", names[0])
     cli(second, "--literal", "--prune", "--", names[0], code=2)
     assert not local.is_symlink()
+    local.rename(second / "target")
+    local.symlink_to("target")
+    info = cli(second, "status", "--literal", "--", names[0])["files"][0]
+    comparison = cli(second, "show", "--shared", "--", names[0])
+    assert comparison["target"] == info["target"] == "target"
+    local.unlink()
+    (second / "target").rename(local)
+    regular = cli(second, "show", "--shared", "--", names[0])
+    assert "target" not in regular and regular["version"] != comparison["version"]
     # The target shown in the confirmation must still be the target at import.
     external = second / "external.private"
     external.symlink_to(first / ".gitignore")

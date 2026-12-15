@@ -32,6 +32,16 @@ for files and a small path record for shared directories. These let Stowaway
 find broken links without scanning the whole working copy. If a
 storage directory disappears, restore access before cleaning up links.
 
+After `--merge`, another working copy can still have individual links into
+the shared directory. If you delete a file there, bulk discovery may miss
+its old link. With the parent directory still present in storage, preview
+and remove that link by name in the other working copy.
+
+```sh
+stowaway --prune --dry-run .settings/config
+stowaway --prune .settings/config
+```
+
 ## Interruptions and recovery
 
 Stowaway expands explicit globs before taking the writer lock.

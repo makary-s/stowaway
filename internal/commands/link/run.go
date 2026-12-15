@@ -34,7 +34,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 	}
 	if parent, e := p.Storage.DirectoryOwner(key); e != nil {
 		return change{}, e
-	} else if parent != "" {
+	} else if parent != "" && !opts.Prune {
 		owner, e := p.LinkedStore(parent)
 		if e != nil {
 			return change{}, e
@@ -62,7 +62,7 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 				return change{}, errors.New("Expected a directory. Remove the trailing / to prune a file.")
 			}
 		}
-		if err := p.CheckFile(key); err != nil {
+		if err := p.CheckFileUntracked(key); err != nil {
 			return change{}, err
 		}
 		work := filepath.Join(p.Root, key)

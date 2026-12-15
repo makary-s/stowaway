@@ -239,6 +239,8 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			if inspectErr == nil && stored {
 				inspectErr = p.CheckStoredTree(owner, key)
 			}
+		} else if !ignored || kind == obsoleteLink {
+			inspectErr = p.CheckFileUntracked(key)
 		} else {
 			inspectErr = p.CheckFile(key)
 		}

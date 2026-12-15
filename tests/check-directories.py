@@ -44,6 +44,7 @@ def exercise(base):
     cli(b, "drop", "private", "--keep")
     (right / "item").write_text("diff\n")
     assert "+diff" in cli(b, "diff", "private/item")
+    assert "+diff" in cli(right, "diff", "item")
     diff = json.loads(cli(b, "diff", "--literal", "--json", "private"))
     assert "item" in diff["summary"]
     (right / "second").unlink()

@@ -42,6 +42,13 @@ check . services/api/allow.env yes
 check services/api allow.env yes
 check services/api deep/allow.env yes
 check . services/api/skip no
+if (cd "$repo" && "$binary" --force services/api/.localignore >/dev/null 2>&1); then
+    echo 'Expected the configured local ignore file to stay private' >&2
+    exit 1
+fi
+test ! -L "$repo/services/api/.localignore"
+check . services/api/.localignore no
+check . services/api/allow.env yes
 rm "$repo/services/api/.localignore"
 for key in 'services/api/allow.env' 'services/api/deep/readme' 'services/api/deep/plain.env' \
         'services/api/direct' 'services/api/deep/direct' 'services/api/deep/build/file' \

@@ -67,7 +67,16 @@ func run(args []string, opts execution.Options) (int, error) {
 			if e != nil {
 				return 2, e
 			}
-			if parent != "" && known[parent] {
+			if parent != "" {
+				// The shared root can be above the current scope and absent from known.
+				sharedDir, e := p.Storage.IsDirectory(store, parent)
+				if e != nil {
+					return 2, e
+				}
+				if !sharedDir {
+					problems = append(problems, path+": No shared directory in "+store+".")
+					continue
+				}
 				if owner, e := p.LinkedStore(parent); e != nil {
 					return 2, e
 				} else if owner == store {

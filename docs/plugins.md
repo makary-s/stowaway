@@ -239,6 +239,10 @@ By default, Git projects use these rules in order of increasing priority.
 An explicit `ignore.files` or `ignore.command` in
 [`stowaway.yaml`](configuration.md) replaces these defaults.
 
+Keep local ignore files such as `.gitignore` as ordinary files. Stowaway
+refuses to link them individually, even with `--force`, because it does
+not follow symlinks when reading local rules.
+
 For each candidate, matching starts at the repository root and continues down
 to the file's parent. Each local ignore file applies relative to its own directory.
 Files at the same level are combined in config order. Missing names are skipped.
