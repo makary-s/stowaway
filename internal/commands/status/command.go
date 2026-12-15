@@ -41,9 +41,6 @@ func New(code *int) *cobra.Command {
 	c.Flags().Bool("issues", false, "Show only files that need attention")
 	c.Flags().Bool("quiet", false, "With --issues, print nothing and exit 0 if issues exist, 1 if clear")
 	c.Long = `See which files share edits and which stay local. Select a directory or quoted glob to narrow the tree, or a file to see its store, ignore rules and next steps.`
-	c.Example = `stowaway status
-stowaway status --issues
-stowaway status .env
-stowaway status services/api/ --type missing,broken`
+	c.Example = "stowaway status services/api/ --type missing,broken"
 	return c
 }

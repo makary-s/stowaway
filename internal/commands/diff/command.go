@@ -26,9 +26,7 @@ func New(code *int) *cobra.Command {
 	c.Long = `Compare shared and local versions. A directory shows changes by path. Select a file inside it for a text diff. Without paths, compare all local copies under this directory.
 
 External links are followed to regular files. The output may show secrets. Nothing is changed.`
-	c.Example = `stowaway diff .env
-stowaway diff 'services/*/.env'
-stowaway diff`
+	c.Example = "stowaway diff 'services/*/.env'"
 	return c
 }
 

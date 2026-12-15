@@ -78,26 +78,25 @@ func Bold(s string) string     { return styled(os.Stdout, headingStyle, s) }
 func Argument(s string) string { return styled(os.Stdout, argumentStyle, s) }
 func Flag(s string) string     { return styled(os.Stdout, flagStyle, s) }
 
-type Example struct {
-	Command, Argument string
+func Examples(path, examples string) {
+	Say(exampleBlock(os.Stdout, path, examples, 0))
 }
 
-func Examples(rows ...Example) {
-	Say(exampleBlock(os.Stdout, rows, 0))
-}
-
-func exampleBlock(out *os.File, rows []Example, indent int) string {
+func exampleBlock(out *os.File, path, examples string, indent int) string {
 	// Use a complete palette on the tinted background, without querying the
 	// terminal for its theme on every status or usage error.
 	palette := fang.DefaultColorScheme(lipgloss.LightDark(true))
 	base := lipgloss.NewStyle().Background(palette.Codeblock)
 	command := codeStyle.Background(palette.Codeblock)
 	argument := argumentStyle.Background(palette.Codeblock)
-	lines := make([]string, len(rows))
-	for i, row := range rows {
-		lines[i] = styled(out, command, row.Command)
-		if row.Argument != "" {
-			lines[i] += styled(out, argument, " "+row.Argument)
+	lines := strings.Split(examples, "\n")
+	for i, line := range lines {
+		if args, ok := strings.CutPrefix(line, path+" "); ok {
+			lines[i] = styled(out, command, path) + styled(out, argument, " "+args)
+		} else if strings.HasPrefix(line, "# ") {
+			lines[i] = styled(out, base, line)
+		} else {
+			lines[i] = styled(out, command, line)
 		}
 	}
 	if !colorsEnabled(out) {
@@ -150,7 +149,7 @@ func wrap(out *os.File, message string, indent int, commands bool) string {
 	for i, line := range lines {
 		if commands && (line == "stowaway" || strings.HasPrefix(line, "stowaway ")) {
 			if i > 0 && lines[i-1] == "Example" {
-				lines[i] = exampleBlock(out, []Example{{Command: line}}, indent)
+				lines[i] = exampleBlock(out, "", line, indent)
 				continue
 			}
 			lines[i] = "  " + styled(out, codeStyle, line)

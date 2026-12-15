@@ -114,12 +114,7 @@ func commandHelp(c *cobra.Command) {
 	if c.Example != "" {
 		output.Say("")
 		output.Heading("Examples")
-		var rows []output.Example
-		for _, line := range strings.Split(c.Example, "\n") {
-			args := strings.TrimSpace(strings.TrimPrefix(line, c.CommandPath()))
-			rows = append(rows, output.Example{Command: c.CommandPath(), Argument: args})
-		}
-		output.Examples(rows...)
+		output.Examples(c.CommandPath(), c.Example)
 	}
 	commandFlags(c)
 	if safety != "" {

@@ -16,13 +16,12 @@ import (
 func New(code *int) *cobra.Command {
 	stores := execution.Command(code, "storage", "List and manage stores", cobra.NoArgs, list)
 	stores.Long = "Run without arguments to see all stores. Each holds a separate set of shared files. Clone a store to try changes privately."
-	stores.Example = `stowaway storage
+	stores.Example = `# Copy the files without changing any links
 stowaway storage clone default dev
+# Point existing links under this directory at the copy
 stowaway storage switch dev`
-	show := execution.Command(code, "list", "Show all stores, their locations and the default", cobra.NoArgs, list)
-	show.Example = "stowaway storage list"
 	stores.AddCommand(
-		show,
+		execution.Command(code, "list", "Show all stores, their locations and the default", cobra.NoArgs, list),
 		create.New(code),
 		clone.New(code),
 		rename.New(code),

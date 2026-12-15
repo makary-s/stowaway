@@ -12,10 +12,8 @@ import (
 func New(code *int) *cobra.Command {
 	group := execution.Command(code, "plugin", "List and manage project plugins", cobra.NoArgs, list)
 	group.Long = "Enabled plugins run in the listed order. Built-in Git runs last. Only install plugins you trust."
-	group.Example = "stowaway plugin\nstowaway plugin add ./my-plugin"
 	add := execution.Command(code, "add <directory>", "Install or update a local plugin", cobra.ExactArgs(1), change("add", "Installed"))
 	add.Long = "Copy a directory containing plugin.yaml and enable it. Updating preserves the current state and priority.\n\nPlugins can run commands when Stowaway checks a project. Only install trusted code."
-	add.Example = "stowaway plugin add ./my-plugin\nstowaway plugin add ./my-plugin --disabled"
 	add.Flags().Bool("disabled", false, "Leave a new plugin disabled")
 	group.AddCommand(add,
 		execution.Command(code, "remove <name>", "Remove the installed copy and its config entry", cobra.ExactArgs(1), change("remove", "Removed")),

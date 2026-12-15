@@ -83,9 +83,8 @@ func Run(script, version string) int {
 		}
 	})
 	root.SetHelpCommand(&cobra.Command{
-		Use:     "help [command]",
-		Short:   "Show help for a command",
-		Example: "stowaway help drop",
+		Use:   "help [command]",
+		Short: "Show help for a command",
 		RunE: func(_ *cobra.Command, args []string) error {
 			c, rest, err := root.Find(args)
 			if err != nil {
