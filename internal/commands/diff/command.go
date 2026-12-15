@@ -194,12 +194,12 @@ func run(args []string, opts execution.Options) (int, error) {
 func compare(path, shared, local string) (bool, error) {
 	// Pass only verified, already-open regular files to diff. Opening the
 	// original paths again could follow a replacement symlink to another file.
-	left, _, err := filesystem.OpenRegular(shared)
+	left, sharedInfo, err := filesystem.OpenRegular(shared)
 	if err != nil {
 		return false, err
 	}
 	defer left.Close()
-	right, _, err := filesystem.OpenRegular(local)
+	right, localInfo, err := filesystem.OpenRegular(local)
 	if err != nil {
 		return false, err
 	}
@@ -208,12 +208,16 @@ func compare(path, shared, local string) (bool, error) {
 	cmd := exec.Command("diff", "-u", "-L", "shared/"+label, "-L", "local/"+label, "/dev/fd/3", "/dev/fd/4")
 	cmd.ExtraFiles = []*os.File{left, right}
 	data, err := cmd.Output()
-	if err == nil {
-		return false, nil
-	}
 	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
 		return false, fmt.Errorf("could not run system diff: %w", err)
+	}
+	before, after := sharedInfo.Mode().Perm(), localInfo.Mode().Perm()
+	if before != after {
+		output.UnifiedDiff(fmt.Sprintf("~ %s · Mode %04o → %04o\n", label, before, after))
+	}
+	if err == nil {
+		return before != after, nil
 	}
 	output.UnifiedDiff(string(data))
 	return true, nil

@@ -2,7 +2,6 @@ package worktree
 
 import (
 	"errors"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -154,64 +153,20 @@ func (p *Tree) LinkedStore(key string) (string, error) {
 // --merge. They still point into the shared tree but are no longer snapshots
 // that can be restored or forgotten independently.
 func (p *Tree) KeysWithLinks(store string) ([]string, error) {
-	keys, dirs, err := p.Storage.KeysWithDirectories(store)
+	inv, err := p.Storage.Inventory(store)
 	if err != nil {
 		return nil, err
 	}
-	if p.Scope != "" {
-		for dir := p.Scope; dir != "."; dir = filepath.Dir(dir) {
-			shared, err := p.Storage.IsDirectory(store, dir)
-			if err != nil {
-				return nil, err
-			}
-			if shared {
-				dirs = append(dirs, p.Scope)
-				break
-			}
+	for _, key := range inv.Redirects {
+		owner, err := p.LinkedStore(key)
+		if err != nil {
+			return nil, err
+		}
+		if owner == store {
+			inv.Keys = append(inv.Keys, key)
 		}
 	}
-	for _, dir := range dirs {
-		// Only inspect candidates from storage. Detached folders may have
-		// unrelated private subtrees that we cannot read.
-		if blocked, err := filesystem.BlockedDirectory(p.Root, filepath.Join(p.Root, dir)); err != nil {
-			return nil, err
-		} else if blocked != "" {
-			continue
-		}
-		local, err := filesystem.Entry(filepath.Join(p.Root, dir))
-		if err != nil {
-			return nil, err
-		}
-		if local == nil {
-			continue
-		}
-		root, err := p.Storage.SnapshotPath(store, dir, false)
-		if err != nil {
-			return nil, err
-		}
-		err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-			if path == root && os.IsNotExist(err) {
-				return nil
-			}
-			if err != nil || !entry.Type().IsRegular() || path == root {
-				return err
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			key := filepath.Join(dir, rel)
-			owner, err := p.LinkedStore(key)
-			if owner == store {
-				keys = append(keys, key)
-			}
-			return err
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	return keys, nil
+	return inv.Keys, nil
 }
 
 func (p *Tree) LinkKeys() ([]string, error) {

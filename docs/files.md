@@ -98,8 +98,9 @@ file privately, first detach the whole tree with
 
 After `stowaway drop .env --keep`, changes stay here. If the versions match,
 run `stowaway .env` to reconnect. If they differ, compare them with
-`stowaway diff .env`. The output can reveal secrets. You can keep both
-versions separate or choose one of these actions.
+`stowaway diff .env`. The comparison shows changes in permissions and
+contents from the shared file to the local copy. The output can reveal
+secrets. You can keep both versions separate or choose one of these actions.
 
 - To keep your edits and update every linked copy, run `stowaway .env --use-local`.
   This also publishes permission changes, even when the file contents match.

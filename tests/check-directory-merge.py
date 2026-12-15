@@ -69,6 +69,9 @@ def exercise(base):
     assert (folder / "local").read_text() == "from work"
     assert not (folder / "linked").is_symlink() and (folder / "linked").read_text() == "linked"
     assert os.readlink(source / "config") == target
+    for key in ("config", "sub/remote", "linked"):
+        redirect = (source / key).readlink()
+        assert not redirect.readlink().is_absolute() and redirect.samefile(folder / key)
     (source / "config").write_text("old worktree edit")
     assert (folder / "config").read_text() == "old worktree edit"
     assert inventory(fresh) == {".settings": "directory"}

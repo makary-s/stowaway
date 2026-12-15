@@ -128,6 +128,9 @@ def exercise(base):
     cli(b, "drop", "--keep", y.name)
     before = json.loads(cli(b, "show", "--shared", "--json", y.name))
     y.chmod(0o700)
+    diff = cli(b, "diff", y.name)
+    assert b"a.local" in diff and diff.index(b"0600") < diff.index(b"0700")
+    assert b"No differences" not in diff
     cli(b, "--use-local", "--expect", before["version"], y.name, code=2)
     assert not y.is_symlink() and x.stat().st_mode & 0o777 == 0o600
     current = json.loads(cli(b, "show", "--shared", "--json", y.name))

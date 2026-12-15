@@ -3,7 +3,9 @@ package link
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"stowaway/internal/commands/internal/execution"
@@ -15,12 +17,12 @@ import (
 )
 
 func (a *plan) planMerge(p *worktree.Tree, store string) error {
-	if _, err := p.Storage.MergeFiles(store, a.key); err != nil {
+	files, err := p.Storage.MergeFiles(store, a.key)
+	if err != nil {
 		return err
 	}
 	a.action = "merge"
-	var err error
-	a.union, err = p.Paths.PlanUnion(a.work, a.snap, func(rel, target string) (bool, error) {
+	a.union, err = p.Paths.PlanUnion(a.work, files, func(rel, target string) (bool, error) {
 		owner, err := p.Storage.SnapshotOwner(target, filepath.Join(a.key, rel))
 		return owner == store, err
 	})
@@ -46,8 +48,8 @@ func mergeHint(p *worktree.Tree, key, store string, opts execution.Options, caus
 		fmt.Fprintln(&msg, cause)
 	}
 	fmt.Fprintf(&msg, "Already shared separately in %s:\n", store)
-	for _, child := range children {
-		fmt.Fprintln(&msg, "  "+output.ErrorCode(output.ScopedPath(p.Scope, child)))
+	for _, child := range slices.Sorted(maps.Keys(children)) {
+		fmt.Fprintln(&msg, "  "+output.ErrorCode(output.ScopedPath(p.Scope, filepath.Join(key, child))))
 	}
 	flags := " --merge"
 	if outside || opts.Force {

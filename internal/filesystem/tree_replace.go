@@ -249,25 +249,6 @@ func RedirectTree(meta, from, to, version, targetVersion string) error {
 	})
 }
 
-// RedirectEmptyTree replaces only directory scaffolding left by forgotten files.
-func RedirectEmptyTree(meta, path, target string) error {
-	var policy PathPolicy
-	prepare := func(stage string) error { return os.Symlink(target, stage) }
-	check := func(stage string) error {
-		entries, _, err := policy.TreeEntries(stage)
-		if err != nil {
-			return err
-		}
-		for key, entry := range entries {
-			if !entry.Mode.IsDir() {
-				return fmt.Errorf("unexpected entry in empty container: %s", filepath.Join(path, key))
-			}
-		}
-		return nil
-	}
-	return policy.swapTreeAt(filepath.Join(meta, "merge"), path, prepare, check, "", nil)
-}
-
 // Keep partial copies outside snapshot roots, including after process death.
 func CopyMergeTree(meta, src, dst string, redirects map[string]string) error {
 	return withTreeStage(filepath.Join(meta, "merge"), func(stage string) (bool, error) {

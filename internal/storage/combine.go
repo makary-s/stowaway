@@ -3,8 +3,10 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"stowaway/internal/filesystem"
@@ -18,31 +20,31 @@ func (e *FileOverlap) Error() string {
 
 // A merge affects only the selected store. Reject other layouts before
 // staging anything, including a separately managed nested directory.
-func (p *Catalog) MergeFiles(store, key string) ([]string, error) {
+func (p *Catalog) MergeFiles(store, key string) (map[string]string, error) {
 	if p.other != nil {
 		return nil, errors.New("Finish merging Git projects before combining files.")
 	}
-	var files []string
+	files := make(map[string]string)
 	for _, name := range p.StoreNames() {
-		keys, err := p.Keys(name)
+		items, err := p.entries(name)
 		if err != nil {
 			return nil, err
 		}
-		for _, k := range keys {
-			if k == key {
-				return nil, fmt.Errorf("%s is already shared in %s. Inspect it with stowaway status.", key, name)
-			}
-			if !strings.HasPrefix(k, key+"/") {
+		for _, e := range items {
+			if !e.file && !e.dir {
 				continue
 			}
-			dir, err := p.IsDirectory(name, k)
-			if err != nil {
-				return nil, err
+			if e.key == key || strings.HasPrefix(key, e.key+"/") {
+				return nil, fmt.Errorf("%s is already shared in %s. Inspect it with stowaway status.", e.key, name)
 			}
-			if dir || name != store {
-				return nil, fmt.Errorf("Cannot combine %s with an independent entry in %s: %s", key, name, k)
+			rel, child := strings.CutPrefix(e.key, key+"/")
+			if !child {
+				continue
 			}
-			files = append(files, k)
+			if e.dir || name != store {
+				return nil, fmt.Errorf("Cannot combine %s with an independent entry in %s: %s", key, name, e.key)
+			}
+			files[rel] = fileContent(p.projectRoot(p.ids[name]), e.key)
 		}
 	}
 	if len(files) == 0 {
@@ -56,85 +58,54 @@ func (p *Catalog) MergeDirectory(store, key, work, snap string, policy filesyste
 		return err
 	}
 	id := p.ids[store]
-	if id == "" || snap != filepath.Join(p.projectRoot(id), "files", key) {
+	if id == "" || snap != fileContent(p.projectRoot(id), key) {
 		return fmt.Errorf("Shared path changed for %s", key)
+	}
+	files, err := p.MergeFiles(store, key)
+	if err != nil {
+		return err
 	}
 	content, err := p.prepareContent(store, key, true)
 	if err != nil {
 		return err
 	}
-	j := unionJournal{Project: p.project, Store: id, Key: key, Work: work, Forced: forced}
-	err = policy.ApplyUnion(work, snap, content, p.meta, plan, p.unionWriter(j))
-	if p.union != nil {
-		// A normal failure rolls back publication. Keep the journal if the
-		// published tree survived a failed rollback.
-		if _, statErr := os.Lstat(content); os.IsNotExist(statErr) {
-			return errors.Join(err, p.clearUnion())
-		}
-	}
-	return err
+	j := unionJournal{Project: p.project, Store: id, Key: key, Work: work, Forced: forced, Files: slices.Sorted(maps.Keys(files))}
+	return policy.ApplyUnion(work, files, content, p.meta, plan, p.unionWriter(j))
 }
 
-// Only --merge leaves a redirect in the file namespace. Never follow an
-// arbitrary storage link, even when it points somewhere else in this store.
-func checkRedirect(root, key string) error {
-	path := filepath.Join(root, "files", key)
-	content := directoryContent(root, key)
-	rel, err := filepath.Rel(filepath.Dir(path), content)
-	if err != nil {
-		return err
-	}
-	if !filesystem.PointsTo(path, rel) {
-		return fmt.Errorf("Invalid file redirect: %s", path)
-	}
-	slot := filepath.Dir(content)
-	if err := filesystem.CheckDirectories(root, slot); err != nil {
-		return err
-	}
-	_, live, err := readDirectorySlot(slot, key)
-	if err != nil {
-		return err
-	}
-	if !live {
-		return fmt.Errorf("Missing shared directory for %s", path)
-	}
-	return nil
-}
-
-func (p *Catalog) ForgetDirectory(store, key, snap, version string, policy filesystem.PathPolicy) error {
+func (p *Catalog) ForgetDirectory(store, key, snap, version string, policy filesystem.PathPolicy) (err error) {
 	root := p.projectRoot(p.ids[store])
-	path, err := filesystem.CheckedPath(root, filepath.Join("files", key), false)
+	items, err := p.entries(store)
 	if err != nil {
 		return err
 	}
-	info, err := filesystem.Entry(path)
-	if err != nil {
-		return err
-	}
-	// Remove the redirect first. Even an interrupted forget must leave the
-	// project readable without a redirect pointing at a missing tree.
-	var redirect string
-	if info != nil && info.Mode()&os.ModeSymlink != 0 {
-		if err := checkRedirect(root, key); err != nil {
-			return err
+	// Remove redirects before forgetting their target. Even an interrupted
+	// forget must leave the catalog readable with no dangling redirects.
+	removed := make(map[string]string)
+	defer func() {
+		if err != nil && !filesystem.TreeCommitted(err) {
+			for path, target := range removed {
+				err = errors.Join(err, os.Symlink(target, path))
+			}
 		}
-		redirect, err = filepath.Rel(filepath.Dir(path), snap)
+	}()
+	for _, e := range items {
+		rel, child := strings.CutPrefix(e.key, key+"/")
+		if !e.redirect || !child {
+			continue
+		}
+		path := fileContent(root, e.key)
+		target, err := filepath.Rel(filepath.Dir(path), filepath.Join(snap, rel))
 		if err != nil {
 			return err
 		}
-		if err := filesystem.Unlink(path, redirect); err != nil {
+		if err := filesystem.Unlink(path, target); err != nil {
 			return err
 		}
+		removed[path] = target
 	}
-	err = policy.ForgetTree(snap, version, false)
-	if err != nil && !filesystem.TreeCommitted(err) {
-		if redirect != "" {
-			return errors.Join(err, os.Symlink(redirect, path))
-		}
-		return err
-	}
-	delete(p.directoryIndex, store)
-	return err
+	delete(p.entryIndex, store)
+	return policy.ForgetTree(snap, version, false)
 }
 
 func (p *Catalog) ForgetFile(store, snap string, info os.FileInfo, kept string) error {
@@ -142,5 +113,6 @@ func (p *Catalog) ForgetFile(store, snap string, info os.FileInfo, kept string) 
 	if err != nil {
 		return err
 	}
+	delete(p.entryIndex, store)
 	return filesystem.Forget(snap, root, info, kept)
 }

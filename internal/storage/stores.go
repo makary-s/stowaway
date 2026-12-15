@@ -109,15 +109,15 @@ func (p *Catalog) copyStoreTree(from, to string) error {
 		}
 		target := filepath.Join(to, rel)
 		project, sub, _ := strings.Cut(rel, "/")
-		if sub == "directories" && d.IsDir() {
+		if d.IsDir() && filepath.Base(sub) == "directory" && strings.HasPrefix(sub, "entries/") && strings.Count(sub, "/") == 2 {
 			if err := filesystem.CopyTree(path, target); err != nil {
 				return err
 			}
 			return filepath.SkipDir
 		}
-		if key, ok := strings.CutPrefix(sub, "files/"); ok && d.Type()&os.ModeSymlink != 0 {
+		if d.Type()&os.ModeSymlink != 0 {
 			// A new store has no existing individual links to redirect.
-			return checkRedirect(filepath.Join(from, project), key)
+			return checkRedirect(filepath.Join(from, project), sub)
 		}
 		if d.IsDir() {
 			return os.Mkdir(target, 0700)
@@ -127,4 +127,17 @@ func (p *Catalog) copyStoreTree(from, to string) error {
 		}
 		return filesystem.CopyNew(path, target)
 	})
+}
+
+func checkRedirect(root, sub string) error {
+	if !strings.HasPrefix(sub, "entries/") || !strings.HasSuffix(sub, "/file") || strings.Count(sub, "/") != 2 {
+		return fmt.Errorf("Unexpected symbolic link: %s", sub)
+	}
+	slot := filepath.Dir(filepath.Join(root, sub))
+	e, err := readEntry(slot, "")
+	if err != nil {
+		return err
+	}
+	_, err = redirectTarget(root, e.key)
+	return err
 }

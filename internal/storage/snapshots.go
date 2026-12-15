@@ -2,158 +2,98 @@ package storage
 
 import (
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"stowaway/internal/filesystem"
 )
 
-// A preflight sees the union without creating files or changing old targets.
-func (p *Catalog) collectKeys(read func(*Catalog) ([]string, error)) ([]string, error) {
-	keys, err := read(p)
-	if err != nil || p.other == nil {
-		return keys, err
-	}
-	more, err := read(p.other)
-	if err != nil {
-		return nil, err
-	}
-	keys = append(keys, more...)
-	slices.Sort(keys)
-	return slices.Compact(keys), nil
+type Inventory struct {
+	Keys, Directories, Redirects, Recorded []string
 }
 
 func (p *Catalog) Keys(name string) ([]string, error) {
-	keys, _, err := p.KeysWithDirectories(name)
-	return keys, err
+	inv, err := p.Inventory(name)
+	return inv.Keys, err
 }
 
-// KeysWithDirectories returns all snapshots and the sorted subset shared as trees.
 func (p *Catalog) KeysWithDirectories(name string) ([]string, []string, error) {
-	dirs, err := p.DirectoryKeys(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	keys, err := p.collectKeys(func(project *Catalog) ([]string, error) {
-		return project.fileKeys(name)
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	keys = append(keys, dirs...)
-	slices.Sort(keys)
-	return slices.Compact(keys), dirs, nil
+	inv, err := p.Inventory(name)
+	return inv.Keys, inv.Directories, err
 }
 
-func (p *Catalog) fileKeys(name string) ([]string, error) {
-	store, err := p.StoreDir(name)
-	if err != nil {
-		return nil, err
-	}
-	base := filepath.Join(store, p.project, "files")
-	if err := filesystem.CheckDirectories(store, base); err != nil {
-		return nil, err
-	}
-	prefix := filepath.Join(base, p.scope)
-	blocked, err := filesystem.BlockedDirectory(base, prefix)
-	if err != nil {
-		return nil, err
-	}
-	var keys []string
-	if p.scope != "" {
-		if owner, err := p.directoryAtOrAbove(p.scope); err != nil || owner != "" {
-			return keys, err
-		}
-	}
-	if blocked != "" {
-		// A file in another store can occupy the path of a working directory.
-		info, err := os.Lstat(blocked)
+// Inventory separates restorable snapshots from the records used to
+// discover older links, including redirects left by --merge.
+func (p *Catalog) Inventory(name string) (Inventory, error) {
+	var inv Inventory
+	for project := p; project != nil; project = project.other {
+		items, err := project.entries(name)
 		if err != nil {
-			return nil, err
+			return Inventory{}, err
 		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("Expected a snapshot directory: %s", blocked)
-		}
-	} else {
-		err = filepath.WalkDir(prefix, func(path string, d fs.DirEntry, err error) error {
-			if path == prefix && os.IsNotExist(err) {
-				return nil
+		for _, e := range items {
+			if p.scope != "" && !strings.HasPrefix(e.key, p.scope+"/") {
+				continue
 			}
-			if err != nil {
-				return err
+			inv.Recorded = append(inv.Recorded, e.key)
+			if e.file || e.dir {
+				inv.Keys = append(inv.Keys, e.key)
 			}
-			if d.Type()&os.ModeSymlink != 0 {
-				key, err := filepath.Rel(base, path)
-				if err != nil {
-					return err
-				}
-				return checkRedirect(filepath.Dir(base), key)
+			if e.dir {
+				inv.Directories = append(inv.Directories, e.key)
 			}
-			if d.IsDir() {
-				return nil
+			if e.redirect {
+				inv.Redirects = append(inv.Redirects, e.key)
 			}
-			if !d.Type().IsRegular() {
-				return fmt.Errorf("Unexpected non-regular snapshot: %s", path)
-			}
-			key, err := filepath.Rel(base, path)
-			if err != nil {
-				return err
-			}
-			keys = append(keys, key)
-			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
 	}
-	return keys, nil
+	for _, keys := range []*[]string{&inv.Keys, &inv.Directories, &inv.Redirects, &inv.Recorded} {
+		slices.Sort(*keys)
+		*keys = slices.Compact(*keys)
+	}
+	return inv, nil
 }
 
 func (p *Catalog) SnapshotPath(store, key string, create bool) (string, error) {
-	dir, err := p.StoreDir(store)
-	if err != nil {
-		return "", err
-	}
-	if err = filesystem.ValidKey(key); err != nil {
-		return "", err
-	}
-	if path, err := p.liveDirectory(store, key); err != nil || path != "" {
-		return path, err
-	}
-	if !create {
-		if parent, err := p.DirectoryOwner(key); err != nil {
-			return "", err
-		} else if parent != "" {
-			if root, err := p.liveDirectory(store, parent); err != nil {
-				return "", err
-			} else if root != "" {
-				rel, _ := filepath.Rel(parent, key)
-				return filesystem.CheckedPath(root, rel, false)
-			}
-		}
-	}
 	if create {
-		if err := p.CheckFile(key); err != nil {
+		if err := p.CheckFile(store, key); err != nil {
 			return "", err
 		}
+		slot, err := p.slot(store, key, true)
+		if err != nil {
+			return "", err
+		}
+		// Reserve the path for the rest of this write batch, including
+		// subsequent checks before the catalog is reloaded.
+		p.entryIndex[store] = append(p.entryIndex[store], entry{key: key, file: true})
+		return filepath.Join(slot, "file"), nil
 	}
-	path, err := filesystem.CheckedPath(dir, filepath.Join(p.project, "files", key), create)
-	if create || err != nil || p.other == nil {
-		return path, err
+	for project := p; project != nil; project = project.other {
+		e, err := project.lookup(store, key)
+		if err != nil {
+			return "", err
+		}
+		root := project.projectRoot(project.ids[store])
+		switch {
+		case e.dir:
+			return directoryContent(root, key), nil
+		case e.file:
+			return fileContent(root, key), nil
+		case e.redirect:
+			return redirectTarget(root, key)
+		}
 	}
-	if info, err := filesystem.Entry(path); err != nil || info != nil {
-		return path, err
-	}
-	other, err := filesystem.CheckedPath(dir, filepath.Join(p.other.project, "files", key), false)
-	if err != nil {
+	if parent, err := p.DirectoryOwner(key); err != nil {
 		return "", err
+	} else if parent != "" {
+		if root, err := p.liveDirectory(store, parent); err != nil {
+			return "", err
+		} else if root != "" {
+			return filesystem.CheckedPath(root, strings.TrimPrefix(key, parent+"/"), false)
+		}
 	}
-	if info, err := filesystem.Entry(other); err != nil || info != nil {
-		return other, err
-	}
-	return path, nil
+	return fileContent(p.projectRoot(p.ids[store]), key), nil
 }
 
 // LinkTarget checks the exact address written to a worktree and returns
@@ -171,29 +111,21 @@ func (p *Catalog) LinkTarget(target, key string) (store, path string, tree bool,
 			root := filepath.Join(p.directory, id, project)
 			content := directoryContent(root, key)
 			tree = target == content
-			if !tree && target != filepath.Join(root, "files", key) {
+			if !tree && target != fileContent(root, key) {
 				continue
 			}
-			blocked, err := filesystem.BlockedDirectory(p.directory, filepath.Dir(target))
-			if err != nil {
+
+			slot := filepath.Dir(target)
+			if err := filesystem.CheckDirectories(p.directory, slot); err != nil {
 				return "", "", false, err
 			}
-			if blocked != "" {
-				parent, err := filepath.Rel(filepath.Join(root, "files"), blocked)
-				if err != nil || tree || !filepath.IsLocal(parent) || parent == "." {
-					return "", "", false, fmt.Errorf("Invalid storage directory: %s", blocked)
-				}
-				if err := checkRedirect(root, parent); err != nil {
-					return "", "", false, err
-				}
-				rel, _ := filepath.Rel(blocked, target)
-				target, err = filesystem.CheckedPath(directoryContent(root, parent), rel, false)
-				if err != nil {
-					return "", "", false, err
-				}
+			e, err := readEntry(slot, key)
+			if err != nil {
+				return "", "", false, fmt.Errorf("Cannot check storage for %s: %w", key, err)
 			}
-			if tree {
-				if _, _, err := readDirectorySlot(filepath.Dir(target), key); err != nil {
+			if !tree && e.redirect {
+				target, err = redirectTarget(root, key)
+				if err != nil {
 					return "", "", false, err
 				}
 			}

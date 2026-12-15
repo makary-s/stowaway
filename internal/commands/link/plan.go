@@ -151,7 +151,7 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 		if same && (opts.Mode != "use-local" || info.Mode().Perm() == shared.Mode().Perm()) {
 			plan.action = "preserve"
 		}
-	} else if err := p.Storage.CheckFile(key); err != nil {
+	} else if err := p.Storage.CheckFile(store, key); err != nil {
 		return plan, err
 	}
 	return plan, nil

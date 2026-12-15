@@ -16,7 +16,7 @@ def exercise(base):
         subprocess.run(["git", "init", "-q", repo], env=env, check=True)
         subprocess.run(["git", "remote", "add", "origin", "https://example.invalid/trees"],
                        cwd=repo, env=env, check=True)
-        (repo / ".gitignore").write_text("private\n.settings\ncache\n.env\nonly-dir/\n.auto\nnode_modules\n")
+        (repo / ".gitignore").write_text("private\n.settings\ncache\n.env\nonly-dir/\n.auto\nnode_modules\n.swap\n")
 
     def cli(repo, *args, fail=False):
         result = subprocess.run([binary, *args], cwd=repo, env=env, capture_output=True, text=True, timeout=15)
@@ -188,6 +188,40 @@ def exercise(base):
     cli(b, ".settings/item", ".settings/sub/")
     assert (b / ".settings/item").samefile(settings / "item")
     assert (b / ".settings/sub").samefile(settings / "sub")
+
+    # A child snapshot must never turn a stale file link into a directory.
+    current, stale = a / ".swap", b / ".swap"
+    current.write_text("original")
+    cli(a, ".swap")
+    cli(b, ".swap")
+    cli(a, "drop", "--forget", ".swap")
+    current.mkdir()
+    (current / "item").write_text("nested")
+    cli(a, ".swap/item")
+    assert stale.is_symlink() and not stale.exists()
+    cli(b, "--prune", ".swap")
+    assert not stale.is_symlink()
+
+    # A forgotten child must not reserve its parent as a storage directory.
+    cli(b, ".swap/item")
+    cli(a, "drop", "--forget", ".swap/item")
+    current.rmdir()
+    current.write_text("replacement")
+    cli(a, ".swap")
+    assert current.is_symlink() and current.read_text() == "replacement"
+    assert (stale / "item").is_symlink() and not (stale / "item").exists()
+    cli(b, "--prune", ".swap/item")
+    assert not (stale / "item").is_symlink()
+
+    # Changing the kind at the same key must not reconnect an old file link.
+    stale.rmdir()
+    cli(b, ".swap")
+    cli(a, "drop", "--forget", ".swap")
+    current.mkdir()
+    cli(a, ".swap/")
+    assert stale.is_symlink() and not stale.exists()
+    cli(b, "--prune", ".swap")
+    assert not stale.is_symlink() and current.is_dir()
 
 
 with tempfile.TemporaryDirectory() as tmp:

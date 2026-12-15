@@ -112,7 +112,7 @@ func (p *Catalog) ResolveGit(uuid, origin string) error {
 		return errors.New("unfinished project merge. Run stowaway to resume")
 	}
 	p.other = nil
-	p.directoryIndex = nil
+	p.entryIndex = nil
 	a, b := p.identity.Repositories[uuid], p.identity.Origins[origin]
 	switch {
 	case a != "":

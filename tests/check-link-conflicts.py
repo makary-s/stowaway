@@ -62,11 +62,11 @@ def scenario(base):
     (work / "dirlink.local").symlink_to(external, target_is_directory=True)
     resolvable = ["external-new.local", "external-replace.local", "external-same.local", "regular-replace.local"]
     blocked = ["broken.local", "dirlink.local", "folder.local", "tracked.txt", "missing-*"]
-    store = (peer / "regular-replace.local").resolve().parent
+    entries = (peer / "regular-replace.local").resolve().parents[1]
 
     def pristine():
-        assert not fresh.is_symlink() and not (store / fresh.name).exists()
-        assert not (store / "external-new.local").exists()
+        assert not fresh.is_symlink() and not (entries / fresh.name).exists()
+        assert not (entries / "external-new.local").exists()
         for name in ("regular-replace.local", "external-replace.local"):
             assert (peer / name).is_symlink() and (peer / name).read_bytes() == old
         assert not (work / "regular-replace.local").is_symlink()
@@ -113,7 +113,7 @@ def scenario(base):
     pristine()
     # The same source can be copied independently when it stays unchanged.
     cli(work, "--use-local", "--replace-symlinks", alias.name)
-    assert alias.resolve() == store / alias.name
+    assert alias.resolve() == entries / alias.name / "file"
     assert alias.read_bytes() == old
     alias.write_bytes(b"independent snapshot")
     assert (peer / "regular-replace.local").read_bytes() == old
@@ -129,7 +129,7 @@ def scenario(base):
     pristine()
     cli(work, "-s", "default", "--use-local", "--replace-symlinks", fresh.name, *resolvable, resolvable[0])
     for name in resolvable + [fresh.name]:
-        assert (work / name).is_symlink() and (work / name).resolve() == store / name, name
+        assert (work / name).is_symlink() and (work / name).resolve() == entries / name / "file", name
     for name in ("regular-replace.local", "external-replace.local"):
         assert (peer / name).read_bytes() == new, name
     assert (work / "external-new.local").read_bytes() == new

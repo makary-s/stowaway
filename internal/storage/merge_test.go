@@ -34,30 +34,21 @@ func TestResumeMerge(t *testing.T) {
 		check(os.Mkdir(content, 0700))
 		check(os.WriteFile(filepath.Join(content, "first"), []byte("original"), 0600))
 	}
-	// A worktree still points through files/settings after a directory merge.
-	redirect := filepath.Join(filepath.Dir(file), "settings")
-	target, err := filepath.Rel(filepath.Dir(redirect), content)
+	// The relative redirect must remain valid in either project root.
+	redirect, err := old.slot("default", "settings/first", true)
 	check(err)
-	check(os.Symlink(content, redirect))
+	redirect = filepath.Join(redirect, "file")
+	target, err := filepath.Rel(filepath.Dir(redirect), filepath.Join(content, "first"))
+	check(err)
+	check(os.Symlink(filepath.Join(content, "first"), redirect))
 	if _, err := planRoot(old.projectRoot("default"), catalog.projectRoot("default"), nil); err == nil {
-		t.Fatal("accepted an absolute redirect that would point back into the old project")
+		t.Fatal("accepted an absolute redirect")
 	}
 	check(os.Remove(redirect))
 	check(os.Symlink(target, redirect))
-	// Each project has a redirect where the other retained empty parents
-	// after forgetting an individual file.
-	empty := filepath.Join(catalog.projectRoot("default"), "files", "settings", "sub")
-	check(os.MkdirAll(empty, 0700))
-	reverse, err := catalog.DirectoryPath("default", "preferences", true)
+	empty, err := catalog.slot("default", "settings/first", true)
 	check(err)
-	check(os.Mkdir(reverse, 0700))
-	check(os.WriteFile(filepath.Join(reverse, "item"), []byte("second"), 0600))
-	back := filepath.Join(catalog.projectRoot("default"), "files", "preferences")
-	rel, err := filepath.Rel(filepath.Dir(back), reverse)
-	check(err)
-	check(os.Symlink(rel, back))
-	check(os.MkdirAll(filepath.Join(filepath.Dir(file), "preferences", "nested"), 0700))
-	conflict := filepath.Join(empty, "kept")
+	conflict := filepath.Join(empty, "file")
 	check(os.WriteFile(conflict, []byte("keep"), 0600))
 	if _, err := planRoot(old.projectRoot("default"), catalog.projectRoot("default"), nil); err == nil {
 		t.Fatal("accepted a redirect over a stored file")
@@ -86,17 +77,12 @@ func TestResumeMerge(t *testing.T) {
 	if reopened.PendingMerge() {
 		t.Fatal("merge still pending")
 	}
-	data, err := os.ReadFile(filepath.Join(redirect, "first"))
+	data, err := os.ReadFile(redirect)
 	check(err)
 	if string(data) != "original" {
 		t.Fatal("lost access through a merged file link")
 	}
-	data, err = os.ReadFile(filepath.Join(back, "item"))
-	check(err)
-	if string(data) != "second" {
-		t.Fatal("lost the destination redirect")
-	}
-	for path, key := range map[string]string{file: "file", content: "settings", filepath.Join(redirect, "first"): "settings/first"} {
+	for path, key := range map[string]string{file: "file", content: "settings", redirect: "settings/first"} {
 		owner, err := reopened.SnapshotOwner(path, key)
 		check(err)
 		if owner != "default" {

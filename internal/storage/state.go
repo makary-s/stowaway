@@ -20,7 +20,7 @@ type Catalog struct {
 	meta                      string
 	state                     storageState
 	ids, names                map[string]string
-	directoryIndex            map[string][]string
+	entryIndex                map[string][]entry
 	identity                  projectIndex
 	union                     *unionJournal
 	other                     *Catalog // second project visible during merge preflight
@@ -124,7 +124,7 @@ func (p *Catalog) Reload() error {
 		return fmt.Errorf("Unknown default storage.")
 	}
 	p.state, p.ids, p.names = state, ids, names
-	p.directoryIndex = nil
+	p.entryIndex = nil
 	p.other = nil
 	if err := p.loadIndex(); err != nil {
 		return err

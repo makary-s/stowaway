@@ -87,8 +87,11 @@ func planRoot(from, to string, redirects map[string]string) (rootPlan, error) {
 			if entry.Mode&os.ModeSymlink == 0 {
 				continue
 			}
-			key, ok := strings.CutPrefix(path, "files/")
-			if !ok || checkRedirect(root, key) != nil || !filesystem.PointsTo(filepath.Join(root, path), entry.Digest) {
+
+			// During recovery a copied redirect may precede its parent slot.
+			// Its identical source is checked independently in the complete tree.
+			copied := redirects != nil && root == to && src[path] == entry
+			if (!copied && checkRedirect(root, path) != nil) || !filesystem.PointsTo(filepath.Join(root, path), entry.Digest) {
 				return rootPlan{}, fmt.Errorf("unexpected symbolic link %s", path)
 			}
 			if redirects != nil {
@@ -97,26 +100,12 @@ func planRoot(from, to string, redirects map[string]string) (rootPlan, error) {
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(src)) {
-		entry, present := src[key]
-		if !present {
-			continue // An empty container below a redirect was already discarded.
-		}
+		entry := src[key]
 		if old, ok := dst[key]; ok {
-			switch {
-			case old == entry, old.Mode.IsDir() && entry.Mode.IsDir():
+			if old == entry || old.Mode.IsDir() && entry.Mode.IsDir() {
 				continue
-			case old.Mode.IsDir() && entry.Mode&os.ModeSymlink != 0:
-				if err := discardContainers(dst, key); err != nil {
-					return rootPlan{}, err
-				}
-			case entry.Mode.IsDir() && old.Mode&os.ModeSymlink != 0:
-				if err := discardContainers(src, key); err != nil {
-					return rootPlan{}, err
-				}
-				continue
-			default:
-				return rootPlan{}, fmt.Errorf("conflicting snapshot %s", key)
 			}
+			return rootPlan{}, fmt.Errorf("conflicting snapshot %s", key)
 		} else if key != "." {
 			// A spelling variant may address an existing entry on a folding volume.
 			if info, err := filesystem.Entry(filepath.Join(to, key)); err != nil {
@@ -128,21 +117,6 @@ func planRoot(from, to string, redirects map[string]string) (rootPlan, error) {
 		dst[key] = entry
 	}
 	return rootPlan{version, unionDigest(dst)}, nil
-}
-
-// Forget retains parent directories for broken-link discovery. A validated
-// redirect can replace that scaffolding only if no snapshots remain below it.
-func discardContainers(entries map[string]filesystem.TreeEntry, key string) error {
-	for path, entry := range entries {
-		if path != key && !strings.HasPrefix(path, key+"/") {
-			continue
-		}
-		if !entry.Mode.IsDir() {
-			return fmt.Errorf("conflicting snapshot %s", path)
-		}
-		delete(entries, path)
-	}
-	return nil
 }
 
 func unionDigest(entries map[string]filesystem.TreeEntry) string {
@@ -284,12 +258,12 @@ func (p *Catalog) ResumeMerge() error {
 	idx.Aliases[j.From] = j.To
 	idx.Pending = nil
 	p.other = nil
-	p.directoryIndex = nil
+	p.entryIndex = nil
 	return p.saveJSON(indexName, idx)
 }
 
 // Copy whole subtrees atomically so an interrupted attempt never leaves a
-// truncated file or a half-populated directory slot.
+// truncated file or a half-populated entry.
 func unionTree(meta, from, to string, redirects map[string]string) error {
 	entries, err := os.ReadDir(from)
 	if err != nil {
@@ -309,16 +283,8 @@ func unionTree(meta, from, to string, redirects map[string]string) error {
 				if err := os.Symlink(target, dst); err != nil {
 					return err
 				}
-			} else if info.IsDir() {
-				if err := filesystem.RedirectEmptyTree(meta, dst, target); err != nil {
-					return err
-				}
 			} else if !filesystem.PointsTo(dst, target) {
 				return fmt.Errorf("incompatible redirect at %s", dst)
-			}
-		} else if target, ok := redirects[dst]; ok && entry.IsDir() {
-			if !filesystem.PointsTo(dst, target) {
-				return fmt.Errorf("redirect changed at %s", dst)
 			}
 		} else if info == nil {
 			if entry.IsDir() {

@@ -10,8 +10,8 @@ import (
 
 func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	base := t.TempDir()
-	work, snap := filepath.Join(base, "work"), filepath.Join(base, "files", "settings")
-	content := filepath.Join(base, "directories", "slot", "content")
+	work, snap := filepath.Join(base, "work"), filepath.Join(base, "stored")
+	content := filepath.Join(base, "entries", "slot", "directory")
 	if err := os.MkdirAll(filepath.Dir(content), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -25,22 +25,25 @@ func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(work, "settings")); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{filepath.Join(work, "nested/local"), filepath.Join(snap, "nested/shared")} {
-		if err := os.Mkdir(path, 0700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Mkdir(filepath.Join(work, "nested/local"), 0700); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := policy.PlanUnion(work, snap, nil); !errors.Is(err, ErrTreeSymlink) {
+	remote := filepath.Join(snap, "remote")
+	if err := os.WriteFile(remote, []byte("remote"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{"settings": target, "nested/command": filepath.Join(snap, "nested/command"), "nested/shared": remote}
+	if _, err := policy.PlanUnion(work, files, nil); !errors.Is(err, ErrTreeSymlink) {
 		t.Fatalf("unverified link accepted: %v", err)
 	}
-	plan, err := policy.PlanUnion(work, snap, func(key, link string) (bool, error) {
+	plan, err := policy.PlanUnion(work, files, func(key, link string) (bool, error) {
 		return key == "settings" && link == target, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := policy.ApplyUnion(work, snap, content, base, plan, UnionJournal{Commit: func() error { return nil }, Save: func(record UnionRecord) error {
-		if record.SharedBackup != "" {
+	if err := policy.ApplyUnion(work, files, content, base, plan, UnionJournal{Commit: func() error { return nil }, Save: func(record UnionRecord) error {
+		if record.LocalBackup != "" {
 			return nil
 		}
 		staged := filepath.Join(base, record.Stage, "entry")
@@ -54,12 +57,12 @@ func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if !PointsTo(work, content) || !PointsTo(snap, "../directories/slot/content") {
+	if !PointsTo(work, content) || !PointsTo(target, "../entries/slot/directory/settings") {
 		t.Fatal("working directory or existing file links were not redirected")
 	}
 	entries, _, err := policy.TreeEntries(content)
 	if err != nil || len(entries) != 7 || entries["settings"].Mode != 0600 ||
-		!entries["nested/local"].Mode.IsDir() || !entries["nested/shared"].Mode.IsDir() {
+		!entries["nested/local"].Mode.IsDir() || !entries["nested/shared"].Mode.IsRegular() {
 		t.Fatalf("merged tree: %v (%v)", entries, err)
 	}
 	if data, err := os.ReadFile(target); err != nil || string(data) != "private" {
@@ -72,7 +75,8 @@ func TestUnionConflictAndChangedWorkingTree(t *testing.T) {
 	work, snap := filepath.Join(base, "work"), filepath.Join(base, "snap")
 	local := writeTree(t, work, "local")
 	old := writeTree(t, snap, "shared")
-	if _, err := policy.PlanUnion(work, snap, nil); err == nil || !strings.Contains(err.Error(), "nested/command") {
+	files := map[string]string{"nested/command": filepath.Join(snap, "nested/command")}
+	if _, err := policy.PlanUnion(work, files, nil); err == nil || !strings.Contains(err.Error(), "nested/command") {
 		t.Fatalf("missing conflict: %v", err)
 	}
 	if versionOfTree(t, work) != local || versionOfTree(t, snap) != old {
@@ -84,14 +88,13 @@ func TestUnionConflictAndChangedWorkingTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "local"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := policy.PlanUnion(work, snap, nil)
+	plan, err := policy.PlanUnion(work, files, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stage, content := filepath.Join(base, "stage"), filepath.Join(base, "content")
-	version := writeTree(t, stage, "shared")
+	content := filepath.Join(base, "content")
 	edited := writeTree(t, work, "concurrent edit")
-	err = policy.publishUnion(stage, stage, content, version, plan, UnionJournal{Save: func(UnionRecord) error { return nil }, Commit: func() error { return nil }})
+	err = policy.ApplyUnion(work, files, content, base, plan, UnionJournal{})
 	if err == nil || TreeCommitted(err) || versionOfTree(t, work) != edited || versionOfTree(t, snap) != old {
 		t.Fatalf("failed to restore both versions: %v", err)
 	}

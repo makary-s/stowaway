@@ -29,15 +29,15 @@ Run `stowaway status --type broken` to inspect broken links. Preview cleanup
 with `stowaway --prune --dry-run`. Removing `--dry-run`
 also restores missing files. Limit cleanup to
 one path with `stowaway .env --prune`. Stowaway checks the store, project,
-relative path and target before cleanup. Forget leaves parent directories
-for files and a small path record for shared directories. These let Stowaway
-find broken links without scanning the whole working copy. If a
-storage directory disappears, restore access before cleaning up links.
+relative path and target before cleanup. Forget retains the `path` record
+so Stowaway can find broken links without scanning the whole working copy.
+Sharing `config/item` leaves an old file link to `config` broken. After
+forgetting `config/item`, you can share a file named `config` again.
+If a storage directory disappears, restore access before cleaning up links.
 
 After `--merge`, another working copy can still have individual links into
-the shared directory. If you delete a file there, bulk discovery may miss
-its old link. Preview and remove that link by name in the other working
-copy. This also works after forgetting the merged folder.
+the shared directory. If you delete a file there or forget the merged
+folder, you can preview and remove the old link in that working copy.
 
 ```sh
 stowaway --prune --dry-run .settings/config
