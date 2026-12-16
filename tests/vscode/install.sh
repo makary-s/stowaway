@@ -26,9 +26,9 @@ original_path=$PATH
 export PATH="$tmp/bin:$PATH"
 cd "$tmp"
 "$STOWAWAY_BINARY" integrations
-"$root/editors/vscode/install-dev.sh"
+"$root/scripts/install-vscode"
 test ! -e "$(cat package-path)"
-"$root/editors/vscode/install-dev.sh"
+"$root/scripts/install-vscode"
 "$STOWAWAY_BINARY" integrations
 code --list-extensions --show-versions | grep -i '^makary-s\.stowaway@'
 "$STOWAWAY_BINARY" integrations remove vscode

@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+#MISE description="Preview a release or publish tags via GitHub Actions"
+#MISE tools.gh="latest"
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "$*" >&2; exit 1; }
+usage() { fail "Usage: ./scripts/release {cli|vscode|all} X.Y.Z [--publish]"; }
+
+[[ $# == 2 || ( $# == 3 && $3 == --publish ) ]] || usage
+version=$2
+[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || usage
+case $1 in
+    cli) tags=("v$version") ;;
+    vscode) tags=("vscode-v$version") ;;
+    all) tags=("v$version" "vscode-v$version") ;;
+    *) usage ;;
+esac
+
+repo=makary-s/stowaway
+remote=$(git remote get-url --push origin)
+case ${remote%.git} in
+    "https://github.com/$repo"|"git@github.com:$repo"|"ssh://git@github.com/$repo") ;;
+    *) fail "Expected origin to push to github.com/$repo." ;;
+esac
+[[ $(git branch --show-current) == main ]] || fail "Switch to main first."
+status=$(git status --porcelain)
+[[ -z $status ]] || fail "Commit or set aside local changes first."
+sha=$(git rev-parse HEAD)
+refs=$(git ls-remote --refs "$remote" refs/heads/main 'refs/tags/*')
+grep -Fxq "$sha"$'\t'refs/heads/main <<< "$refs" || fail "HEAD differs from origin/main."
+if [[ $1 != cli ]]; then
+    manifest=$(node -p "require('./editors/vscode/package.json').version")
+    [[ $manifest == "$version" ]] || fail "VS Code manifest version is $manifest, expected $version."
+fi
+
+releases=$(gh api --paginate "repos/$repo/releases" --jq '.[].tag_name')
+specs=()
+for tag in "${tags[@]}"; do
+    if git show-ref --verify --quiet "refs/tags/$tag" ||
+        cut -f2 <<< "$refs" | grep -Fx "refs/tags/$tag" >/dev/null; then
+        fail "Tag $tag already exists."
+    fi
+    if grep -Fxq "$tag" <<< "$releases"; then
+        fail "A release or draft already exists for $tag."
+    fi
+    specs+=("$sha:refs/tags/$tag")
+done
+
+echo "Release ${tags[*]} from $repo main ($sha) via GitHub Actions."
+if [[ $# == 2 ]]; then
+    echo "Preview only. Append --publish to push the tags."
+    exit 0
+fi
+
+# A deleted tag can still have old workflow runs on this commit.
+previous=$(gh run list -R "$repo" --commit "$sha" --event push --json databaseId --jq 'map(.databaseId)')
+git push --atomic --no-follow-tags origin "${specs[@]}"
+
+watch_release() {
+    local tag=$1 workflow=release.yml run attempt
+    if [[ $tag == vscode-* ]]; then workflow=vscode.yml; fi
+    for ((attempt=0; attempt<30; attempt++)); do
+        run=$(gh run list -R "$repo" --workflow "$workflow" --event push --commit "$sha" \
+            --json databaseId,headBranch \
+            --jq "([.[] | select(.headBranch == \"$tag\") | .databaseId] - $previous)[0] // empty") || return 1
+        if [[ -n $run ]]; then
+            echo "https://github.com/$repo/actions/runs/$run"
+            gh run watch -R "$repo" "$run" --exit-status --interval 5 || return 1
+            gh release view "$tag" -R "$repo" --json url --jq .url
+            return
+        fi
+        sleep 4
+    done
+    echo "Tag $tag pushed, but no run found. Check https://github.com/$repo/actions" >&2
+    return 1
+}
+
+result=0
+for tag in "${tags[@]}"; do
+    watch_release "$tag" || result=1
+done
+exit "$result"

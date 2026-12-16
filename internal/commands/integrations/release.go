@@ -70,7 +70,7 @@ func latestExtension(ctx context.Context) (string, error) {
 		}
 	}
 	if latest == "" {
-		return "", errors.New("No stable VS Code extension release found. From a Stowaway checkout, run ./editors/vscode/install-dev.sh.")
+		return "", errors.New("No stable VS Code extension release found. From a Stowaway checkout, run ./scripts/install-vscode.")
 	}
 	return latest, nil
 }

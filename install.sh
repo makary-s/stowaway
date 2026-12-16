@@ -54,7 +54,7 @@ stowaway_install() (
     local source_dir=$1 tag='' force=false uninstall=false usage bin target stage version
     shift
     if [[ -n $source_dir ]]; then
-        usage='Usage: ./install-dev.sh [--force]'
+        usage='Usage: ./scripts/install-dev [--force]'
     else
         usage='Usage: ./install.sh [--version vX.Y.Z] [--force] | --uninstall'
     fi
@@ -97,7 +97,7 @@ stowaway_install() (
                 stowaway_fail "$target is a link to $(readlink "$target"). Retry with --force to replace the link."
             fi
         elif [[ -f $target && -n $source_dir ]]; then
-            stowaway_fail "$target is a regular file. Run ./install-dev.sh --force to replace it with a development link."
+            stowaway_fail "$target is a regular file. Run ./scripts/install-dev --force to replace it with a development link."
         fi
     fi
 
@@ -106,7 +106,7 @@ stowaway_install() (
     trap 'rm -rf "$stage"' EXIT
     if [[ -n $source_dir ]]; then
         command -v go >/dev/null || stowaway_fail "Install Go to build Stowaway from source."
-        (cd "$source_dir" && CGO_ENABLED=0 go build -o dist/stowaway .)
+        "$source_dir/scripts/build"
         ln -s "$source_dir/dist/stowaway" "$stage/stowaway"
     else
         stowaway_download

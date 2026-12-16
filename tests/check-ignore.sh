@@ -64,8 +64,13 @@ test ! -L "$repo/services/api/.localignore"
 check . services/api/.localignore no
 check . services/api/allow.env yes
 rm "$repo/services/api/.localignore"
+# Older Git versions strip "service" and treat the remaining **/ as recursive.
+# In service**/public.local the stars match only within the directory name.
+check . serviceA/public.local no
+check . serviceA/c/public.local yes
+check . servicepublic.local yes
 for key in 'cfg/x.conf' 'cfgAx.conf' 'services/api/allow.env' 'services/api/deep/readme' 'services/api/deep/plain.env' \
-        'serviceA/c/public.local' 'servicepublic.local' 'serviceA/c/private.local' 'serviceA/private.local' \
+        'serviceA/c/private.local' 'serviceA/private.local' \
         'serviceA/more.local' 'serviceA/c/more.local' 'foo/bar' 'foo/o/i/bar' 'i:.test' 'i9.test' 'id].test' \
         'data/foo' 'data/1foo' 'data/foo/sub' 'data/a/foo' 'data/0range' 'data/1name' 'skip/x' 'nested/x' 'nested/a/x' 'nested/prefix/a/y' \
         'item1.local' 'itemX.local' 'kindA' 'kind1' 'kind_' 'kind-' 'Я.one' 'Я.two' \

@@ -8,7 +8,7 @@ scratch=$(cd "$scratch" && pwd -P)
 repo="$scratch/source tree"
 mkdir -p "$repo" "$scratch/bin" "$scratch/assets"
 cd "$root"
-cp -R main.go go.mod go.sum internal shell install.sh install-dev.sh "$repo/"
+cp -R main.go go.mod go.sum internal shell install.sh scripts "$repo/"
 go_root=$(go env GOROOT)
 cache=$(go env GOCACHE)
 modules=$(go env GOMODCACHE)
@@ -51,10 +51,10 @@ grep -Fx "https://github.com/makary-s/stowaway/releases/download/v1.2.3/$asset" 
 AUTH=yes "$repo/install.sh" --version v1.2.3
 if "$repo/install.sh" --version v1.2.4; then exit 1; fi
 if "$repo/install.sh" --version ../bad; then exit 1; fi
-if "$repo/install-dev.sh"; then exit 1; fi
+if "$repo/scripts/install-dev"; then exit 1; fi
 test ! -L "$bin"
-"$repo/install-dev.sh" --force
-"$repo/install-dev.sh"
+"$repo/scripts/install-dev" --force
+"$repo/scripts/install-dev"
 test -L "$bin"
 test "$("$bin" --version)" = 'stowaway dev'
 if "$repo/install.sh"; then exit 1; fi
@@ -67,7 +67,7 @@ test "$("$bin" --version)" = 'stowaway dev'
 test ! -L "$bin"
 test -x "$repo/dist/stowaway"
 mv "$scratch/backup" "$ASSETS/$asset"
-"$repo/install-dev.sh"
+"$repo/scripts/install-dev"
 "$repo/install.sh" --force
 test ! -L "$bin"
 test "$("$bin" --version)" = 'stowaway v1.2.3'

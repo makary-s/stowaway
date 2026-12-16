@@ -78,7 +78,7 @@ the CLI. **Stowaway: Open Configuration** opens your existing YAML file.
 From the repository root, run
 
 ```sh
-./editors/vscode/install-dev.sh
+./scripts/install-vscode
 ```
 
 This uses Go to package the local sources and installs the VSIX with `code`.

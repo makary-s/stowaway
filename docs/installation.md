@@ -39,7 +39,7 @@ checks SHA-256 with `sha256sum` or `shasum`, then runs the staged binary to
 check its version before replacing the installed command.
 
 For a [development installation](../CONTRIBUTING.md#development-installation),
-run `./install-dev.sh` in the checkout. Switching between a release binary
+run `./scripts/install-dev` in the checkout. Switching between a release binary
 and a development link requires `--force`. Replacing a link leaves its target
 in the checkout intact.
 

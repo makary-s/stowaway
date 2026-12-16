@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
+#MISE description="Package and install the local VS Code extension"
 set -eu
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 command -v code >/dev/null || { echo "Add the VS Code command 'code' to PATH and retry." >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

@@ -1,0 +1,9 @@
+[settings]
+idiomatic_version_file_enable_tools = ["go"]
+
+[tools]
+node = "24"
+python = "3.14"
+
+[task_config]
+includes = ["scripts"]

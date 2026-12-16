@@ -4,29 +4,55 @@ A new user should be able to share an ignored file across two working copies
 without opening the README. Start with what the user wants to do and what
 happens to their files.
 
+## Optional development environment
+
+All scripts run directly from the repository root without [mise](https://mise.jdx.dev/).
+If you use mise, run `mise install` to set up the development tools and
+`mise tasks` to list available tasks.
+
+Throughout this guide, you can replace `./scripts/<task>` with
+`mise run <task>` and keep the same arguments.
+
 ## Development installation
 
 From a checkout on macOS or Linux with Go 1.26.1 or later, run
 
 ```sh
-./install-dev.sh
+./scripts/install-dev
 stowaway --version
 ```
 
 This builds `dist/stowaway` and points `~/.local/bin/stowaway` at it.
-The expected output is `stowaway dev`. Use `./install-dev.sh --force` to
+The expected output is `stowaway dev`. Use `./scripts/install-dev --force` to
 replace an installed release or a link to another checkout.
 Rebuild after editing CLI code, the embedded Bash hook or the default YAML.
-For extension changes alone, run `./editors/vscode/install-dev.sh`.
+For extension changes alone, run `./scripts/install-vscode`.
 
 To build without installing, run these commands from the repository root.
 
 ```sh
-CGO_ENABLED=0 go build -o dist/stowaway .
+./scripts/build
 ./dist/stowaway --version
 ```
 
 ## Release builds
+
+Run `./scripts/release` on a clean `main` at the current tip of `origin/main`.
+Authenticate with the GitHub CLI (`gh`). Publishing requires Git push access.
+For VS Code releases, install Node.js and commit the matching manifest version first.
+
+```sh
+./scripts/release cli 1.2.3
+./scripts/release vscode 1.2.3
+./scripts/release all 1.2.3
+```
+
+These commands preview the release. Append `--publish` to the chosen command
+to push the tags and watch GitHub Actions. With `all`, both tags are pushed
+atomically, but each workflow publishes independently. Let the workflows
+create the releases. A manually created draft or release can block that step.
+If a workflow fails after the push, inspect its run before retrying. The tags
+remain on GitHub.
 
 Pushing a stable tag such as `v1.2.3` triggers the
 [release workflow](.github/workflows/release.yml). It runs the checks,
@@ -91,12 +117,11 @@ tips, warnings and errors.
 
 ## Run the checks
 
-[Build Stowaway](#development-installation) first. Run the checks on disposable data from the repository root.
+Run the same checks as the CLI release workflow. This runs the Go tests,
+builds the CLI and runs the Bash and Python suites on disposable data.
 
 ```sh
-go test ./...
-for suite in tests/check-*.sh; do bash "$suite" || exit 1; done
-for suite in tests/check-*.py; do python3 "$suite" || exit 1; done
+./scripts/test
 ```
 
 ## Checking the VS Code extension

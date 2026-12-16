@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Build the development CLI in dist/stowaway"
+set -eu
+cd "$(dirname "$0")/.."
+CGO_ENABLED=0 go build -o dist/stowaway .

@@ -13,7 +13,6 @@ import (
 
 type rule struct {
 	pattern                     *pattern
-	prefix                      string
 	directory, basename, negate bool
 }
 
@@ -313,13 +312,6 @@ func parse(source string, opts IgnoreOptions) ([]rule, error) {
 		if pattern == "" {
 			continue
 		}
-		// Git consumes the literal prefix before matching wildcards. Thus
-		// "service**/x" starts with a recursive wildcard after "service",
-		// while "serv*ce**/x" has already encountered a wildcard.
-		prefix := ""
-		if i := strings.IndexAny(pattern, "*?[\\"); i > 0 && strings.HasPrefix(pattern[i:], "**") {
-			prefix, pattern = opts.text(pattern[:i]), pattern[i:]
-		}
 		pattern, err := opts.pattern(pattern)
 		if err != nil {
 			return nil, err
@@ -329,7 +321,7 @@ func parse(source string, opts IgnoreOptions) ([]rule, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid ignore pattern %q", line)
 		}
-		rules = append(rules, rule{compiled, prefix, directory, basename, negate})
+		rules = append(rules, rule{compiled, directory, basename, negate})
 	}
 	return rules, nil
 }
@@ -356,7 +348,7 @@ func ignored(cache map[string][]rule, dir, path string, isDir bool, opts IgnoreO
 			if r.basename {
 				candidate = name
 			}
-			if rest, ok := strings.CutPrefix(candidate, r.prefix); ok && r.pattern.matches(rest) {
+			if r.pattern.matches(candidate) {
 				return !r.negate
 			}
 		}

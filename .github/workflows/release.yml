@@ -23,11 +23,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Check Stowaway
-        run: |
-          go test ./...
-          go build -o dist/stowaway .
-          for suite in tests/check-*.sh; do bash "$suite"; done
-          for suite in tests/check-*.py; do python3 "$suite"; done
+        run: ./scripts/test
       - name: Build release binaries
         run: |
           mkdir release

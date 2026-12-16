@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Build the CLI and run Go, Bash and Python checks"
+set -eu
+cd "$(dirname "$0")/.."
+go test ./...
+./scripts/build
+for suite in tests/check-*.sh; do bash "$suite"; done
+for suite in tests/check-*.py; do python3 "$suite"; done
