@@ -5,6 +5,7 @@ const { Uri, TabInputText, TabInputTextDiff, commands, window, workspace } = req
 const { run, storeFlag } = require('./cli')
 
 const SCHEME = 'stowaway-shared'
+const FILE_MODE = /^0[0-7]{3}$/
 
 function text(buffer) {
   if (buffer.includes(0)) throw new Error('Only text files can be compared.')
@@ -66,14 +67,20 @@ function comparisons(context) {
       return { actions: file.actions, token: data.version, content: data.summary }
     }
     const data = await run(cwd, ['show', '--shared', '--json', ...storeFlag(file.store), '--', file.path])
-    if (data.target !== file.target) throw new Error('Cannot verify the link target. Compare again or update the Stowaway CLI.')
+    if (data.target !== file.target) throw new Error('The external link changed. Compare the file again.')
     const buffer = await readFile(local.fsPath)
     const doc = await workspace.openTextDocument(local)
     if (!data.version || data.localHash !== createHash('sha256').update(buffer).digest('hex') ||
         doc.isDirty || doc.getText() !== text(buffer)) {
       throw new Error('Save or reload the local file, then compare again.')
     }
-    return { actions: file.actions, token: data.version, content: text(Buffer.from(data.content, 'base64')) }
+    if (!FILE_MODE.test(data.localMode) || !FILE_MODE.test(data.sharedMode)) {
+      throw new Error('Invalid file permissions in comparison. Check the Stowaway CLI.')
+    }
+    return {
+      actions: file.actions, token: data.version, content: text(Buffer.from(data.content, 'base64')),
+      localMode: data.localMode, sharedMode: data.sharedMode
+    }
   }
 
   async function open(cwd, file, project) {

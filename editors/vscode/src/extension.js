@@ -360,7 +360,7 @@ function activate(context) {
       window.showWarningMessage('Stowaway: This comparison is read-only. See the folder summary for details.')
       return
     }
-    const { cwd, file, token, project } = version
+    const { cwd, file, token, project, localMode, sharedMode } = version
     const local = action === 'useLocal'
     const question = local ? 'Replace the shared version of ' + file.path + '? This updates every linked working copy.'
       : 'Replace ' + file.path + '? ' + (file.target ? 'The external target stays in place.' : 'Your local changes will be lost.')
@@ -368,6 +368,10 @@ function activate(context) {
     const options = { modal: true }
     if (file.kind === 'directory') {
       options.detail = 'This replaces the entire folder. Contents are not merged.'
+    } else if (localMode !== sharedMode) {
+      options.detail = local
+        ? `Shared file permissions will change from ${sharedMode} to ${localMode}.`
+        : `This working copy will use the shared file permissions (${sharedMode}) instead of ${localMode}.`
     }
     if (!await window.showWarningMessage(question, options, ACTIONS[action])) return
     if (file.target && !await confirmRedirect(file)) return

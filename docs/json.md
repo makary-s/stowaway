@@ -111,8 +111,10 @@ stowaway show --shared --json -- .env
 ```
 
 The first command streams raw bytes. The JSON form returns base64 `content`
-and, when a local file exists, its SHA-256 `localHash` and an opaque `version`
-for both sides. For a local symlink, `target` is the link text used for this
+and, when a local file exists, its SHA-256 `localHash`, permissions as
+four-digit octal strings (`localMode` and `sharedMode`, for example `"0600"`)
+and an opaque `version` covering both files and their permissions.
+For a local symlink, `target` is the link text used for this
 comparison. It can point outside the workspace. If it differs from `target`
 in the status result, including when one value is absent, refresh status
 before offering a replacement.

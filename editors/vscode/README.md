@@ -55,7 +55,8 @@ Use your editor's Extensions view to check or remove a manual installation.
   local link and keeps the shared version available for restoration.
 - In a comparison, the shared file is read-only on the left. Save or revert
   local edits and compare again before choosing **Use Local Version** or
-  **Use Shared Version** in the editor toolbar. Review the confirmation carefully.
+  **Use Shared Version** in the editor toolbar. The confirmation shows permission
+  changes even when the file contents match.
   A comparison can expose secrets, including the contents of external symlinks.
 - For folders, **Compare with Shared Version** opens a read-only summary.
   Choosing a version replaces the entire folder without merging. Save or revert

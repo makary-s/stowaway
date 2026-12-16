@@ -65,9 +65,8 @@ func show(args []string, opts execution.Options) (int, error) {
 	var reply struct {
 		SchemaVersion int    `json:"schemaVersion"`
 		Content       []byte `json:"content"`
-		Version       string `json:"version,omitempty"`
-		LocalHash     string `json:"localHash,omitempty"`
 		Target        string `json:"target,omitempty"`
+		fileComparison
 	}
 	reply.SchemaVersion = 1
 	reply.Content, err = io.ReadAll(f)
@@ -96,7 +95,7 @@ func show(args []string, opts execution.Options) (int, error) {
 				}
 			}
 		}
-		reply.Version, reply.LocalHash, err = a.comparison(a.source, bytes.NewReader(reply.Content), sharedInfo.Mode())
+		reply.fileComparison, err = a.comparison(a.source, bytes.NewReader(reply.Content), sharedInfo.Mode())
 		if err != nil {
 			return 2, err
 		}
@@ -107,25 +106,37 @@ func show(args []string, opts execution.Options) (int, error) {
 	return 0, nil
 }
 
+type fileComparison struct {
+	Version    string `json:"version,omitempty"`
+	LocalHash  string `json:"localHash,omitempty"`
+	LocalMode  string `json:"localMode,omitempty"`
+	SharedMode string `json:"sharedMode,omitempty"`
+}
+
 // Bind both files' bytes and permissions to their paths, including an
 // external link's target. A comparison from another worktree is not reusable.
-func (a plan) comparison(local string, shared io.Reader, sharedMode os.FileMode) (string, string, error) {
+func (a plan) comparison(local string, shared io.Reader, sharedMode os.FileMode) (fileComparison, error) {
 	f, info, err := filesystem.OpenRegular(local)
 	if err != nil {
-		return "", "", err
+		return fileComparison{}, err
 	}
 	defer f.Close()
 	digest := sha256.New()
 	if _, err = io.Copy(digest, f); err != nil {
-		return "", "", err
+		return fileComparison{}, err
 	}
 	localHash := hex.EncodeToString(digest.Sum(nil))
 	digest.Reset()
 	fmt.Fprintf(digest, "stowaway-v2\x00%s\x00%s\x00%s\x00%s\x00%s\x00%o\x00%o\x00", a.work, a.source, a.link, a.snap, localHash, info.Mode().Perm(), sharedMode.Perm())
 	if _, err = io.Copy(digest, shared); err != nil {
-		return "", "", err
+		return fileComparison{}, err
 	}
-	return hex.EncodeToString(digest.Sum(nil)), localHash, nil
+	return fileComparison{
+		Version:    hex.EncodeToString(digest.Sum(nil)),
+		LocalHash:  localHash,
+		LocalMode:  fmt.Sprintf("%04o", info.Mode().Perm()),
+		SharedMode: fmt.Sprintf("%04o", sharedMode.Perm()),
+	}, nil
 }
 
 func (a plan) checkVersion(expected, local, shared string) error {
@@ -137,11 +148,11 @@ func (a plan) checkVersion(expected, local, shared string) error {
 		return err
 	}
 	defer f.Close()
-	version, _, err := a.comparison(local, f, before.Mode())
+	comparison, err := a.comparison(local, f, before.Mode())
 	if err != nil {
 		return err
 	}
-	if version != expected || !unchanged(shared, before) {
+	if comparison.Version != expected || !unchanged(shared, before) {
 		return execution.ErrStale
 	}
 	return nil

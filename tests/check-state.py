@@ -131,11 +131,20 @@ def exercise(base):
     diff = cli(b, "diff", y.name)
     assert b"a.local" in diff and diff.index(b"0600") < diff.index(b"0700")
     assert b"No differences" not in diff
+    assert b"stowaway diff" in cli(b, "status", y.name)
+    conflict = json.loads(cli(b, "--json", y.name, code=2))
+    assert conflict["results"][0]["error"]["code"] == "conflict"
+    assert not y.is_symlink() and y.stat().st_mode & 0o777 == 0o700
     cli(b, "--use-local", "--expect", before["version"], y.name, code=2)
     assert not y.is_symlink() and x.stat().st_mode & 0o777 == 0o600
     current = json.loads(cli(b, "show", "--shared", "--json", y.name))
+    assert current["sharedMode"] == "0600" and current["localMode"] == "0700"
     cli(b, "--use-local", "--expect", current["version"], y.name)
     assert y.is_symlink() and x.stat().st_mode & 0o777 == 0o700
+    cli(b, "drop", "--keep", y.name)
+    y.chmod(0o600)
+    cli(b, "--use-shared", y.name)
+    assert y.is_symlink() and y.stat().st_mode & 0o777 == 0o700
 
     target = x.resolve()
     cli(a, "storage", "rename", "default", "initial")
