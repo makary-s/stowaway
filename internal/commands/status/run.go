@@ -31,6 +31,15 @@ func run(p *worktree.Tree, args []string, filter statusFilter) (int, error) {
 	}
 	var files []fileStatus
 	attention, exitCode := 0, 0
+	if err := p.Storage.CheckHistory(); err != nil {
+		if filter.quiet {
+			return 2, err
+		}
+		if !filter.json {
+			output.Warn("Incomplete status: " + err.Error())
+		}
+		attention, exitCode = 1, 1
+	}
 	for _, key := range keys {
 		s, err := inv.inspect(p, key)
 		if err != nil {

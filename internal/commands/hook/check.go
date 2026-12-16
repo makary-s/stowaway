@@ -97,7 +97,7 @@ func (s *session) reminder(p *worktree.Tree) (string, error) {
 			return "", err
 		}
 		if tree {
-			if p.CheckDirectory(key) != nil || p.CheckStoredTree(owner, key) != nil {
+			if p.CheckDirectory(key) != nil || p.CheckStoredTree(owner, key, false) != nil {
 				continue
 			}
 			hasDirectory = true

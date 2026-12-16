@@ -9,10 +9,11 @@ import (
 	"github.com/spf13/pflag"
 
 	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/selection"
 )
 
 type Options struct {
-	Directories                                 map[string]bool
+	Kinds                                       map[string]selection.Kind
 	JSON, Literal, RestoreOnly, ReplaceSymlinks bool
 	Expect                                      string
 	Report                                      *Report

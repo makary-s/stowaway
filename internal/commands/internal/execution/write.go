@@ -3,6 +3,7 @@ package execution
 import (
 	"strings"
 
+	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
 
@@ -15,14 +16,14 @@ func Files(needRules bool, run Operation) Handler {
 		if err != nil {
 			return 2, err
 		}
-		opts.Directories = map[string]bool{}
+		opts.Kinds = map[string]selection.Kind{}
 		for i, arg := range args {
-			key, err := Path(p.Root, arg)
+			key, err := selection.Path(p.Root, p.Scope, arg)
 			if err != nil {
 				return 2, err
 			}
 			if strings.HasSuffix(arg, "/") {
-				opts.Directories[key] = true
+				opts.Kinds[key] = selection.Directory
 			}
 			args[i] = key
 		}
@@ -57,6 +58,9 @@ func write(p *worktree.Tree, projectFiles bool, run func(stop func() bool) (int,
 	defer lock.Close()
 	if projectFiles {
 		err = commitIdentity(p, true)
+		if err == nil {
+			err = p.Storage.CheckHistory()
+		}
 	} else {
 		err = p.Storage.Reload()
 		if err == nil {

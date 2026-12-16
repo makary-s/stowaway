@@ -21,10 +21,10 @@ is immediately visible in every other worktree that shares it.
 
 ## Install
 
-**Upgrading from the previous storage format?** Back up your data and run
-`stowaway drop --keep` with the previous CLI in each linked working copy
-before upgrading. Move the old data directory aside, then share your files
-again from one copy using the [new layout](docs/storage.md#where-files-live).
+**Upgrading an existing store?** This CLI only supports the new `v2` layout.
+It cannot migrate old stores or reconnect old links automatically. Follow
+the [upgrade steps](docs/storage.md#upgrade-an-existing-store) with your
+previous CLI before installing this version.
 
 On macOS or Linux (arm64 or amd64), install or update the CLI with
 
@@ -136,7 +136,9 @@ the file. Run `stowaway` to bring it back.
 
 To keep a local copy here and **delete the shared version**, run
 `stowaway drop .env --keep --forget`. This breaks links in other worktrees.
-Use `stowaway .env --prune` in each affected worktree to [remove the broken link](docs/recovery.md).
+Sharing the same path again reconnects those links, even if a folder replaces
+the file. To prevent that, [remove the broken link](docs/recovery.md)
+with `stowaway .env --prune` in each affected worktree before sharing it again.
 
 ## Integrations
 

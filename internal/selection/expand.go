@@ -4,12 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/bmatcuk/doublestar/v4"
 
 	"stowaway/internal/filesystem"
 )
@@ -19,117 +16,158 @@ type ExpansionError struct {
 	Err      error
 }
 
-// Expand evaluates every argument before the writer lock is acquired.
-// Results are project-relative and sorted even for overlapping patterns.
-func Expand(policy filesystem.PathPolicy, root, cwd string, shared, args []string, includeStored bool, storedDirs []string, directories map[string]bool) (keys []string, problems []ExpansionError) {
-	prefix, err := filepath.Rel(root, cwd)
-	if err != nil || !filepath.IsLocal(prefix) {
-		return nil, []ExpansionError{{cwd, errors.New("Current directory is outside the project")}}
-	}
-	// Only independent snapshots participate in storage globs. A shared
-	// directory contributes its own key, never the files below it.
-	stored := make(map[string]bool, len(shared))
-	for _, key := range shared {
-		if rel, err := filepath.Rel(prefix, key); err == nil && filepath.IsLocal(rel) {
-			_, stored[rel] = slices.BinarySearch(storedDirs, key)
-		}
-	}
-	selected := map[string]bool{}
-	for _, arg := range args {
-		directory := strings.HasSuffix(arg, "/")
-		if err := policy.Check(prefix); err != nil {
-			problems = append(problems, ExpansionError{arg, err})
-			continue
-		}
-		matches, err := expandOne(policy, cwd, arg, includeStored, stored)
-		if err != nil {
-			problems = append(problems, ExpansionError{arg, err})
-			continue
-		}
-		for _, local := range matches {
-			key := filepath.Join(prefix, local)
-			selected[key] = true
-			if directory {
-				directories[key] = true
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(selected)), problems
+// Candidate pairs a project-relative key with its selected kind.
+type Candidate struct {
+	Path string
+	Kind Kind
 }
 
-func expandOne(policy filesystem.PathPolicy, cwd, arg string, includeStored bool, stored map[string]bool) ([]string, error) {
-	directory := strings.HasSuffix(arg, "/")
+// Selector resolves arguments relative to Scope. Known contains independent
+// keys only. A shared directory never supplies its children to a glob.
+type Selector struct {
+	Root, Scope string
+	Known       map[string]Kind
+	// Shared directories outside Known (other stores and scope ancestors)
+	// also block descent, but cannot supply --use-shared matches.
+	Boundaries map[string]bool
+	// If set, glob selection is limited to these confirmed broken links.
+	// Their last known kinds come from storage, never from os.Stat.
+	Prunable map[string]Kind
+}
+
+// Path normalizes one argument without interpreting glob characters.
+func Path(root, scope, arg string) (string, error) {
+	if arg == "" {
+		return "", errors.New("Expected a file path.")
+	}
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
 		var err error
-		local, err = filepath.Rel(cwd, local)
+		local, err = filepath.Rel(filepath.Join(root, scope), local)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 	}
 	if !filepath.IsLocal(local) || local == "." || strings.ContainsRune(arg, 0) {
-		return nil, errors.New("choose a file under this directory or retry from the file’s directory")
+		return "", errors.New("Choose a file under the current directory or retry from the file’s directory.")
 	}
-	if err := policy.Check(local); err != nil {
-		return nil, err
+	key := filepath.Join(scope, local)
+	if !filepath.IsLocal(key) {
+		return "", errors.New("Expected a file inside the project.")
 	}
-	wildcard := strings.ContainsAny(local, "*?[")
-	if wildcard && slices.Contains(strings.Split(arg, "/"), "..") {
+	return key, nil
+}
+
+func (s Selector) relative(key string) (string, bool) {
+	if s.Scope == "" {
+		return key, true
+	}
+	return strings.CutPrefix(key, s.Scope+"/")
+}
+
+// An exact name wins before checking its kind or parsing glob syntax.
+// Missing exact paths are left for the command to explain or restore.
+func (s Selector) resolve(arg, key string, literal bool) (*pattern, error) {
+	if literal || !HasGlob(arg) {
+		return nil, nil
+	}
+	if slices.Contains(strings.Split(arg, "/"), "..") {
 		return nil, errors.New("parent traversal in glob")
 	}
-	// Prefer an exact local or stored path before expanding a glob.
-	parts := strings.Split(local, "/")
-	path := cwd
-	for i, part := range parts {
-		path = filepath.Join(path, part)
-		entry, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		if i == len(parts)-1 {
-			if directory {
-				target, e := os.Stat(path)
-				if entry.Mode()&os.ModeSymlink != 0 && os.IsNotExist(e) {
-					// A broken link can still be checked against the directory record by --prune.
-					return []string{local}, nil
-				}
-				if e != nil {
-					return nil, e
-				}
-				if !target.IsDir() {
-					return nil, fmt.Errorf("Expected a directory: %s", path)
-				}
-			}
-			return []string{local}, nil
-		}
-		if !entry.IsDir() {
-			if !wildcard {
-				return []string{local}, nil
-			}
-			return nil, fmt.Errorf("expected a directory: %s", path)
-		}
+	local, _ := s.relative(key)
+	if !HasGlob(local) || s.Known[key] != 0 {
+		return nil, nil
 	}
-	if tree, ok := stored[local]; !wildcard || ok && (tree || !directory) {
-		return []string{local}, nil
-	}
-
-	matches, err := glob(policy, cwd, "", parts, nil, directory)
+	path, err := filesystem.CheckedPath(s.Root, key, false)
 	if err != nil {
 		return nil, err
 	}
-	if includeStored {
-		for rel, tree := range stored {
-			if tree != directory || strings.Count("/"+local, "/.") != strings.Count("/"+rel, "/.") {
-				continue
+	if info, err := filesystem.Entry(path); err != nil || info != nil {
+		return nil, err
+	}
+	kind := File
+	if strings.HasSuffix(arg, "/") {
+		kind = Directory
+	}
+	return compile(local, kind, false)
+}
+
+func (s Selector) inventory(p *pattern, kind Kind, entries map[string]Kind) []Candidate {
+	var matches []Candidate
+	for key, actual := range entries {
+		if local, ok := s.relative(key); ok && actual&kind != 0 && p.matches(local) {
+			matches = append(matches, Candidate{key, actual})
+		}
+	}
+	return matches
+}
+
+// Expand evaluates the entire batch before locking. Results are sorted and
+// unique. Stored names disambiguate exact paths even for local-only globs.
+func (s Selector) Expand(policy filesystem.PathPolicy, args []string, literal, includeStored bool) ([]Candidate, []ExpansionError) {
+	selected := map[string]Kind{}
+	var problems []ExpansionError
+	for _, arg := range args {
+		matches, err := s.expandOne(policy, arg, literal, includeStored)
+		if err != nil {
+			problems = append(problems, ExpansionError{arg, err})
+			continue
+		}
+		for _, match := range matches {
+			if prev, ok := selected[match.Path]; ok {
+				match.Kind &= prev
+				if match.Kind == 0 && prev != 0 {
+					problems = append(problems, ExpansionError{arg, fmt.Errorf("Selected %q as both a file and a directory", match.Path)})
+				}
 			}
-			if ok, err := doublestar.Match(local, rel); err != nil {
-				return nil, err
-			} else if ok {
-				matches = append(matches, rel)
-			}
+			selected[match.Path] = match.Kind
+		}
+	}
+	var result []Candidate
+	for _, key := range slices.Sorted(maps.Keys(selected)) {
+		if selected[key] != 0 {
+			result = append(result, Candidate{key, selected[key]})
+		}
+	}
+	return result, problems
+}
+
+func (s Selector) expandOne(policy filesystem.PathPolicy, arg string, literal, includeStored bool) ([]Candidate, error) {
+	key, err := Path(s.Root, s.Scope, arg)
+	if err != nil {
+		return nil, err
+	}
+	if !literal {
+		if err := policy.Check(key); err != nil {
+			return nil, err
+		}
+	}
+	p, err := s.resolve(arg, key, literal)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		kind := Any
+		if strings.HasSuffix(arg, "/") {
+			kind = Directory
+		}
+		return []Candidate{{key, kind}}, nil
+	}
+
+	var matches []Candidate
+	if s.Prunable != nil {
+		matches = s.inventory(p, p.kind, s.Prunable)
+	} else {
+		tree := walker{root: s.Root, policy: policy}
+		if includeStored {
+			tree.shared = func(dir string) bool { return s.Known[dir] == Directory || s.Boundaries[dir] }
+		}
+		if err := tree.walk(s.Scope, "", patterns{p}); err != nil {
+			return nil, err
+		}
+		matches = tree.found
+		if includeStored {
+			matches = append(matches, s.inventory(p, p.kind, s.Known)...)
 		}
 	}
 	if len(matches) == 0 {
@@ -138,203 +176,70 @@ func expandOne(policy filesystem.PathPolicy, cwd, arg string, includeStored bool
 	return matches, nil
 }
 
-// Validate configured patterns before init offers any integrations.
-func ValidatePatterns(patterns []string) error {
-	for _, raw := range patterns {
-		pattern := strings.TrimSuffix(raw, "/")
-		if filesystem.ValidKey(pattern) != nil || !doublestar.ValidatePattern(pattern) {
-			return fmt.Errorf("invalid pattern %q in default_links. Use a project-relative path or glob", pattern)
-		}
+// Inspect expands globs and directory prefixes over known keys. Unknown
+// explicit paths are retained for status and diff to explain.
+func (s Selector) Inspect(args []string, literal bool) (keys []string, explicit map[string]bool, err error) {
+	if len(args) == 0 {
+		args, literal = []string{"."}, false
 	}
-	return nil
-}
-
-// Configured scans the current subtree once for recursive filename rules.
-// More specific patterns keep the usual glob traversal and its prefix pruning.
-func Configured(policy filesystem.PathPolicy, root, scope string, patterns []string, ignore Ignore) ([]string, error) {
-	if err := ValidatePatterns(patterns); err != nil {
-		return nil, err
-	}
-	if policy.Check(scope) != nil {
-		return nil, nil
-	}
-	var matches, wildcards []string
-	names := map[string]bool{}
-	for _, pattern := range patterns {
-		pattern, directory := strings.CutSuffix(pattern, "/")
-		name, recursive := strings.CutPrefix(pattern, "**/")
-		if recursive && !directory && !strings.Contains(name, "/") {
-			if strings.ContainsAny(name, "*?[") {
-				wildcards = append(wildcards, name)
-			} else {
-				names[name] = true
+	selected := map[string]bool{}
+	explicit = map[string]bool{}
+	for _, arg := range args {
+		if !literal && arg != "" && filepath.Clean(arg) == "." {
+			if HasGlob(arg) {
+				return nil, nil, errors.New("parent traversal in glob")
+			}
+			for key := range s.Known {
+				if _, ok := s.relative(key); ok {
+					selected[key] = true
+				}
 			}
 			continue
 		}
-		paths, err := glob(policy, root, scope, strings.Split(pattern, "/"), ignore, directory)
+		key, err := Path(s.Root, s.Scope, arg)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		matches = append(matches, paths...)
-	}
-	if len(names)+len(wildcards) == 0 || strings.Contains("/"+scope, "/.") {
-		return matches, nil
-	}
-	base := filepath.Join(root, scope)
-	err := filepath.WalkDir(base, func(path string, entry os.DirEntry, err error) error {
+		p, err := s.resolve(arg, key, literal)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		name := entry.Name()
-		if path != base && policy.Protects(name) {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			if path != base && name[0] == '.' {
-				return filepath.SkipDir
-			}
-			if path == root {
-				return nil
-			}
-			key, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			skip, err := ignore(key + "/")
-			if err != nil {
-				return err
-			}
-			if skip {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !names[name] && !slices.ContainsFunc(wildcards, func(pattern string) bool {
-			if name[0] == '.' && pattern[0] != '.' {
-				return false
-			}
-			ok, _ := doublestar.Match(pattern, name)
-			return ok
-		}) {
-			return nil
-		}
-		key, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		matches = append(matches, key)
-		return nil
-	})
-	return matches, err
-}
-
-func glob(policy filesystem.PathPolicy, cwd, scope string, parts []string, ignore Ignore, directories bool) ([]string, error) {
-	type state struct {
-		dir   string
-		index int
-	}
-	visited := map[state]bool{}
-	var matches []string
-	var walk func(string, int) error
-	walk = func(dir string, index int) error {
-		key := state{dir, index}
-		if visited[key] {
-			return nil
-		}
-		visited[key] = true
-		segment := parts[index]
-		wildcard := strings.ContainsAny(segment, "*?[")
-		last := index == len(parts)-1
-		recursive := segment == "**"
-		if recursive && !last {
-			if err := walk(dir, index+1); err != nil {
-				return err
-			}
-		}
-		names := []string{segment}
-		if scope != "" && (dir == "" || strings.HasPrefix(scope, dir+"/")) {
-			remaining := strings.TrimPrefix(scope, dir)
-			name, _, _ := strings.Cut(strings.TrimPrefix(remaining, "/"), "/")
-			ok, err := doublestar.Match(segment, name)
-			if err != nil || !ok || (name[0] == '.' && segment[0] != '.') {
-				return err
-			}
-			names = []string{name}
-		} else if wildcard {
-			entries, err := os.ReadDir(filepath.Join(cwd, dir))
-			if err != nil {
-				return err
-			}
-			names = nil
-			for _, entry := range entries {
-				if recursive && !last && !entry.IsDir() {
-					continue
+		if p != nil {
+			matches := s.inventory(p, Any, s.Known)
+			if len(matches) > 0 {
+				for _, match := range matches {
+					selected[match.Path] = true
 				}
-				name := entry.Name()
-				if name[0] == '.' && segment[0] != '.' {
-					continue
-				}
-				ok, err := doublestar.Match(segment, name)
-				if err != nil {
-					return err
-				}
-				if ok {
-					names = append(names, name)
-				}
-			}
-		}
-		for _, name := range names {
-			next := filepath.Join(dir, name)
-			if policy.Protects(name) {
-				if ignore != nil {
-					continue
-				}
-				return policy.Check(next)
-			}
-			info, err := os.Lstat(filepath.Join(cwd, next))
-			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			if err != nil {
-				return err
-			}
-			if last && directories && info.IsDir() && (scope == "" || strings.HasPrefix(next, scope+"/")) {
-				matches = append(matches, next+"/")
-			}
-			if info.IsDir() && (recursive || !last) {
-				// Automatic discovery may enter an ignored directory only by name.
-				if ignore != nil && wildcard {
-					skip, err := ignore(next + "/")
-					if err != nil {
-						return err
-					}
-					if skip {
-						continue
-					}
-				}
-				j := index + 1
-				if recursive {
-					j = index
-				}
-				if err := walk(next, j); err != nil {
-					return err
-				}
-			} else if last && !directories && !info.IsDir() {
-				if info.Mode()&os.ModeSymlink != 0 {
-					if target, e := os.Stat(filepath.Join(cwd, next)); e == nil && target.IsDir() {
-						continue
-					}
-				}
-				matches = append(matches, next)
+			// Brackets can be literal parts of a missing path.
+			local, _ := s.relative(key)
+			if strings.ContainsAny(local, "*?") {
+				return nil, nil, fmt.Errorf("No known files match %q. Check the pattern and include leading dots explicitly.", arg)
 			}
 		}
-		return nil
+		if !literal && s.Known[key] == 0 {
+			path, err := filesystem.CheckedPath(s.Root, key, false)
+			if err != nil {
+				return nil, nil, err
+			}
+			info, err := filesystem.Entry(path)
+			if err != nil {
+				return nil, nil, err
+			}
+			if info == nil || info.IsDir() {
+				found := false
+				for name := range s.Known {
+					if strings.HasPrefix(name, key+"/") {
+						selected[name], found = true, true
+					}
+				}
+				if found {
+					continue
+				}
+			}
+		}
+		selected[key], explicit[key] = true, true
 	}
-	if err := walk("", 0); err != nil {
-		return nil, err
-	}
-	return matches, nil
+	return slices.Sorted(maps.Keys(selected)), explicit, nil
 }

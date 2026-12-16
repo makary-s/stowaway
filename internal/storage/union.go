@@ -38,7 +38,7 @@ func (p *Catalog) loadUnion() error {
 	decoder := json.NewDecoder(f)
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&j) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
-		storeName(j.Project) != nil || p.names[j.Store] == "" || filesystem.ValidKey(j.Key) != nil ||
+		storeName(j.Project) != nil || p.names[j.Store] == "" || validEntryKey(j.Key) != nil ||
 		!filepath.IsAbs(j.Work) || filepath.Clean(j.Work) != j.Work ||
 		len(j.Files) == 0 || !slices.IsSorted(j.Files) || len(j.Local) != 64 || len(j.Shared) != 64 || len(j.Result) != 64 {
 		return fmt.Errorf("invalid directory merge journal %s", path)
@@ -48,7 +48,7 @@ func (p *Catalog) loadUnion() error {
 }
 
 func (p *Catalog) UnionPending() bool {
-	return p.union != nil && slices.Contains(p.ProjectIDs(), p.union.Project)
+	return p.forget != nil && slices.Contains(p.ProjectIDs(), p.forget.Project) || p.union != nil && slices.Contains(p.ProjectIDs(), p.union.Project)
 }
 
 func (p *Catalog) CheckProjectUnion() error {
@@ -59,6 +59,9 @@ func (p *Catalog) CheckProjectUnion() error {
 }
 
 func (p *Catalog) CheckUnion() error {
+	if p.forget != nil {
+		return fmt.Errorf("unfinished --forget for %s. Run stowaway in that project to resume", p.forget.Key)
+	}
 	if p.union == nil {
 		return nil
 	}
@@ -76,7 +79,13 @@ func (p *Catalog) unionWriter(j unionJournal) filesystem.UnionJournal {
 			p.union = &next
 			return nil
 		},
-		Commit: p.clearUnion,
+		Publish: func(from, to string) error { return moveSlot(p.directory, from, to) },
+		Commit: func() error {
+			if err := clearForgotten(filepath.Join(p.directory, j.Store, j.Project), j.Key); err != nil {
+				return err
+			}
+			return p.clearUnion()
+		},
 	}
 }
 
@@ -97,6 +106,12 @@ func (p *Catalog) ResumeUnion(root string, policy filesystem.PathPolicy, check f
 		return nil
 	}
 
+	if err := p.CheckHistory(); err != nil {
+		return err
+	}
+	if p.forget != nil {
+		return p.resumeForget(policy)
+	}
 	work, err := filesystem.CheckedPath(root, j.Key, false)
 	if err != nil {
 		return err
@@ -108,18 +123,18 @@ func (p *Catalog) ResumeUnion(root string, policy filesystem.PathPolicy, check f
 		return err
 	}
 	project := filepath.Join(p.directory, j.Store, j.Project)
-	content := directoryContent(project, j.Key)
+	content := entryContent(project, j.Key)
 	if err := filesystem.CheckDirectories(p.directory, filepath.Dir(content)); err != nil {
 		return err
 	}
-	if e, err := readEntry(filepath.Dir(content), j.Key); err != nil {
+	if e, err := readEntry(filepath.Dir(content), j.Key); err != nil && !os.IsNotExist(err) {
 		return err
 	} else if e.file || e.redirect {
 		return fmt.Errorf("unexpected file at %s", j.Key)
 	}
 	files := make(map[string]string)
 	for _, rel := range j.Files {
-		if filesystem.ValidKey(rel) != nil || files[rel] != "" {
+		if validEntryKey(rel) != nil || files[rel] != "" {
 			return fmt.Errorf("invalid merge file %q", rel)
 		}
 		key := filepath.Join(j.Key, rel)
@@ -130,7 +145,7 @@ func (p *Catalog) ResumeUnion(root string, policy filesystem.PathPolicy, check f
 		if _, err := readEntry(slot, key); err != nil {
 			return err
 		}
-		files[rel] = fileContent(project, key)
+		files[rel] = entryContent(project, key)
 	}
 	if !filesystem.PointsTo(work, content) {
 		if err := check(j.Key, j.Forced); err != nil {

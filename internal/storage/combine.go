@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -44,7 +42,7 @@ func (p *Catalog) MergeFiles(store, key string) (map[string]string, error) {
 			if e.dir || name != store {
 				return nil, fmt.Errorf("Cannot combine %s with an independent entry in %s: %s", key, name, e.key)
 			}
-			files[rel] = fileContent(p.projectRoot(p.ids[name]), e.key)
+			files[rel] = entryContent(p.projectRoot(p.ids[name]), e.key)
 		}
 	}
 	if len(files) == 0 {
@@ -58,7 +56,7 @@ func (p *Catalog) MergeDirectory(store, key, work, snap string, policy filesyste
 		return err
 	}
 	id := p.ids[store]
-	if id == "" || snap != fileContent(p.projectRoot(id), key) {
+	if id == "" || snap != entryContent(p.projectRoot(id), key) {
 		return fmt.Errorf("Shared path changed for %s", key)
 	}
 	files, err := p.MergeFiles(store, key)
@@ -71,48 +69,4 @@ func (p *Catalog) MergeDirectory(store, key, work, snap string, policy filesyste
 	}
 	j := unionJournal{Project: p.project, Store: id, Key: key, Work: work, Forced: forced, Files: slices.Sorted(maps.Keys(files))}
 	return policy.ApplyUnion(work, files, content, p.meta, plan, p.unionWriter(j))
-}
-
-func (p *Catalog) ForgetDirectory(store, key, snap, version string, policy filesystem.PathPolicy) (err error) {
-	root := p.projectRoot(p.ids[store])
-	items, err := p.entries(store)
-	if err != nil {
-		return err
-	}
-	// Remove redirects before forgetting their target. Even an interrupted
-	// forget must leave the catalog readable with no dangling redirects.
-	removed := make(map[string]string)
-	defer func() {
-		if err != nil && !filesystem.TreeCommitted(err) {
-			for path, target := range removed {
-				err = errors.Join(err, os.Symlink(target, path))
-			}
-		}
-	}()
-	for _, e := range items {
-		rel, child := strings.CutPrefix(e.key, key+"/")
-		if !e.redirect || !child {
-			continue
-		}
-		path := fileContent(root, e.key)
-		target, err := filepath.Rel(filepath.Dir(path), filepath.Join(snap, rel))
-		if err != nil {
-			return err
-		}
-		if err := filesystem.Unlink(path, target); err != nil {
-			return err
-		}
-		removed[path] = target
-	}
-	delete(p.entryIndex, store)
-	return policy.ForgetTree(snap, version, false)
-}
-
-func (p *Catalog) ForgetFile(store, snap string, info os.FileInfo, kept string) error {
-	root, err := p.StoreDir(store)
-	if err != nil {
-		return err
-	}
-	delete(p.entryIndex, store)
-	return filesystem.Forget(snap, root, info, kept)
 }

@@ -11,6 +11,7 @@ import (
 	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
+	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
 
@@ -106,7 +107,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 	if err != nil {
 		return none, err
 	}
-	if opts.Directories[key] && !dir {
+	if opts.Kinds[key] == selection.Directory && !dir {
 		return none, errors.New("Expected a shared directory. Remove the trailing / to unlink a file.")
 	}
 	if info == nil || !dir && !info.Mode().IsRegular() {
@@ -167,7 +168,7 @@ func update(p *worktree.Tree, key string, opts execution.Options, bulk bool) (re
 		}
 	}
 	if opts.Forget && !opts.DryRun {
-		if err := p.Storage.ForgetFile(store, snap, info, kept); err != nil {
+		if err := p.Storage.ForgetFile(store, key, snap, info, kept); err != nil {
 			return none, fmt.Errorf("%s. Could not forget the shared file: %w", r.localOutcome(), err)
 		}
 	}

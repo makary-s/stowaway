@@ -10,6 +10,7 @@ import (
 	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/project"
+	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
 
@@ -107,6 +108,7 @@ type fileState struct {
 	stored, ignored  bool
 	trackedBy        string
 	otherStore, tree bool
+	unknownKind      bool
 }
 
 type fileStatus struct {
@@ -174,9 +176,14 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			kind = unknown
 		}
 	}
-	ignored, err := p.Ignored(key)
-	if err != nil {
-		return fileStatus{}, err
+	// A broken parent can block a stored child. Report the child's error
+	// without looking for ignore files through the link or hiding the parent.
+	ignored := false
+	if inspectErr == nil {
+		ignored, err = p.Ignored(key)
+		if err != nil {
+			return fileStatus{}, err
+		}
 	}
 	owner := store
 	if kind == brokenLink && inv.broken[key] != "" {
@@ -204,14 +211,15 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 		}
 		tree = tree || sharedDir
 	}
+	unknownKind := false
 	if kind == obsoleteLink {
-		if wasDir, e := p.BrokenDirectory(key); e != nil {
+		if was, e := p.BrokenKind(owner, key); e != nil {
 			return fileStatus{}, e
-		} else if wasDir {
-			tree = true
+		} else {
+			tree, unknownKind = was == selection.Directory, was == 0
 		}
 	}
-	if tree && kind != obsoleteLink {
+	if inspectErr == nil && tree && kind != obsoleteLink {
 		switch err := p.CheckDirectoryIgnore(key); err {
 		case project.ErrDirectoryNotIgnored, project.ErrLinkNotIgnored:
 			ignored = false
@@ -228,16 +236,16 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			trackedBy = p.VCSName
 		}
 		if tree {
-			inspectErr = errors.Join(inspectErr, p.CheckStoredTree(owner, key))
+			inspectErr = errors.Join(inspectErr, p.CheckStoredTree(owner, key, true))
 		}
 	} else if inspectErr == nil {
 		if tree && kind != obsoleteLink {
 			inspectErr = p.CheckDirectoryUntracked(key)
 			if inspectErr == nil && kind == regularFile {
-				inspectErr = p.Paths.CheckTree(path)
+				inspectErr = p.Paths.CheckTree(path, true)
 			}
 			if inspectErr == nil && stored {
-				inspectErr = p.CheckStoredTree(owner, key)
+				inspectErr = p.CheckStoredTree(owner, key, kind != missing)
 			}
 		} else if !ignored || kind == obsoleteLink {
 			inspectErr = p.CheckFileUntracked(key)
@@ -251,7 +259,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 			} else {
 				inspectErr = p.CheckTarget(source)
 				if inspectErr == nil && tree {
-					inspectErr = p.Paths.CheckTree(source)
+					inspectErr = p.Paths.CheckTree(source, true)
 				}
 			}
 		}
@@ -262,7 +270,7 @@ func (inv *inventory) inspect(p *worktree.Tree, key string) (fileStatus, error) 
 	return fileStatus{
 		fileState: fileState{
 			kind: kind, owner: owner, stored: stored, ignored: ignored, trackedBy: trackedBy,
-			otherStore: otherStore, tree: tree,
+			otherStore: otherStore, tree: tree, unknownKind: unknownKind,
 		},
 		key: key, target: target, inspectErr: inspectErr, candidates: stores,
 	}, nil

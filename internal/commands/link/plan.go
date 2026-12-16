@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -21,7 +22,6 @@ var (
 type plan struct {
 	key, work, snap, source, link, action string
 	tree, allowLinks, ignoreBypassed      bool
-	fileDirection                         string
 	localVersion, sharedVersion           string
 	union                                 filesystem.TreeUnion
 }
@@ -57,26 +57,7 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 		return plan, errors.New("Choose an existing local directory to merge.")
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		if dir, e := p.Storage.IsDirectory(store, key); e != nil {
-			return plan, e
-		} else if dir {
-			plan.action, plan.tree = "restore", true
-			if err := plan.checkDirectory(p, opts.Force); err != nil {
-				return plan, err
-			}
-			plan.sharedVersion, err = p.Paths.TreeVersion(plan.snap, false)
-			return plan, err
-		}
-		if err := p.CheckFile(key); err != nil {
-			return plan, err
-		}
-		if err := filesystem.RequireFile(plan.snap); errors.Is(err, os.ErrNotExist) {
-			return plan, errMissingFile
-		} else if err != nil {
-			return plan, err
-		}
-		plan.action = "restore"
-		return plan, nil
+		return plan.restoreMissing(p, store, opts.Force)
 	}
 	if err != nil {
 		return plan, err
@@ -116,6 +97,9 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 		if err != nil {
 			return plan, fmt.Errorf("Cannot resolve the external link. Check its target and permissions: %w", err)
 		}
+		if strings.HasPrefix(opts.Expect, "import:") && execution.ImportVersion(plan.link, plan.source) != opts.Expect {
+			return plan, execution.ErrStale
+		}
 		if err := p.CheckTarget(plan.source); err != nil {
 			return plan, err
 		}
@@ -139,7 +123,6 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 	if err = unix.Access(plan.source, unix.R_OK); err != nil {
 		return plan, err
 	}
-	plan.fileDirection = opts.Mode
 	if shared, err := filesystem.Entry(plan.snap); err != nil {
 		return plan, err
 	} else if shared != nil {
@@ -148,13 +131,37 @@ func inspect(p *worktree.Tree, store, key string, opts execution.Options) (plan,
 			return plan, err
 		}
 		plan.action = "overwrite"
-		if same && (opts.Mode != "use-local" || info.Mode().Perm() == shared.Mode().Perm()) {
+		if same {
 			plan.action = "preserve"
 		}
 	} else if err := p.Storage.CheckFile(store, key); err != nil {
 		return plan, err
 	}
 	return plan, nil
+}
+
+func (a plan) restoreMissing(p *worktree.Tree, store string, force bool) (plan, error) {
+	if dir, e := p.Storage.IsDirectory(store, a.key); e != nil {
+		return a, e
+	} else if dir {
+		a.action, a.tree = "restore", true
+		if err := a.checkDirectory(p, force); err != nil {
+			return a, err
+		}
+		var err error
+		a.sharedVersion, err = p.Paths.TreeVersion(a.snap, false)
+		return a, err
+	}
+	if err := p.CheckFile(a.key); err != nil {
+		return a, err
+	}
+	if err := filesystem.RequireFile(a.snap); errors.Is(err, os.ErrNotExist) {
+		return a, errMissingFile
+	} else if err != nil {
+		return a, err
+	}
+	a.action = "restore"
+	return a, nil
 }
 
 // An import must not replace its own source, even via another selected link.
@@ -211,16 +218,6 @@ func (a plan) matches(candidate, snap string) bool {
 			return false
 		}
 		candidate = resolved
-	}
-	if a.fileDirection == "use-local" {
-		local, err := os.Lstat(candidate)
-		if err != nil {
-			return false
-		}
-		shared, err := os.Lstat(snap)
-		if err != nil || local.Mode().Perm() != shared.Mode().Perm() {
-			return false
-		}
 	}
 	same, err := filesystem.Identical(candidate, snap)
 	return err == nil && same

@@ -43,9 +43,9 @@ def exercise(base):
     (local / ".env").write_text("before move")
     run(local, binary, ".env")
     target = (local / ".env").readlink()
-    project = target.parents[2]
+    project = target.parents[4]
     assert project.parent == data / "default" and project.name.startswith("git%2Fproject%2F")
-    assert target == project / "entries/／.env/file"
+    assert target == project / "v2/entries/.env/.stowaway/.env"
     assert status(local)["files"][0]["type"] == "linked"
     local_id = repository_id(local)
     moved = local.rename(base / "moved")
@@ -79,7 +79,7 @@ def exercise(base):
         key = root.name + ".private"
         (root / key).write_text(root.name)
         run(root, binary, ".env", ".shared/", key)
-        assert (root / ".shared").readlink() == (root / ".env").readlink().parents[1] / "／.shared/directory"
+        assert (root / ".shared").readlink() == (root / ".env").readlink().parents[2] / ".shared/.stowaway/.shared"
     untouched = repo("untouched", address)
     run(untouched, binary)
     links = {root / key: (root / key).readlink() for root in (a, b, untouched) for key in (".env", ".shared")}

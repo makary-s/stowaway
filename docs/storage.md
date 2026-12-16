@@ -14,9 +14,11 @@ stowaway storage switch experiment
 stowaway status
 ```
 
-Cloning copies the store and leaves links in place. Switching redirects existing
-managed links under the current directory. Run `stowaway`
-to restore additional files. To switch back, run `stowaway storage switch default`.
+Cloning copies active files and whole folders across projects. The original
+links stay in place. The clone starts without forgotten paths or redirects
+for old links. Switching redirects existing managed links under the current
+directory. Run `stowaway` to restore additional files. To switch back, run
+`stowaway storage switch default`.
 
 If another worktree combined individual files into a shared directory with
 `--merge`, existing file links still share edits. `status` lists those links.
@@ -78,32 +80,51 @@ both versions, resolve the differences and preview again before retrying.
 
 The default data directory is `$XDG_DATA_HOME/stowaway` or
 `~/.local/share/stowaway`. Keep it outside working copies.
-Stores live directly in the configured data directory.
-`stowaway status` shows the physical store path. Each project ID occupies one
-encoded path component. Each project-relative path gets its own folder under
-`entries/`. Inside it, `path` holds the original path. Working links point to
-`file` for an individual file or `directory/` for a whole tree.
+`stowaway status` shows the physical store path. Each project has its own
+`v2/` directory in that store. Under `v2/entries/`, follow the project's
+relative path, open the hidden `.stowaway/` directory and look for the
+original name. Working links point directly to that file or folder.
 
 ```text
-entries/
-  ／.env/
-    path
-    file
-  services／api／.vscode/
-    path
-    directory/
-      settings.json
+<store>/<project-id>/v2/
+  entries/
+    .env/
+      .stowaway/
+        .env
+    services/
+      api/
+        .vscode/
+          .stowaway/
+            .vscode/
+              settings.json
+  forgotten.json
 ```
 
-After `--merge`, each formerly independent `file` becomes a relative symlink
-to its location in the shared tree. This keeps individual links in other
-working copies connected.
+The object inside `.stowaway/` determines whether a path shares one file or
+an entire folder. After `--merge`, each formerly independent file has a
+relative symlink to its location in the merged tree. This keeps individual
+links in other working copies connected.
 
-`services/api/.vscode` becomes `services／api／.vscode`. Paths starting with a
-dot get a leading `／` so Finder shows them, as in `／.claude／commands`.
-A literal `／` becomes `%EF%BC%8F` and a literal `%` becomes `%25`.
-Names over 255 bytes keep a readable prefix followed by `%~` and a short
-hash.
+When you [forget a path](recovery.md#forget-a-shared-file-or-directory),
+Stowaway removes its entire `.stowaway/` directory and records the last
+known type in `v2/forgotten.json`. This lets `status` and `--prune` find
+broken links without scanning the working copy. A project with no forgotten
+paths may have no history file. The history has its own format version.
+
+```json
+{
+  "version": 1,
+  "entries": {
+    "services/api/.env": "file",
+    "config": "directory",
+    "local.settings": "unknown"
+  }
+}
+```
+
+Pruning a link in one working copy keeps the record for other copies.
+Sharing that exact path again clears the record. If an interruption leaves
+both a live object and a history record, the live object takes precedence.
 
 Stowaway recognizes the initial `default` store and
 stores registered in `.stowaway/state.json`. Use `storage create` or
@@ -114,5 +135,27 @@ origin hashes and the aliases that keep old links working. Include the
 entire data directory when you back up your shared files.
 
 See [recovery](recovery.md) if a switch or project merge was interrupted.
+
+## Upgrade an existing store
+
+The CLI only reads the `v2` layout. Older stores and link targets require
+a manual transition. Keep your previous CLI available until you finish.
+
+1. Pause edits and back up the entire data directory, including hidden files.
+   Use the previous CLI to check `stowaway storage` and `stowaway status` in
+   each project. Record which stores and paths you use. Check your backup
+   for files that are no longer linked anywhere.
+2. With the previous CLI, run `stowaway drop --keep` at the root of each
+   linked working copy. Check that the private copies are complete. Include
+   other clones and mounts before moving the old store. Resolve any
+   [broken links](recovery.md) with the previous CLI.
+3. Move the old data directory aside and install the new CLI. Recreate
+   named stores as needed. For each project and store, share the chosen
+   versions from a working copy. For example, run `stowaway .env .vscode/`
+   for the default store. Recover any unlinked files from the backup first.
+4. In other copies, run `stowaway status`. Run `stowaway` to restore missing
+   paths. The private copies from step 2 stay local until you explicitly
+   [reconnect them](files.md#choosing-a-version). Verify each store and
+   working copy before retiring the backup.
 
 [Back to Stowaway](../README.md)

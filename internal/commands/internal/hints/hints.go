@@ -6,6 +6,7 @@ import (
 
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/commands/internal/output"
+	"stowaway/internal/selection"
 )
 
 func PathArg(value string) string {
@@ -71,7 +72,7 @@ func Local(path, store string) string {
 	if path == "" {
 		return "Local files stay private. Compare versions before choosing a file (may show secrets)\nstowaway diff" + suffix
 	}
-	if strings.ContainsAny(path, "*?[") {
+	if selection.HasGlob(path) {
 		suffix += " --literal"
 	}
 	share := "stowaway" + suffix

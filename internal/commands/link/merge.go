@@ -12,6 +12,7 @@ import (
 	"stowaway/internal/commands/internal/hints"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/project"
+	"stowaway/internal/selection"
 	"stowaway/internal/storage"
 	"stowaway/internal/worktree"
 )
@@ -58,7 +59,7 @@ func mergeHint(p *worktree.Tree, key, store string, opts execution.Options, caus
 	if opts.Storage != "" {
 		flags += " -s " + output.Arg(store)
 	}
-	if strings.ContainsAny(path, "*?[") {
+	if selection.HasGlob(path) {
 		flags += " --literal"
 	}
 	fmt.Fprintf(&msg, "To combine them into one shared directory, run\nstowaway%s %s", flags, hints.PathArg(path))

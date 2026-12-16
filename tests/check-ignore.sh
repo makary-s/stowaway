@@ -12,7 +12,7 @@ cat > "$XDG_CONFIG_HOME/stowaway/stowaway.yaml" <<'YAML'
 ignore:
   files: [".gitignore", ".localignore"]
 YAML
-printf '%s\n' '*.env' 'blocked/' 'services/*/deep/' > "$repo/.gitignore"
+printf '%s\n' '*.env' '/cfg[!0]x.conf' 'blocked/' 'services/*/deep/' > "$repo/.gitignore"
 printf '%s\n' '!deep/' '!allow.env' '/direct' 'build/' '\!literal' '\#literal' 'skip' > "$repo/services/api/.gitignore"
 printf '%s\n' '!ignored-child' > "$repo/blocked/.gitignore"
 printf '%s\n' 'found.env' '!allow.env' '/direct' > "$repo/libs/[app]/.gitignore"
@@ -50,7 +50,7 @@ test ! -L "$repo/services/api/.localignore"
 check . services/api/.localignore no
 check . services/api/allow.env yes
 rm "$repo/services/api/.localignore"
-for key in 'services/api/allow.env' 'services/api/deep/readme' 'services/api/deep/plain.env' \
+for key in 'cfg/x.conf' 'cfgAx.conf' 'services/api/allow.env' 'services/api/deep/readme' 'services/api/deep/plain.env' \
         'services/api/direct' 'services/api/deep/direct' 'services/api/deep/build/file' \
         'services/api/deep/!literal' 'services/api/#literal' 'services/api/skip' \
         'blocked/ignored-child' 'libs/[app]/direct' 'libs/[app]/deep/direct' 'libs/[app]/deep/allow.env' \

@@ -2,9 +2,7 @@ package link
 
 import (
 	"errors"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -34,7 +32,7 @@ func AddFlags(c *cobra.Command) {
 func Validate(args []string, opts execution.Options) error {
 	if opts.Mode == "merge" {
 		if len(args) != 1 || opts.Prune || opts.RestoreOnly || opts.ReplaceSymlinks || opts.Expect != "" ||
-			(!opts.Literal && strings.ContainsAny(args[0], "*?[")) {
+			(!opts.Literal && selection.HasGlob(args[0])) {
 			return errors.New("Use --merge with one exact directory path and no replacement flags.")
 		}
 	}
@@ -43,7 +41,7 @@ func Validate(args []string, opts execution.Options) error {
 			return errors.New("Run --prune separately from --force.")
 		}
 		for _, path := range args {
-			if !opts.Literal && strings.ContainsAny(path, "*?[") {
+			if !opts.Literal && selection.HasGlob(path) {
 				return errors.New("Use exact paths with --force. For a literal name containing glob characters, add --literal.")
 			}
 		}
@@ -79,7 +77,7 @@ func Run(p *worktree.Tree, args []string, opts execution.Options, showIssues boo
 			return 2, err
 		}
 	}
-	opts.Directories = map[string]bool{}
+	opts.Kinds = map[string]selection.Kind{}
 	keys, problems, source, err := selectPaths(p, args, opts)
 	if err != nil {
 		return 2, err
@@ -123,47 +121,55 @@ func Run(p *worktree.Tree, args []string, opts execution.Options, showIssues boo
 }
 
 func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]string, []string, string, error) {
-	if opts.Literal {
-		var keys, problems []string
-		for _, arg := range args {
-			key, err := execution.Path(p.Root, arg)
-			if err != nil {
-				if opts.JSON {
-					opts.Report.Failure(arg, err)
-				}
-				problems = append(problems, arg+": "+err.Error())
-				continue
-			}
-			if strings.HasSuffix(arg, "/") {
-				opts.Directories[key] = true
-			}
-			keys = append(keys, key)
-		}
-		slices.Sort(keys)
-		return slices.Compact(keys), problems, "", nil
-	}
-	// A stored literal such as foo[1].env takes precedence over a glob even
-	// when it has not yet been restored in this working copy.
+	selector := selection.Selector{Root: p.Root, Scope: p.Scope}
 	var source string
-	var err error
-	for _, arg := range args {
-		if strings.ContainsAny(arg, "*?[") {
-			source, err = batch.Store(p, opts.Storage, true)
-			if err != nil {
-				return nil, nil, "", err
-			}
-			break
-		}
-	}
-	var shared []string
-	var directories []string
-	if source != "" {
-		shared, directories, err = p.Storage.KeysWithDirectories(source)
+	if !opts.Literal && slices.ContainsFunc(args, selection.HasGlob) {
+		var err error
+		source, err = batch.Store(p, opts.Storage, true)
 		if err != nil {
 			return nil, nil, "", err
 		}
+		inv, err := p.Storage.Inventory(source)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		selector.Known = make(map[string]selection.Kind, len(inv.Keys))
+		for _, key := range inv.Keys {
+			selector.Known[key] = selection.File
+		}
+		for _, key := range inv.Directories {
+			selector.Known[key] = selection.Directory
+		}
+		if opts.Mode == "use-shared" {
+			selector.Boundaries, err = sharedBoundaries(p, source)
+			if err != nil {
+				return nil, nil, "", err
+			}
+		}
+		if opts.Prune {
+			broken, err := p.BrokenLinks()
+			if err != nil {
+				return nil, nil, "", err
+			}
+			selector.Prunable = make(map[string]selection.Kind, len(broken))
+			for key, owner := range broken {
+				if opts.Storage != "" && owner != source {
+					continue
+				}
+				kind, err := p.BrokenKind(owner, key)
+				if err != nil {
+					return nil, nil, "", err
+				}
+				selector.Prunable[key] = kind
+			}
+		}
 	}
-	keys, failures := selection.Expand(p.Paths, p.Root, filepath.Join(p.Root, p.Scope), shared, args, opts.Mode == "use-shared", directories, opts.Directories)
+	matches, failures := selector.Expand(p.Paths, args, opts.Literal, opts.Mode == "use-shared")
+	keys := make([]string, len(matches))
+	for i, match := range matches {
+		keys[i] = match.Path
+		opts.Kinds[match.Path] = match.Kind
+	}
 	problems := make([]string, 0, len(failures))
 	for _, failure := range failures {
 		problems = append(problems, failure.Argument+": "+failure.Err.Error())
@@ -172,4 +178,44 @@ func selectPaths(p *worktree.Tree, args []string, opts execution.Options) ([]str
 		}
 	}
 	return keys, problems, source, nil
+}
+
+// Directory ownership applies across stores even when drop --keep removed
+// the last link selecting a non-default store. Scoped inventories omit the
+// scope itself and its ancestors.
+func sharedBoundaries(p *worktree.Tree, source string) (map[string]bool, error) {
+	dirs := map[string]bool{}
+	if p.Scope != "" {
+		parent, err := p.Storage.DirectoryOwner(p.Scope)
+		if err != nil {
+			return nil, err
+		}
+		if parent != "" {
+			dirs[p.Scope] = true
+			return dirs, nil
+		}
+	}
+	for _, store := range p.Storage.StoreNames() {
+		if p.Scope != "" {
+			dir, err := p.Storage.IsDirectory(store, p.Scope)
+			if err != nil {
+				return nil, err
+			}
+			if dir {
+				dirs[p.Scope] = true
+				return dirs, nil
+			}
+		}
+		if store == source {
+			continue
+		}
+		inv, err := p.Storage.Inventory(store)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range inv.Directories {
+			dirs[key] = true
+		}
+	}
+	return dirs, nil
 }

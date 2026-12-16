@@ -115,10 +115,12 @@ func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inve
 		}
 		return state
 	}
-	dirs := 0
+	dirs, untyped := 0, 0
 	for i, s := range files {
 		if s.tree {
 			dirs++
+		} else if s.unknownKind {
+			untyped++
 		}
 		root.add(output.ScopedPath(p.Scope, s.key), &files[i])
 		counts[label{s.kind.statusType(), s.category()}]++
@@ -126,6 +128,8 @@ func printSummary(p *worktree.Tree, files []fileStatus, attention int, inv *inve
 	}
 	if filter.issues {
 		output.Heading(fmt.Sprintf("Issues %d", attention))
+	} else if untyped > 0 {
+		output.Heading(fmt.Sprintf("Files %d · Directories %d · Unknown type %d · Need attention %d", len(files)-dirs-untyped, dirs, untyped, attention))
 	} else if dirs > 0 {
 		output.Heading(fmt.Sprintf("Files %d · Directories %d · Need attention %d", len(files)-dirs, dirs, attention))
 	} else {

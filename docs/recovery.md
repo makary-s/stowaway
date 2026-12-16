@@ -19,21 +19,36 @@ again. Run `stowaway` to restore only.
 an independent copy here. If someone added symlinks or special files inside
 the shared tree, move them out before using `--keep` or `--forget`.
 
-Other working copies can have broken links until you visit them. Creating
-the same kind of object again at the same path reconnects surviving links.
-Sharing an individual file or a subfolder inside a forgotten folder leaves
-the old folder link broken. Writing through a broken file link can also
-recreate the shared file.
+Links in other working copies break when you forget a path. Stowaway
+removes the directory containing the link target, so an ordinary write
+through a broken link cannot recreate the shared file.
 
-Run `stowaway status --type broken` to inspect broken links. Preview cleanup
-with `stowaway --prune --dry-run`. Removing `--dry-run`
-also restores missing files. Limit cleanup to
-one path with `stowaway .env --prune`. Stowaway checks the store, project,
-relative path and target before cleanup. Forget retains the `path` record
-so Stowaway can find broken links without scanning the whole working copy.
-Sharing `config/item` leaves an old file link to `config` broken. After
-forgetting `config/item`, you can share a file named `config` again.
-If a storage directory disappears, restore access before cleaning up links.
+**Sharing the same path again in the same project and store reconnects
+surviving links, even when the type changes.** For example, if you forget
+a file named `config` and later share a folder named `config`, the old
+link opens that folder. Sharing just `config/item` leaves the old link
+to `config` broken. Likewise, sharing a parent folder leaves a forgotten
+child's link broken.
+
+## Remove broken links
+
+Run `stowaway status --type broken` to inspect broken links. If a storage
+directory has disappeared, restore access before cleaning up links.
+Stowaway checks the project, store, relative path and exact link target
+before removing a link.
+
+| Command | Effect |
+| --- | --- |
+| `stowaway --prune --dry-run` | Preview cleanup and restoration under the current directory |
+| `stowaway --prune` | Remove eligible broken links and restore missing shared paths |
+| `stowaway --prune .env` | Remove only the broken link at `.env` |
+| `stowaway --prune 'config*/'` | Remove matching broken links to folders |
+| `stowaway --prune 'config*'` | Remove matching broken links to files |
+
+Stowaway uses [the last known type](storage.md#where-files-live) to match
+broken links. When the type is unknown, bulk cleanup and globs skip that
+link. Give its exact path without a trailing slash, for example
+`stowaway --prune ./config`.
 
 After `--merge`, another working copy can still have individual links into
 the shared directory. If you delete a file there or forget the merged
@@ -75,6 +90,11 @@ If a fingerprint changed, back up both versions before restoring the original
 contents and permissions and retrying. Until recovery completes, Stowaway
 blocks writes to that project, store administration and further directory
 merges. Other working copies can still edit files through existing links.
+
+If `--forget` stops while removing a merged folder and its redirects,
+keep `.stowaway/forget.json` in the data directory. Pause edits and run
+`stowaway` in the same project. The next write there resumes the removal.
+Check `stowaway status` in each affected working copy before pruning links.
 
 If Stowaway reports an unfinished [Git project merge](storage.md#merging-git-projects),
 pause edits in both repositories. Run `stowaway` in the repository where the

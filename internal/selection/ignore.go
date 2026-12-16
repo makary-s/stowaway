@@ -9,26 +9,30 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/bmatcuk/doublestar/v4"
 )
 
 type rule struct {
-	pattern                     string
+	pattern                     *pattern
 	directory, basename, negate bool
 }
 
 // Ignore checks a project-relative path. A trailing slash denotes a directory.
 type Ignore func(string) (bool, error)
 
+// Rules checks paths against the working copy, optionally treating the
+// named parent as absent when previewing removal of a broken link.
+type Rules func(key, missing string) (bool, error)
+
+func (rules Rules) Ignored(key string) (bool, error) { return rules(key, "") }
+
 // New reads global rules once. Directory rules are loaded lazily and
 // override global patterns in the same project-relative namespace.
-func New(root string, files, globalFiles, command []string, fold bool) (Ignore, error) {
+func New(root string, files, globalFiles, command []string, fold bool) (Rules, error) {
 	if globalFiles != nil && files == nil {
 		return nil, errors.New("ignore.globalFiles requires ignore.files")
 	}
 	if files == nil && command == nil {
-		return func(string) (bool, error) { return false, nil }, nil
+		return func(string, string) (bool, error) { return false, nil }, nil
 	}
 	if files != nil && command != nil {
 		return nil, errors.New("choose exactly one of ignore.files and ignore.command")
@@ -69,27 +73,31 @@ func New(root string, files, globalFiles, command []string, fold bool) (Ignore, 
 		}
 	}
 
-	return func(key string) (bool, error) {
+	return func(key, missing string) (bool, error) {
 		key, directory := strings.CutSuffix(key, "/")
 		if !filepath.IsLocal(key) || key == "." || filepath.Clean(key) != key {
 			return false, fmt.Errorf("invalid project path: %q", key)
 		}
 		parts := strings.Split(key, "/")
 		dir := ""
+		ruleDir := ""
 		for i, name := range parts {
-			if _, ok := cache[dir]; !ok && files != nil {
-				list, err := readRules(filepath.Join(root, dir), files, fold)
+			if missing == "" || dir != missing && !strings.HasPrefix(dir, missing+"/") {
+				ruleDir = dir
+			}
+			if _, ok := cache[ruleDir]; !ok && files != nil {
+				list, err := readRules(filepath.Join(root, ruleDir), files, fold)
 				if err != nil {
 					return false, err
 				}
-				if dir == "" {
+				if ruleDir == "" {
 					list = append(global, list...)
 				}
-				cache[dir] = list
+				cache[ruleDir] = list
 			}
 			path := filepath.Join(dir, name)
 			// Excluded parents stop traversal before any rules inside them can apply.
-			if ignored(cache, path, directory || i < len(parts)-1, fold) {
+			if ignored(cache, ruleDir, path, directory || i < len(parts)-1, fold) {
 				return true, nil
 			}
 			dir = path
@@ -172,20 +180,17 @@ func parse(source string, fold bool) ([]rule, error) {
 		if fold {
 			pattern = strings.ToLower(pattern)
 		}
-		// Braces are literal in gitignore. A trailing /** matches descendants only.
-		pattern = literalBraces.Replace(pattern)
-		if strings.HasSuffix(pattern, "/**") {
-			pattern += "/*"
-		}
-		if !doublestar.ValidatePattern(pattern) {
+		// Git treats braces literally and permits wildcards to match dotfiles.
+		compiled, err := compile(literalBraces.Replace(pattern), Any, true)
+		if err != nil {
 			return nil, fmt.Errorf("invalid ignore pattern %q", line)
 		}
-		rules = append(rules, rule{pattern, directory, basename, negate})
+		rules = append(rules, rule{compiled, directory, basename, negate})
 	}
 	return rules, nil
 }
 
-func ignored(cache map[string][]rule, path string, isDir, fold bool) bool {
+func ignored(cache map[string][]rule, dir, path string, isDir, fold bool) bool {
 	name := filepath.Base(path)
 	target := path
 	if fold {
@@ -193,7 +198,7 @@ func ignored(cache map[string][]rule, path string, isDir, fold bool) bool {
 		target = strings.ToLower(target)
 	}
 	// Evaluate the last rule in the closest file first, in its own directory.
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+	for ; ; dir = filepath.Dir(dir) {
 		if dir == "." {
 			dir = ""
 		}
@@ -212,7 +217,7 @@ func ignored(cache map[string][]rule, path string, isDir, fold bool) bool {
 					candidate = strings.ToLower(candidate)
 				}
 			}
-			if doublestar.MatchUnvalidated(r.pattern, candidate) {
+			if r.pattern.matches(candidate) {
 				return !r.negate
 			}
 		}

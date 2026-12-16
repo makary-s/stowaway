@@ -16,23 +16,6 @@ func Unlink(path, previous string) error {
 	})
 }
 
-// Forget stages outside the project so an interrupted removal never adds a
-// new shareable path. With --keep the copy must still match the shared file.
-func Forget(path, storeDir string, original os.FileInfo, kept string) error {
-	return discard(path, storeDir, func(entry string) bool {
-		info, err := os.Lstat(entry)
-		if err != nil || !os.SameFile(info, original) || info.Mode() != original.Mode() ||
-			info.Size() != original.Size() || !info.ModTime().Equal(original.ModTime()) {
-			return false
-		}
-		if kept != "" {
-			same, err := Identical(entry, kept)
-			return err == nil && same
-		}
-		return true
-	})
-}
-
 // Check the displaced entry in a private directory. Never unlink the public
 // path after a separate check, as another process can replace it in between.
 func discard(path, parent string, matches func(string) bool) error {

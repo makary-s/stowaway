@@ -20,16 +20,23 @@ func (p *Tree) Inspect(key string) (string, os.FileInfo, error) {
 // CheckTarget checks the resolved source of an external link. The project
 // itself may live under an unrelated directory with a reserved name.
 func (p *Tree) CheckTarget(source string) error {
+	if rel, err := filepath.Rel(p.Directory, source); err == nil && filepath.IsLocal(rel) {
+		key, err := p.Storage.ImportKey(source)
+		if err != nil {
+			return err
+		}
+		return p.Paths.Check(key)
+	}
 	if rel, err := filepath.Rel(p.Root, source); err == nil && filepath.IsLocal(rel) {
 		return p.Paths.Check(rel)
 	}
 	return p.Paths.Check(source)
 }
 
-func (p *Tree) CheckStoredTree(store, key string) error {
+func (p *Tree) CheckStoredTree(store, key string, allowLinks bool) error {
 	snap, err := p.Storage.SnapshotPath(store, key, false)
 	if err != nil {
 		return err
 	}
-	return p.Paths.CheckTree(snap)
+	return p.Paths.CheckTree(snap, allowLinks)
 }

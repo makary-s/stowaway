@@ -123,9 +123,28 @@ def exercise(base):
     (visible / "second").write_text("preserved")
     cli(work, ".visible/second")
     cli(detached, ".visible/second")
+    (visible / "sub").mkdir()
+    (visible / "sub/config").touch()
+    cli(work, ".visible/sub/config")
+    cli(detached, ".visible/sub/config")
     cli(work, ".visible", "--merge", fail=True)
     cli(work, ".visible", "--merge", "--force")
     assert visible.is_symlink() and (visible / "item").is_file()
+    sub = visible / "sub"
+    sub.rename(visible / "moved")
+    stale = detached / ".visible/sub/config"
+    # Never prune through a symlink, even when it points nowhere.
+    sub.symlink_to(base / "missing")
+    cli(detached, "--prune", ".visible/sub/config", fail=True)
+    assert stale.is_symlink()
+    sub.unlink()
+    # Replacing a directory with a file only breaks the old individual link.
+    sub.write_text("replacement")
+    assert inventory(work)[".visible"] == "directory"
+    item, = json.loads(cli(detached, "status", "--json", ".visible/sub/config"))["files"]
+    assert item["type"] == "broken" and "prune" in item["actions"]
+    cli(detached, "--prune", ".visible/sub/config")
+    assert not stale.is_symlink() and sub.read_text() == "replacement"
     cli(work, "drop", ".visible", "--keep", "--forget")
     cli(detached, "--prune", ".visible/item")
     assert not (detached / ".visible/item").is_symlink()

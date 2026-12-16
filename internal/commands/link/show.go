@@ -15,6 +15,7 @@ import (
 	"stowaway/internal/commands/internal/batch"
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/filesystem"
+	"stowaway/internal/selection"
 )
 
 func NewShow(code *int) *cobra.Command {
@@ -35,7 +36,7 @@ func show(args []string, opts execution.Options) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	key, err := execution.Path(p.Root, args[0])
+	key, err := selection.Path(p.Root, p.Scope, args[0])
 	if err != nil {
 		return 2, err
 	}

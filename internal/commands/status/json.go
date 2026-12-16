@@ -84,7 +84,9 @@ func writeJSON(p *worktree.Tree, inv *inventory, files []fileStatus) error {
 			}
 		}
 		kind := "file"
-		if s.tree {
+		if s.unknownKind {
+			kind = "unknown"
+		} else if s.tree {
 			kind = "directory"
 		}
 		items = append(items, jsonFile{Kind: kind,
@@ -94,8 +96,12 @@ func writeJSON(p *worktree.Tree, inv *inventory, files []fileStatus) error {
 			Actions: s.actions(store, inv.UseDefault), Error: execution.ProblemFor(s.inspectErr),
 		})
 	}
-	return execution.WriteJSON(map[string]any{
+	reply := map[string]any{
 		"schemaVersion": 1, "project": map[string]string{"id": p.Project, "root": p.Root, "scope": p.Scope},
 		"store": store, "stores": inv.Visible, "files": items,
-	})
+	}
+	if err := p.Storage.CheckHistory(); err != nil {
+		reply["error"] = execution.ProblemFor(err)
+	}
+	return execution.WriteJSON(reply)
 }

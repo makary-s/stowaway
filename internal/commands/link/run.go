@@ -13,6 +13,7 @@ import (
 	"stowaway/internal/commands/internal/inspection"
 	"stowaway/internal/commands/internal/output"
 	"stowaway/internal/filesystem"
+	"stowaway/internal/selection"
 	"stowaway/internal/worktree"
 )
 
@@ -35,6 +36,9 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 	if parent, e := p.Storage.DirectoryOwner(key); e != nil {
 		return change{}, e
 	} else if parent != "" && !opts.Prune {
+		if opts.Expect != "" {
+			return change{}, execution.ErrStale
+		}
 		owner, e := p.LinkedStore(parent)
 		if e != nil {
 			return change{}, e
@@ -53,13 +57,22 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 		if !opts.Prune {
 			return change{}, errors.New(hints.Broken(path, opts.Storage))
 		}
-		if opts.Directories[key] {
-			dir, err := p.BrokenDirectory(key)
+		if want := opts.Kinds[key]; want != selection.Any {
+			kind, err := p.BrokenKind(owner, key)
 			if err != nil {
 				return change{}, err
 			}
-			if !dir {
+			if kind == 0 {
+				if want == 0 {
+					return change{actionName: "unknown-kind"}, nil
+				}
+				return change{}, errors.New("Unknown link type. Prune this exact path without a trailing /.")
+			}
+			if want == selection.Directory && kind != want {
 				return change{}, errors.New("Expected a directory. Remove the trailing / to prune a file.")
+			}
+			if want == selection.File && kind != want {
+				return change{}, errors.New("Expected a file. Use a trailing / to prune a directory.")
 			}
 		}
 		if err := p.CheckFileUntracked(key); err != nil {
@@ -90,12 +103,15 @@ func prepare(p *worktree.Tree, key, store string, opts execution.Options) (chang
 	case err != nil:
 		return change{}, err
 	}
-	if opts.Directories[key] && !a.tree {
+	if opts.Kinds[key] == selection.Directory && !a.tree {
 		return change{}, errors.New("Expected a directory. Remove the trailing / to link a file.")
+	}
+	if opts.Kinds[key] == selection.File && a.tree {
+		return change{}, errors.New("Expected a file. Use a trailing / to select directories.")
 	}
 	c := change{plan: a, actionName: a.action, expected: opts.Expect}
 	if strings.HasPrefix(opts.Expect, "import:") {
-		if opts.Mode != "use-local" || a.action != "create" || a.link == "" || execution.ImportVersion(a.link, a.source) != opts.Expect {
+		if opts.Mode != "use-local" || a.action != "create" || a.link == "" {
 			return change{}, execution.ErrStale
 		}
 		c.expected = ""
@@ -148,7 +164,7 @@ func (c change) applyTo(p *worktree.Tree, store string, replaced map[string]bool
 		}
 		return filesystem.Unlink(c.work, c.link)
 	case "replace":
-		current, err := inspect(p, store, c.key, execution.Options{Mode: c.fileDirection, Force: c.ignoreBypassed, ReplaceSymlinks: c.link != ""})
+		current, err := inspect(p, store, c.key, execution.Options{Force: c.ignoreBypassed, ReplaceSymlinks: c.link != ""})
 		if err != nil {
 			return err
 		}

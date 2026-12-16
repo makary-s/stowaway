@@ -29,6 +29,9 @@ func (s fileState) title() string {
 	case brokenLink:
 		return "Not shared · broken symlink"
 	case obsoleteLink:
+		if s.unknownKind {
+			return "Broken link · unknown type"
+		}
 		return "Broken link"
 	default:
 		return "Cannot inspect"
@@ -62,6 +65,9 @@ func (s fileStatus) hint(path string, ctx hintContext, ignoreFiles []string) str
 		}
 		return ""
 	case s.kind == obsoleteLink:
+		if s.unknownKind {
+			return "Unknown link type. Run stowaway --prune with the exact path to remove this link."
+		}
 		if ctx.multipleStores {
 			return "Run stowaway --prune inside a directory that uses just one store."
 		}

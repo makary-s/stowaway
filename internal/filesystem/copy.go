@@ -49,7 +49,7 @@ func Identical(a, b string) (bool, error) {
 		return false, err
 	}
 	defer y.Close()
-	if xi.Size() != yi.Size() {
+	if xi.Mode().Perm() != yi.Mode().Perm() || xi.Size() != yi.Size() {
 		return false, nil
 	}
 	var left, right [16384]byte

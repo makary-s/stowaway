@@ -20,6 +20,7 @@ type Config struct {
 	IgnoreFiles                     []string
 	DefaultLinks                    []string
 	Ignored                         func(string) (bool, error)
+	rules                           selection.Rules
 	Paths                           filesystem.PathPolicy
 	newConfig                       string
 	provider                        Provider
@@ -215,8 +216,23 @@ func (c *Config) loadRules(automatic bool) error {
 	if err != nil {
 		return err
 	}
-	c.IgnoreFiles, c.Ignored = ignore.Files, ignored
+	c.IgnoreFiles, c.Ignored, c.rules = ignore.Files, ignored.Ignored, ignored
 	return nil
+}
+
+// PreviewAfterPrune is for descendants of a verified broken link only.
+// No local rules or nested repositories can remain below the removed link.
+// Recheck the entire subtree against the enclosing indexes.
+func (c Config) PreviewAfterPrune(parent string) *Config {
+	c.Ignored = func(key string) (bool, error) { return c.rules(key, parent) }
+	tracked := c.provider.tracked
+	c.provider.tracked = func(root, key string, fold bool) (bool, error) {
+		if strings.HasPrefix(key, parent+"/") {
+			key = parent
+		}
+		return tracked(root, key, fold)
+	}
+	return &c
 }
 
 // Encode the ID as one path component and preserve case on case-insensitive volumes.

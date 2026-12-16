@@ -19,7 +19,8 @@ def exercise(base):
         (repo / ".gitignore").write_text("private\n.settings\ncache\n.env\nonly-dir/\n.auto\nnode_modules\n.swap\n")
 
     def cli(repo, *args, fail=False):
-        result = subprocess.run([binary, *args], cwd=repo, env=env, capture_output=True, text=True, timeout=15)
+        result = subprocess.run([binary, *args], cwd=repo, env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=15)
         assert bool(result.returncode) == fail, (args, result)
         return result.stdout + result.stderr
 
@@ -33,10 +34,20 @@ def exercise(base):
     cli(a, "private/")
     assert left.is_symlink() and (left / "empty").is_dir()
     assert "Already shared" in cli(a, "private/item")
+    stale = json.loads(cli(a, "--json", "--expect", "absent", "private/item", fail=True))
+    assert stale["results"][0]["error"]["code"] == "stale_version"
     cli(a, "drop", "private/item", fail=True)
     assert "Directories 1" in cli(b, "status")
     status = json.loads(cli(b, "status", "--json"))["files"]
     assert len(status) == 1 and status[0]["kind"] == "directory" and status[0]["type"] == "missing"
+    assert "restore" in status[0]["actions"]
+    assert "1 missing directory" in cli(b, "shell-hook", "--check")
+    alias = left / "empty/alias"
+    alias.symlink_to("missing")
+    blocked, = json.loads(cli(b, "status", "--json", fail=True))["files"]
+    assert "symbolic link" in blocked["error"]["message"] and "restore" not in blocked["actions"]
+    assert "1 missing directory" not in cli(b, "shell-hook", "--check")
+    alias.unlink()
     cli(b, "--use-shared", "priv*/")
     assert right.is_symlink() and right.resolve() == left.resolve()
     (right / "second").write_text("two")
@@ -133,6 +144,11 @@ def exercise(base):
     assert not (a / "node_modules/pkg/.auto").is_symlink()
     assert (a / "cache").is_symlink()
 
+    def use_shared(pattern, *expected, fail=False):
+        for flags in [("--dry-run",), ()]:
+            report = json.loads(cli(work, "--use-shared", "--json", *flags, pattern, fail=fail))
+            assert sorted(item["path"] for item in report["results"]) == sorted(expected), report
+
     # A literal directory wins over a glob, even before it is restored.
     source, work = a / "sub", b / "sub"
     for folder in (source, work):
@@ -153,16 +169,21 @@ def exercise(base):
     (literal / "edit").write_text("discard")
     sibling.mkdir()
     (sibling / "edit").write_text("keep")
-    cli(work, "--use-shared", "cfg[1]/")
+    # A trailing slash on a stored file must not redirect replacement to cfg1/.
+    (source / "cfg[01]").write_text("file")
+    cli(source, "cfg[01]")
+    use_shared("cfg[01]/", "cfg[01]", fail=True)
+    assert not sibling.is_symlink() and (sibling / "edit").read_text() == "keep"
+    use_shared("cfg[1]/", "cfg[1]")
     assert literal.is_symlink() and not sibling.is_symlink()
     assert (sibling / "edit").read_text() == "keep"
     cli(work, "drop", "cfg[1]")
-    cli(work, "--use-shared", "cfg[1]/")
+    use_shared("cfg[1]/", "cfg[1]")
     assert literal.is_symlink() and not sibling.is_symlink()
 
     # A real glob still includes both local and missing stored directories.
     cli(work, "drop", "cfg[1]")
-    cli(work, "--use-shared", "cfg*/")
+    use_shared("cfg*/", "cfg[1]", "cfg1")
     assert literal.is_symlink() and sibling.is_symlink()
 
     # A missing tree must not contribute its children to a stored file glob.
@@ -171,7 +192,7 @@ def exercise(base):
     (source / "cfg2/item").write_text("standalone")
     cli(source, "cfg2/item")
     cli(work, "drop", "cfg1")
-    cli(work, "--use-shared", "cfg*/item")
+    use_shared("cfg*/item", "cfg2/item")
     assert (work / "cfg2/item").is_symlink() and not sibling.exists()
     cli(work, "--use-shared", "cfg1/item", fail=True)
 
@@ -213,15 +234,107 @@ def exercise(base):
     cli(b, "--prune", ".swap/item")
     assert not (stale / "item").is_symlink()
 
-    # Changing the kind at the same key must not reconnect an old file link.
+    # A forgotten key has no writable target until the same key is published again.
     stale.rmdir()
     cli(b, ".swap")
     cli(a, "drop", "--forget", ".swap")
+    assert stale.is_symlink() and not stale.exists()
+    try:
+        stale.write_text("accidental recreation")
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("A broken link recreated a forgotten entry")
+    assert not stale.readlink().parent.exists()
     current.mkdir()
     cli(a, ".swap/")
-    assert stale.is_symlink() and not stale.exists()
-    cli(b, "--prune", ".swap")
-    assert not stale.is_symlink() and current.is_dir()
+    assert stale.is_symlink() and stale.is_dir() and stale.samefile(current)
+    linked, = json.loads(cli(b, "status", "--json", ".swap"))["files"]
+    assert linked["type"] == "linked" and linked["kind"] == "directory"
+    cli(b, "--prune", ".swap", fail=True)
+    assert stale.is_symlink() and current.is_dir()
+
+    # A private copy of a shared directory must not contribute glob matches.
+    cli(work, "cfg1/")
+    cli(work, "drop", "--keep", "cfg1")
+    cli(work, "drop", "cfg2/item")
+    (sibling / "item").write_text("private")
+    use_shared("cfg*/item", "cfg2/item")
+    assert (sibling / "item").read_text() == "private"
+    assert (work / "cfg2/item").is_symlink()
+    cli(work, "--use-shared", "cfg1/item", fail=True)
+    assert "No files match glob" in cli(sibling, "--use-shared", "it*", fail=True)
+
+    # Broken symlinks have no target to stat. Match their recorded types.
+    src, dst = a / "selection", b / "selection"
+    for repo in src, dst:
+        repo.mkdir()
+        (repo / ".gitignore").write_text("old-*\n")
+    (src / "old-dir").mkdir()
+    (src / "old-file").write_text("file")
+    (src / "old-unknown").write_text("unknown")
+    for repo in src, dst:
+        cli(repo, "old-dir/", "old-file", "old-unknown")
+    cli(src, "drop", "--forget", "old-dir", "old-file", "old-unknown")
+    key = "selection/old-unknown"
+    history, = [f for f in (base / "data").rglob("forgotten.json")
+                if key in json.loads(f.read_text())["entries"]]
+    records = json.loads(history.read_text())
+    records["entries"][key] = "unknown"
+    history.write_text(json.dumps(records))
+    files = json.loads(cli(dst, "status", "--json"))["files"]
+    assert {f["path"]: f["kind"] for f in files if f["type"] == "broken"} == {
+        "old-dir": "directory", "old-file": "file", "old-unknown": "unknown",
+    }
+    assert "Files 1 · Directories 1 · Unknown type 1" in cli(dst, "status")
+    for pattern, name in (("old-*", "old-file"), ("old-*/", "old-dir")):
+        for flags in (("--dry-run",), ()):
+            report = json.loads(cli(dst, "--prune", "--json", *flags, pattern))
+            assert [(r["path"], r["action"]) for r in report["results"]] == [(name, "pruned")]
+            assert (dst / name).is_symlink() == bool(flags)
+    cli(dst, "--prune")
+    cli(dst, "--prune", "./old-unknown/", fail=True)
+    assert (dst / "old-unknown").is_symlink()
+    cli(dst, "--prune", "./old-unknown")
+    assert not (dst / "old-unknown").is_symlink()
+
+    # Detaching the last link can also change the selected store.
+    for folder in src / "old-tree", dst / "old-files":
+        folder.mkdir()
+        (folder / "item").write_text("per-store")
+    cli(src, "-s", "other", "old-tree/")
+    cli(src, "drop", "--keep", "old-tree/")
+    cli(dst, "old-files/item")
+    report = json.loads(cli(src, "--json", "--use-shared", "old-*/item"))
+    assert [r["path"] for r in report["results"]] == ["old-files/item"]
+    assert (src / "old-files/item").is_symlink() and not (src / "old-tree/item").is_symlink()
+
+    # A preview must inspect children as if the broken parent were already gone.
+    src, dst = a / "preview", b / "preview"
+    for repo in src, dst:
+        repo.mkdir()
+        (repo / ".gitignore").write_text("parent\n")
+    (src / "parent").write_text("old")
+    cli(src, "./parent")
+    cli(dst, "./parent")
+    cli(src, "drop", "--forget", "parent")
+    (src / "parent/sub").mkdir(parents=True)
+    (src / "parent/item").write_text("new")
+    (src / "parent/visible").write_text("visible")
+    cli(src, "parent/item", "parent/sub/", "parent/visible")
+    (dst / ".gitignore").write_text("parent/item\nparent/sub\n")
+    files = json.loads(cli(dst, "status", "--json", fail=True))["files"]
+    assert files[0]["path"] == "parent" and files[0]["type"] == "broken"
+    assert all(f["error"] and not f["actions"] for f in files[1:])
+    for flags in (("--dry-run",), ()):
+        report = json.loads(cli(dst, "--prune", "--json", *flags))
+        assert [(r["path"], r["action"]) for r in report["results"]] == [
+            ("parent", "pruned"), ("parent/item", "restored"),
+            ("parent/sub", "restored"), ("parent/visible", "ignored"),
+        ]
+        assert (dst / "parent").is_symlink() == bool(flags)
+    assert (dst / "parent/item").is_symlink() and (dst / "parent/sub").is_symlink()
+    assert not (dst / "parent/visible").exists()
 
 
 with tempfile.TemporaryDirectory() as tmp:

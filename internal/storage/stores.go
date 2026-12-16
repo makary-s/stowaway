@@ -2,7 +2,6 @@ package storage
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,56 +87,54 @@ func (p *Catalog) SetDefault(name string) error {
 }
 
 func (p *Catalog) copyStoreTree(from, to string) error {
-	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
-		if path == from && os.IsNotExist(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if path == from {
-			return nil
-		}
-		rel, err := filepath.Rel(from, path)
-		if err != nil {
-			return err
-		}
-		if d.Type()&os.ModeSymlink != 0 && filepath.Dir(path) == from {
-			if id, err := p.aliasTarget(from, rel); err != nil || id != "" {
-				return err
-			}
-		}
-		target := filepath.Join(to, rel)
-		project, sub, _ := strings.Cut(rel, "/")
-		if d.IsDir() && filepath.Base(sub) == "directory" && strings.HasPrefix(sub, "entries/") && strings.Count(sub, "/") == 2 {
-			if err := filesystem.CopyTree(path, target); err != nil {
-				return err
-			}
-			return filepath.SkipDir
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			// A new store has no existing individual links to redirect.
-			return checkRedirect(filepath.Join(from, project), sub)
-		}
-		if d.IsDir() {
-			return os.Mkdir(target, 0700)
-		}
-		if !d.Type().IsRegular() {
-			return fmt.Errorf("Cannot clone non-regular snapshot: %s", path)
-		}
-		return filesystem.CopyNew(path, target)
-	})
-}
-
-func checkRedirect(root, sub string) error {
-	if !strings.HasPrefix(sub, "entries/") || !strings.HasSuffix(sub, "/file") || strings.Count(sub, "/") != 2 {
-		return fmt.Errorf("Unexpected symbolic link: %s", sub)
+	projects, err := os.ReadDir(from)
+	if os.IsNotExist(err) {
+		return nil
 	}
-	slot := filepath.Dir(filepath.Join(root, sub))
-	e, err := readEntry(slot, "")
 	if err != nil {
 		return err
 	}
-	_, err = redirectTarget(root, e.key)
-	return err
+	for _, project := range projects {
+		// A crash can leave private staging objects alongside project roots.
+		if project.Type().IsRegular() && strings.HasPrefix(project.Name(), ".stowaway-forgotten-") ||
+			project.IsDir() && strings.HasPrefix(project.Name(), ".stowaway-copy-") {
+			continue
+		}
+		if project.Type()&os.ModeSymlink != 0 {
+			id, err := p.aliasTarget(from, project.Name())
+			if err != nil {
+				return err
+			}
+			if id == "" {
+				return fmt.Errorf("unexpected project symlink: %s", project.Name())
+			}
+			continue
+		}
+		if !project.IsDir() {
+			return fmt.Errorf("expected a project directory: %s", project.Name())
+		}
+		src, dst := filepath.Join(from, project.Name()), filepath.Join(to, project.Name())
+		entries, err := projectEntries(src)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			// A new store has no existing worktree links. Only independent
+			// snapshots belong in it, without redirects or forgotten paths.
+			if e.redirect {
+				continue
+			}
+			if err := checkAddress(dst, e.key); err != nil {
+				return err
+			}
+			slot := entrySlot(dst, e.key)
+			if err := exactDirectories(to, filepath.Dir(slot), true); err != nil {
+				return err
+			}
+			if err := filesystem.CopyTree(entrySlot(src, e.key), slot); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

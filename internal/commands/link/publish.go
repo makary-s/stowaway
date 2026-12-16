@@ -4,66 +4,48 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"stowaway/internal/commands/internal/execution"
 	"stowaway/internal/filesystem"
 	"stowaway/internal/worktree"
 )
 
-func (a plan) publish(p *worktree.Tree, store, expected string) (err error) {
+func (a plan) publish(p *worktree.Tree, store, expected string) error {
 	if _, err := p.Storage.SnapshotPath(store, a.key, true); err != nil {
 		return err
 	}
-	root, err := p.Storage.StoreDir(store)
-	if err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp(root, ".stowaway-copy-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(dir)
-	staged := filepath.Join(dir, "snapshot")
-	discard := true
-	defer func() {
-		if discard {
-			if cleanup := os.Remove(staged); cleanup != nil && !os.IsNotExist(cleanup) {
-				err = errors.Join(err, cleanup)
-			}
+	copySnapshot := func(dest string) error {
+		if err := filesystem.CopyNew(a.source, dest); err != nil {
+			return err
 		}
-	}()
-	if err = filesystem.CopyNew(a.source, staged); err != nil {
-		return err
+		if !a.matches(a.work, dest) {
+			return fmt.Errorf("working path changed: %s", a.work)
+		}
+		return nil
 	}
-	if !a.matches(a.work, staged) {
-		return fmt.Errorf("working path changed: %s", a.work)
+	if a.action != "overwrite" {
+		return p.Storage.PublishEntry(store, a.key, a.work, copySnapshot, a.connect)
 	}
-	published, err := os.Lstat(staged)
-	if err != nil {
-		return err
-	}
-	if a.action == "overwrite" {
+	return p.Storage.WithStage(func(staged string) (bool, error) {
+		if err := copySnapshot(staged); err != nil {
+			return true, err
+		}
+		published, err := os.Lstat(staged)
+		if err != nil {
+			return true, err
+		}
 		previous, err := os.Lstat(a.snap)
 		if err != nil {
-			return err
+			return true, err
 		}
 		if !previous.Mode().IsRegular() {
-			return execution.ErrStale
+			return true, execution.ErrStale
 		}
 		if err := a.checkVersion(expected, staged, a.snap); err != nil {
-			return err
+			return true, err
 		}
-		discard, err = a.swapSnapshot(staged, expected, previous, published)
-		return err
-	}
-	if err = os.Link(staged, a.snap); err != nil {
-		return err
-	}
-	if err = a.connect(); err != nil && !filesystem.PointsTo(a.work, a.snap) && unchanged(a.snap, published) {
-		return errors.Join(err, os.Remove(a.snap))
-	}
-	return err
+		return a.swapSnapshot(staged, expected, previous, published)
+	})
 }
 
 func unchanged(path string, before os.FileInfo) bool {
@@ -102,7 +84,7 @@ func (a plan) swapSnapshot(staged, expected string, previous, published os.FileI
 }
 
 func (a plan) apply(p *worktree.Tree, store string, replaced map[string]bool, expected string) error {
-	current, err := inspect(p, store, a.key, execution.Options{Mode: a.fileDirection, Force: a.ignoreBypassed, ReplaceSymlinks: a.link != ""})
+	current, err := inspect(p, store, a.key, execution.Options{Force: a.ignoreBypassed, ReplaceSymlinks: a.link != ""})
 	if err != nil {
 		return err
 	}

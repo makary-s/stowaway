@@ -231,6 +231,23 @@ def exercise(base):
         assert len(commands) == 1 and commands[0][-1] == path.name, report
         assert change in cli(work, *commands[0]), report
 
+    # Broken history is reported alongside active entries. No write can
+    # silently discard the damaged record or unlink the working copy.
+    live = a / "history.local"
+    live.write_text("unchanged")
+    cli(a, live.name)
+    history = live.resolve().parents[3] / "forgotten.json"
+    previous = history.read_bytes() if history.exists() else None
+    history.write_bytes(b"{")
+    status = json.loads(cli(a, "status", "--json", live.name, code=1))
+    assert status["error"] and status["files"][0]["type"] == "linked", status
+    cli(a, "drop", "--forget", live.name, code=2)
+    assert live.is_symlink() and live.read_text() == "unchanged" and history.read_bytes() == b"{"
+    if previous is None:
+        history.unlink()
+    else:
+        history.write_bytes(previous)
+
     # A metadata write must never silently discard fields from another format.
     metadata = base / "data/stowaway/.stowaway/state.json"
     original = metadata.read_text()

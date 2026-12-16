@@ -36,6 +36,7 @@ func TestResumeDirectoryMerge(t *testing.T) {
 			for _, name := range names {
 				path, err := p.SnapshotPath("default", filepath.Join(key, name), true)
 				check(err)
+				check(os.Mkdir(filepath.Dir(path), 0700))
 				check(os.WriteFile(path, []byte(name), 0600))
 				files[name] = path
 			}
@@ -61,7 +62,7 @@ func TestResumeDirectoryMerge(t *testing.T) {
 			}
 			stage := filepath.Join(p.meta, record.Stage, "entry")
 			if step >= 1 {
-				check(os.Rename(stage, content))
+				check(os.Rename(stage, filepath.Dir(content)))
 			}
 			for i, name := range names {
 				if step < 2+i {

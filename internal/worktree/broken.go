@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"stowaway/internal/filesystem"
+	"stowaway/internal/selection"
 )
 
 // BrokenStore only recognizes the exact target of a managed link. A missing
@@ -30,10 +31,10 @@ func (p *Tree) BrokenStore(key string) (string, error) {
 		}
 	}
 	name, physical, _, err := p.Storage.LinkTarget(target, key)
-	if err != nil || name == "" {
-		return "", err
+	if err != nil || name == "" || physical == "" {
+		return name, err
 	}
-	// LinkTarget already verified the slot and its full key. A missing
+	// LinkTarget already verified the record and its full key. A missing
 	// descendant of a merged tree can also have a missing parent.
 	_, err = os.Lstat(physical)
 	if errors.Is(err, os.ErrNotExist) {
@@ -42,13 +43,21 @@ func (p *Tree) BrokenStore(key string) (string, error) {
 	return "", err
 }
 
-func (p *Tree) BrokenDirectory(key string) (bool, error) {
-	target, err := os.Readlink(filepath.Join(p.Root, key))
+// BrokenKind classifies a link already verified by BrokenStore. A missing
+// target inside a merged tree was an individual file before --merge.
+func (p *Tree) BrokenKind(owner, key string) (selection.Kind, error) {
+	kind, err := p.Storage.ForgottenKind(owner, key)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	_, _, tree, err := p.Storage.LinkTarget(target, key)
-	return tree, err
+	switch kind {
+	case "directory":
+		return selection.Directory, nil
+	case "file", "":
+		return selection.File, nil
+	default:
+		return 0, nil
+	}
 }
 
 // Use retained records instead of walking unrelated working directories.

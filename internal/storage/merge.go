@@ -54,81 +54,153 @@ func (p *Catalog) planMerge() (*mergeJournal, error) {
 		} else if info == nil {
 			continue
 		}
-		plan, err := planRoot(path, filepath.Join(root, j.To), nil)
+		plan, err := planRoot(path, filepath.Join(root, j.To))
 		if err != nil {
 			return nil, fmt.Errorf("cannot merge store %s: %w", name, err)
 		}
-		j.Roots[id] = plan
+		j.Roots[id] = plan.rootPlan
 	}
 	return j, nil
 }
 
-// Bind recovery to the checked source and exact union. A retry can see a
-// partially copied destination, but must never incorporate later edits.
-func planRoot(from, to string, redirects map[string]string) (rootPlan, error) {
-	var policy filesystem.PathPolicy
-	src, version, err := policy.TreeEntries(from)
-	if err != nil {
-		return rootPlan{}, err
-	}
-	dst := map[string]filesystem.TreeEntry{}
-	if info, err := filesystem.Entry(to); err != nil {
-		return rootPlan{}, err
-	} else if info != nil {
-		dst, _, err = policy.TreeEntries(to)
-		if err != nil {
-			return rootPlan{}, err
-		}
-	}
-	// Only --merge redirects may survive a project merge. Their relative
-	// targets are identical in both projects and stay inside their own root.
-	for root, entries := range map[string]map[string]filesystem.TreeEntry{from: src, to: dst} {
-		for path, entry := range entries {
-			if entry.Mode&os.ModeSymlink == 0 {
-				continue
-			}
-
-			// During recovery a copied redirect may precede its parent slot.
-			// Its identical source is checked independently in the complete tree.
-			copied := redirects != nil && root == to && src[path] == entry
-			if (!copied && checkRedirect(root, path) != nil) || !filesystem.PointsTo(filepath.Join(root, path), entry.Digest) {
-				return rootPlan{}, fmt.Errorf("unexpected symbolic link %s", path)
-			}
-			if redirects != nil {
-				redirects[filepath.Join(root, path)] = entry.Digest
-			}
-		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(src)) {
-		entry := src[key]
-		if old, ok := dst[key]; ok {
-			if old == entry || old.Mode.IsDir() && entry.Mode.IsDir() {
-				continue
-			}
-			return rootPlan{}, fmt.Errorf("conflicting snapshot %s", key)
-		} else if key != "." {
-			// A spelling variant may address an existing entry on a folding volume.
-			if info, err := filesystem.Entry(filepath.Join(to, key)); err != nil {
-				return rootPlan{}, err
-			} else if info != nil {
-				return rootPlan{}, fmt.Errorf("ambiguous snapshot %s", key)
-			}
-		}
-		dst[key] = entry
-	}
-	return rootPlan{version, unionDigest(dst)}, nil
+// A project contains internal .stowaway markers. Scan each slot from the
+// marker down so the ordinary tree policy still protects every payload.
+type projectImage struct {
+	slots     map[string]string
+	forgotten map[string]string
+	redirects map[string]string
 }
 
-func unionDigest(entries map[string]filesystem.TreeEntry) string {
-	h := sha256.New()
-	for _, key := range slices.Sorted(maps.Keys(entries)) {
-		if key == "." {
-			continue
+func inspectProject(root string) (projectImage, error) {
+	var image projectImage
+	// A successful merge removes the old project root. Refuse to discard
+	// anything outside the recognized layout, including interrupted writes.
+	for _, dir := range []string{"", "v2"} {
+		path := filepath.Join(root, dir)
+		if err := exactDirectories(filepath.Dir(root), path, false); err != nil {
+			return image, err
 		}
-		entry := entries[key]
-		fmt.Fprintf(h, "%q %o %s\n", key, entry.Mode, entry.Digest)
+		items, err := os.ReadDir(path)
+		if os.IsNotExist(err) {
+			break
+		}
+		if err != nil {
+			return image, err
+		}
+		for _, item := range items {
+			switch filepath.Join(dir, item.Name()) {
+			case "v2", "v2/entries":
+				if item.IsDir() {
+					continue
+				}
+			case "v2/forgotten.json":
+				if item.Type().IsRegular() {
+					continue
+				}
+			}
+			return image, fmt.Errorf("unexpected project data: %s", filepath.Join(path, item.Name()))
+		}
+	}
+	entries, err := projectEntries(root)
+	if err != nil {
+		return image, err
+	}
+	image.forgotten, err = readForgotten(root)
+	if err != nil {
+		return image, err
+	}
+	image.slots = make(map[string]string, len(entries))
+	image.redirects = make(map[string]string)
+	var policy filesystem.PathPolicy
+	for _, e := range entries {
+		slot := entrySlot(root, e.key)
+		version, err := policy.TreeVersion(slot, e.redirect)
+		if err != nil {
+			return image, err
+		}
+		image.slots[e.key] = version
+		if e.redirect {
+			// projectEntries has validated this relative redirect. Recheck
+			// its text while copying the slot, never follow it.
+			path := entryContent(root, e.key)
+			link, err := os.Readlink(path)
+			if err != nil {
+				return image, err
+			}
+			image.redirects[path] = link
+		}
+	}
+	return image, nil
+}
+
+func (image projectImage) digest() string {
+	h := sha256.New()
+	for _, key := range slices.Sorted(maps.Keys(image.slots)) {
+		fmt.Fprintf(h, "slot %q %s\n", key, image.slots[key])
+	}
+	for _, key := range slices.Sorted(maps.Keys(image.forgotten)) {
+		fmt.Fprintf(h, "forgotten %q %s\n", key, image.forgotten[key])
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+type projectMerge struct {
+	rootPlan
+	add       []mergeSlot
+	redirects map[string]string
+	previous  map[string]string
+	forgotten map[string]string
+}
+
+type mergeSlot struct {
+	key, version string
+}
+
+// A retry can see a partially copied destination. Bind recovery to the
+// complete source and the exact union, including the forgotten-path history.
+func planRoot(from, to string) (projectMerge, error) {
+	var plan projectMerge
+	src, err := inspectProject(from)
+	if err != nil {
+		return plan, err
+	}
+	dst, err := inspectProject(to)
+	if err != nil {
+		return plan, err
+	}
+	plan.Source = src.digest()
+	plan.redirects = src.redirects
+	// Parents sort before descendants. Publish a directory before any
+	// individual redirects into it so an interrupted merge remains readable.
+	for _, key := range slices.Sorted(maps.Keys(src.slots)) {
+		if previous, ok := dst.slots[key]; ok {
+			if previous != src.slots[key] {
+				return plan, fmt.Errorf("conflicting snapshot %s", key)
+			}
+			continue
+		}
+		if err := checkAddress(to, key); err != nil {
+			return plan, err
+		}
+		if err := exactDirectories(to, entrySlot(to, key), false); err != nil {
+			return plan, err
+		}
+		dst.slots[key] = src.slots[key]
+		plan.add = append(plan.add, mergeSlot{key, src.slots[key]})
+	}
+	plan.previous = maps.Clone(dst.forgotten)
+	for key, kind := range src.forgotten {
+		if other, ok := dst.forgotten[key]; ok && other != kind {
+			kind = "unknown"
+		}
+		dst.forgotten[key] = kind
+	}
+	for key := range dst.slots {
+		delete(dst.forgotten, key)
+	}
+	plan.forgotten = dst.forgotten
+	plan.Union = dst.digest()
+	return plan, nil
 }
 
 func (p *Catalog) checkMerge(other *Catalog) error {
@@ -262,58 +334,17 @@ func (p *Catalog) ResumeMerge() error {
 	return p.saveJSON(indexName, idx)
 }
 
-// Copy whole subtrees atomically so an interrupted attempt never leaves a
-// truncated file or a half-populated entry.
-func unionTree(meta, from, to string, redirects map[string]string) error {
-	entries, err := os.ReadDir(from)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		src, dst := filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())
-		info, err := filesystem.Entry(dst)
+func checkProject(version string) func(string) error {
+	return func(root string) error {
+		image, err := inspectProject(root)
 		if err != nil {
 			return err
 		}
-		if target, ok := redirects[src]; ok {
-			if !filesystem.PointsTo(src, target) {
-				return fmt.Errorf("redirect changed at %s", src)
-			}
-			if info == nil {
-				if err := os.Symlink(target, dst); err != nil {
-					return err
-				}
-			} else if !filesystem.PointsTo(dst, target) {
-				return fmt.Errorf("incompatible redirect at %s", dst)
-			}
-		} else if info == nil {
-			if entry.IsDir() {
-				err = filesystem.CopyMergeTree(meta, src, dst, redirects)
-			} else if entry.Type().IsRegular() {
-				err = os.Link(src, dst)
-			} else {
-				return fmt.Errorf("unexpected entry %s", src)
-			}
-			if err != nil {
-				return err
-			}
-		} else if info.IsDir() && entry.IsDir() {
-			if err := unionTree(meta, src, dst, redirects); err != nil {
-				return err
-			}
-		} else if info.Mode().IsRegular() && entry.Type().IsRegular() {
-			equal, err := equalSnapshot(src, dst, false)
-			if err != nil {
-				return err
-			}
-			if !equal {
-				return fmt.Errorf("snapshot changed at %s", src)
-			}
-		} else {
-			return fmt.Errorf("incompatible entries at %s", src)
+		if image.digest() != version {
+			return fmt.Errorf("project changed while merging %s", root)
 		}
+		return nil
 	}
-	return nil
 }
 
 func mergeRoot(meta, from, to string, plan rootPlan) error {
@@ -334,27 +365,41 @@ func mergeRoot(meta, from, to string, plan rootPlan) error {
 	if !info.IsDir() {
 		return fmt.Errorf("expected project directory at %s", from)
 	}
-	redirects := map[string]string{}
-	current, err := planRoot(from, to, redirects)
+	current, err := planRoot(from, to)
 	if err != nil {
 		return err
 	}
-	if current != plan {
+	if current.rootPlan != plan {
 		return fmt.Errorf("project changed since merge started at %s. Restore the original entries before retrying", from)
 	}
-	if err := os.MkdirAll(to, 0700); err != nil {
+	if err := exactDirectories(filepath.Dir(to), to, true); err != nil {
 		return err
 	}
-	if err := unionTree(meta, from, to, redirects); err != nil {
+	for _, slot := range current.add {
+		dst := entrySlot(to, slot.key)
+		if err := exactDirectories(to, filepath.Dir(dst), true); err != nil {
+			return err
+		}
+		publish := func(stage string) error { return moveSlot(filepath.Dir(meta), stage, dst) }
+		if err := filesystem.CopyMergeTree(meta, entrySlot(from, slot.key), slot.version, current.redirects, publish); err != nil {
+			return err
+		}
+	}
+	if !maps.Equal(current.previous, current.forgotten) {
+		previous, err := readForgotten(to)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(previous, current.previous) {
+			return fmt.Errorf("forgotten paths changed while merging %s", to)
+		}
+		if err := writeForgotten(to, current.forgotten); err != nil {
+			return err
+		}
+	}
+	checkUnion := checkProject(plan.Union)
+	if err := checkUnion(to); err != nil {
 		return err
 	}
-	var policy filesystem.PathPolicy
-	after, targetVersion, err := policy.TreeEntries(to)
-	if err != nil {
-		return err
-	}
-	if unionDigest(after) != plan.Union {
-		return fmt.Errorf("project changed while merging %s", to)
-	}
-	return filesystem.RedirectTree(meta, from, to, plan.Source, targetVersion)
+	return filesystem.RedirectTree(meta, from, to, checkProject(plan.Source), checkUnion)
 }

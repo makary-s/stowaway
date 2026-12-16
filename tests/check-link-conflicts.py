@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise forced imports and batch conflict reporting against two working copies."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -7,7 +8,7 @@ import tempfile
 
 from fixture import environment
 
-BINARY = Path(os.environ.get("STOWAWAY_BINARY", Path(__file__).resolve().parents[1] / "dist/stowaway")).resolve()
+BINARY = Path(os.environ.get("STOWAWAY_BINARY", Path(__file__).resolve().parents[2] / "dist/stowaway")).resolve()
 
 
 def scenario(base):
@@ -62,7 +63,7 @@ def scenario(base):
     (work / "dirlink.local").symlink_to(external, target_is_directory=True)
     resolvable = ["external-new.local", "external-replace.local", "external-same.local", "regular-replace.local"]
     blocked = ["broken.local", "dirlink.local", "folder.local", "tracked.txt", "missing-*"]
-    entries = (peer / "regular-replace.local").resolve().parents[1]
+    entries = (peer / "regular-replace.local").resolve().parents[2]
 
     def pristine():
         assert not fresh.is_symlink() and not (entries / fresh.name).exists()
@@ -111,9 +112,15 @@ def scenario(base):
     alias.symlink_to(peer / "regular-replace.local")
     cli(work, "--use-local", "--replace-symlinks", fresh.name, alias.name, "regular-replace.local", success=False)
     pristine()
+    # A store's service directories are never importable data.
+    hidden = work / "internal.local"
+    hidden.symlink_to(alias.resolve().parent)
+    cli(work, "--use-local", "--replace-symlinks", hidden.name, success=False)
+    assert hidden.is_symlink()
+    hidden.unlink()
     # The same source can be copied independently when it stays unchanged.
     cli(work, "--use-local", "--replace-symlinks", alias.name)
-    assert alias.resolve() == entries / alias.name / "file"
+    assert alias.resolve() == entries / alias.name / ".stowaway" / alias.name
     assert alias.read_bytes() == old
     alias.write_bytes(b"independent snapshot")
     assert (peer / "regular-replace.local").read_bytes() == old
@@ -129,7 +136,7 @@ def scenario(base):
     pristine()
     cli(work, "-s", "default", "--use-local", "--replace-symlinks", fresh.name, *resolvable, resolvable[0])
     for name in resolvable + [fresh.name]:
-        assert (work / name).is_symlink() and (work / name).resolve() == entries / name / "file", name
+        assert (work / name).is_symlink() and (work / name).resolve() == entries / name / ".stowaway" / name, name
     for name in ("regular-replace.local", "external-replace.local"):
         assert (peer / name).read_bytes() == new, name
     assert (work / "external-new.local").read_bytes() == new
@@ -141,6 +148,42 @@ def scenario(base):
     assert source.read_bytes() == b"independent" and same.read_bytes() == old
     repeat = cli(work, "--use-local", "--replace-symlinks", *resolvable)
     assert repeat.strip() == "All 4 files are already linked", repeat
+
+    # A negated class matches one character within a name, never a slash.
+    for mount, content in ((work, "shared"), (peer, "private")):
+        (mount / "cfg").mkdir()
+        (mount / "cfg/x.local").write_text(content)
+        (mount / "cfgAx.local").write_text(content)
+    cli(work, "cfg/x.local", "cfgAx.local")
+    pattern = "cfg[!0]x.local"
+    item, = json.loads(cli(peer, "status", "--json", pattern))["files"]
+    assert item["path"] == "cfgAx.local"
+    diff = cli(peer, "diff", pattern)
+    assert "cfgAx.local" in diff and "cfg/x.local" not in diff, diff
+    for flags in [("--use-local", "--dry-run"), ("--use-shared", "--dry-run"), ("--use-shared",)]:
+        report = json.loads(cli(peer, "--json", *flags, pattern))
+        assert [item["path"] for item in report["results"]] == ["cfgAx.local"], report
+        assert (peer / "cfg/x.local").read_text() == "private"
+        assert not (peer / "cfg/x.local").is_symlink()
+        assert (peer / "cfgAx.local").read_text() == ("private" if report["dryRun"] else "shared")
+
+    # A trailing /** must select descendants only, even for stored paths.
+    (work / "services/a/config.local").write_bytes(old)
+    nested = work / "services/b/config.local/key.local"
+    nested.parent.mkdir()
+    nested.write_bytes(old)
+    cli(work, "services/a/config.local", "services/b/config.local/key.local")
+    private = peer / "services/a/config.local"
+    private.parent.mkdir(parents=True)
+    private.write_bytes(new)
+    pattern = "services/*/config.local/**"
+    item, = json.loads(cli(peer, "status", "--json", pattern))["files"]
+    assert item["path"] == "services/b/config.local/key.local"
+    for flags in [("--dry-run",), ()]:
+        report = json.loads(cli(peer, "--use-shared", "--json", *flags, pattern))
+        assert [item["path"] for item in report["results"]] == ["services/b/config.local/key.local"], report
+        assert not private.is_symlink() and private.read_bytes() == new
+    assert (peer / "services/b/config.local/key.local").samefile(nested)
 
 
 if __name__ == "__main__":

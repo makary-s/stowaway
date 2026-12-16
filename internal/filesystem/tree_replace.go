@@ -26,11 +26,16 @@ func (policy PathPolicy) ReplaceTree(src, dst, srcVersion, dstVersion string, al
 
 // PublishTree keeps the displaced snapshot until the working link is installed.
 func (policy PathPolicy) PublishTree(src, dst, srcVersion, dstVersion string, allowLinks bool, connect func() error) error {
+	return policy.PublishTreeAt(dst, src, dst, srcVersion, dstVersion, allowLinks, connect)
+}
+
+// PublishTreeAt keeps displaced data outside a live storage slot.
+func (policy PathPolicy) PublishTreeAt(stagePath, src, dst, srcVersion, dstVersion string, allowLinks bool, connect func() error) error {
 	var check func(string) error
 	if dstVersion != "" {
 		check = policy.treeCheck(dstVersion, allowLinks)
 	}
-	return policy.copyAndInstall(src, dst, srcVersion, check, connect)
+	return policy.copyAndInstall(stagePath, src, dst, srcVersion, check, connect)
 }
 
 // MaterializeTree replaces a managed link with a copy of the shared directory.
@@ -39,7 +44,7 @@ func (policy PathPolicy) MaterializeTree(work, snap, previous string) error {
 	if err != nil {
 		return err
 	}
-	return policy.copyAndInstall(snap, work, version, func(path string) error {
+	return policy.copyAndInstall(work, snap, work, version, func(path string) error {
 		if !PointsTo(path, previous) {
 			return fmt.Errorf("link changed: %s", work)
 		}
@@ -47,7 +52,7 @@ func (policy PathPolicy) MaterializeTree(work, snap, previous string) error {
 	}, nil)
 }
 
-func (policy PathPolicy) copyAndInstall(src, dst, version string, check func(string) error, connect func() error) error {
+func (policy PathPolicy) copyAndInstall(stagePath, src, dst, version string, check func(string) error, connect func() error) error {
 	if err := disjointTrees(src, dst); err != nil {
 		return err
 	}
@@ -61,7 +66,7 @@ func (policy PathPolicy) copyAndInstall(src, dst, version string, check func(str
 		}
 		return policy.treeCheck(version, false)(src)
 	}
-	return policy.swapTree(dst, prepare, check, version, connect)
+	return policy.swapTreeAt(stagePath, dst, prepare, check, version, connect)
 }
 
 // InstallTree connects an ordinary directory after checking its full contents.
@@ -119,7 +124,7 @@ type committedTreeError struct{ error }
 
 // A changed entry stays private if restoring it would overwrite a concurrent edit.
 // Keep a descriptor for cleanup so renaming an ancestor cannot redirect deletion.
-func withTreeStage(path string, use func(string) (bool, error)) error {
+func WithTreeStage(path string, use func(string) (bool, error)) error {
 	dir, err := os.MkdirTemp(filepath.Dir(path), ".stowaway-")
 	if err != nil {
 		return err
@@ -167,7 +172,7 @@ func (policy PathPolicy) swapTree(path string, prepare, check func(string) error
 }
 
 func (policy PathPolicy) swapTreeAt(stagePath, path string, prepare, check func(string) error, version string, connect func() error) error {
-	return withTreeStage(stagePath, func(stage string) (bool, error) {
+	return WithTreeStage(stagePath, func(stage string) (bool, error) {
 		if err := prepare(stage); err != nil {
 			return true, err
 		}
@@ -224,7 +229,7 @@ func (policy PathPolicy) swapTreeAt(stagePath, path string, prepare, check func(
 
 // ForgetTree displaces and rechecks the tree before deleting anything in it.
 func (policy PathPolicy) ForgetTree(path, version string, allowLinks bool) error {
-	return withTreeStage(path, func(stage string) (bool, error) {
+	return WithTreeStage(path, func(stage string) (bool, error) {
 		if err := moveNew(path, stage); err != nil {
 			return false, err
 		}
@@ -239,23 +244,27 @@ func (policy PathPolicy) ForgetTree(path, version string, allowLinks bool) error
 }
 
 // RedirectTree keeps existing absolute links live across a project merge.
-// Both roots are siblings. Verify the displaced tree and the union before
-// discarding the old contents, including on a concurrent editor save.
-func RedirectTree(meta, from, to, version, targetVersion string) error {
+// The catalog verifies both the displaced project and the published union
+// using the storage layout, including its reserved metadata directories.
+func RedirectTree(meta, from, to string, checkSource, checkUnion func(string) error) error {
 	var policy PathPolicy
 	prepare := func(stage string) error { return os.Symlink(filepath.Base(to), stage) }
-	return policy.swapTreeAt(filepath.Join(meta, "merge"), from, prepare, policy.treeCheck(version, true), "", func() error {
-		return policy.treeCheck(targetVersion, true)(to)
+	return policy.swapTreeAt(filepath.Join(meta, "merge"), from, prepare, checkSource, "", func() error {
+		return checkUnion(to)
 	})
 }
 
 // Keep partial copies outside snapshot roots, including after process death.
-func CopyMergeTree(meta, src, dst string, redirects map[string]string) error {
-	return withTreeStage(filepath.Join(meta, "merge"), func(stage string) (bool, error) {
+func CopyMergeTree(meta, src, version string, redirects map[string]string, publish func(string) error) error {
+	return WithTreeStage(filepath.Join(meta, "merge"), func(stage string) (bool, error) {
 		scan := treeScan{redirects: redirects}
-		if _, err := scan.scan(src, stage); err != nil {
+		copied, err := scan.scan(src, stage)
+		if err != nil {
 			return true, err
 		}
-		return true, moveNew(stage, dst)
+		if copied != version {
+			return true, fmt.Errorf("directory changed while copying %s", src)
+		}
+		return true, publish(stage)
 	})
 }

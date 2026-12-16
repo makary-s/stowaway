@@ -12,7 +12,7 @@ func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	base := t.TempDir()
 	work, snap := filepath.Join(base, "work"), filepath.Join(base, "stored")
 	content := filepath.Join(base, "entries", "slot", "directory")
-	if err := os.MkdirAll(filepath.Dir(content), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filepath.Dir(content)), 0700); err != nil {
 		t.Fatal(err)
 	}
 	for _, root := range []string{work, snap} {
@@ -42,12 +42,12 @@ func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := policy.ApplyUnion(work, files, content, base, plan, UnionJournal{Commit: func() error { return nil }, Save: func(record UnionRecord) error {
+	if err := policy.ApplyUnion(work, files, content, base, plan, UnionJournal{Publish: moveNew, Commit: func() error { return nil }, Save: func(record UnionRecord) error {
 		if record.LocalBackup != "" {
 			return nil
 		}
 		staged := filepath.Join(base, record.Stage, "entry")
-		if versionOfTree(t, staged) != record.Result {
+		if versionOfTree(t, filepath.Join(staged, filepath.Base(content))) != record.Result {
 			t.Fatal("journal does not identify the staged tree")
 		}
 		if _, err := os.Lstat(content); !os.IsNotExist(err) {

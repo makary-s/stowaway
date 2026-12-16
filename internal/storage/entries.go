@@ -1,52 +1,16 @@
 package storage
 
 import (
-	"crypto/sha256"
-	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 
 	"stowaway/internal/filesystem"
 )
-
-var entryEscapes = strings.NewReplacer("%", "%25", "／", "%EF%BC%8F", "/", "／")
-
-func entryName(key string) string {
-	name := entryEscapes.Replace(key)
-	// Keep dot paths visible in Finder and distinct from private staging paths.
-	if strings.HasPrefix(name, ".") {
-		name = "／" + name
-	}
-	const maxBytes = 255
-	if len(name) <= maxBytes {
-		return name
-	}
-	// A literal percent is escaped, so a short name cannot mimic this suffix.
-	sum := sha256.Sum256([]byte(key))
-	suffix := fmt.Sprintf("%%~%x", sum[:12])
-	end := maxBytes - len(suffix)
-	for !utf8.RuneStart(name[end]) {
-		end--
-	}
-	return name[:end] + suffix
-}
-
-// Each path has its own slot so sharing a child cannot revive a forgotten parent.
-func entrySlot(root, key string) string {
-	return filepath.Join(root, "entries", entryName(key))
-}
-
-func directoryContent(root, key string) string {
-	return filepath.Join(entrySlot(root, key), "directory")
-}
-
-func fileContent(root, key string) string {
-	return filepath.Join(entrySlot(root, key), "file")
-}
 
 func (p *Catalog) projectRoot(id string) string {
 	return filepath.Join(p.directory, id, p.project)
@@ -57,57 +21,41 @@ type entry struct {
 	file, dir, redirect bool
 }
 
-// A forgotten entry retains its key. The two distinct target names keep
-// existing symlinks broken when the other kind is later shared.
-func readEntry(slot, expected string) (entry, error) {
-	f, _, err := filesystem.OpenRegular(filepath.Join(slot, "path"))
+// A slot contains exactly one payload. Its type is the live source of truth.
+func readEntry(slot, key string) (entry, error) {
+	if err := validEntryKey(key); err != nil {
+		return entry{}, err
+	}
+	dir, err := os.OpenFile(slot, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_RDONLY, 0)
 	if err != nil {
 		return entry{}, err
 	}
-	defer f.Close()
-	data, err := io.ReadAll(f)
+	defer dir.Close()
+	items, err := dir.ReadDir(-1)
 	if err != nil {
 		return entry{}, err
 	}
-	key := string(data)
-	if filesystem.ValidKey(key) != nil || filepath.Base(slot) != entryName(key) || expected != "" && key != expected {
-		return entry{}, fmt.Errorf("Invalid shared path record: %s", slot)
+	if len(items) != 1 || items[0].Name() != filepath.Base(key) {
+		return entry{}, fmt.Errorf("invalid shared entry at %s", slot)
 	}
-	file, err := filesystem.Entry(filepath.Join(slot, "file"))
-	if err != nil {
-		return entry{}, err
-	}
-	dir, err := filesystem.Entry(filepath.Join(slot, "directory"))
-	if err != nil {
-		return entry{}, err
-	}
-	if dir != nil && (!dir.IsDir() || file != nil) {
-		return entry{}, fmt.Errorf("Invalid shared directory: %s", slot)
-	}
-	e := entry{key: key, dir: dir != nil}
-	if file != nil {
-		switch {
-		case file.Mode().IsRegular():
-			e.file = true
-		case file.Mode()&os.ModeSymlink != 0:
-			e.redirect = true
-		default:
-			return entry{}, fmt.Errorf("Invalid shared file: %s", slot)
-		}
+	mode := items[0].Type()
+	e := entry{key: key, file: mode.IsRegular(), dir: mode.IsDir(), redirect: mode&os.ModeSymlink != 0}
+	if !e.file && !e.dir && !e.redirect {
+		return entry{}, fmt.Errorf("invalid shared entry type at %s", slot)
 	}
 	return e, nil
 }
 
 // A redirect is valid only for the same relative file in an ancestor's tree.
-// Check the exact relative address before inspecting anything inside the tree.
+// An empty target means a regular file now occupies a parent directory.
 func redirectTarget(root, key string) (string, error) {
-	path := fileContent(root, key)
+	path := entryContent(root, key)
 	target, err := os.Readlink(path)
 	if err != nil {
 		return "", err
 	}
 	for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
-		tree := directoryContent(root, parent)
+		tree := entryContent(root, parent)
 		sub := strings.TrimPrefix(key, parent+"/")
 		want, err := filepath.Rel(filepath.Dir(path), filepath.Join(tree, sub))
 		if err != nil {
@@ -127,7 +75,24 @@ func redirectTarget(root, key string) (string, error) {
 		if !e.dir {
 			break
 		}
-		return filesystem.CheckedPath(tree, sub, false)
+		dst := filepath.Join(tree, sub)
+		blocked, err := filesystem.BlockedDirectory(tree, filepath.Dir(dst))
+		if err != nil {
+			return "", err
+		}
+		if blocked == "" {
+			return dst, nil
+		}
+		// A normal edit can break old links without invalidating the catalog.
+		// Never traverse a symlink or treat an inaccessible path as missing.
+		info, err := os.Lstat(blocked)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode().IsRegular() {
+			return "", nil
+		}
+		return "", fmt.Errorf("Expected a directory: %s", blocked)
 	}
 	return "", fmt.Errorf("Invalid file redirect: %s", path)
 }
@@ -138,36 +103,73 @@ func (p *Catalog) entries(name string) ([]entry, error) {
 		return nil, p.unknownStore(name)
 	}
 	root := p.projectRoot(id)
-	base := filepath.Join(root, "entries")
-	if err := filesystem.CheckDirectories(p.directory, base); err != nil {
+	if err := filesystem.CheckDirectories(p.directory, root); err != nil {
 		return nil, err
 	}
-	items, err := os.ReadDir(base)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+	return projectEntries(root)
+}
+
+func projectEntries(root string) ([]entry, error) {
+	if err := checkLayout(root); err != nil {
+		return nil, err
 	}
+	base := entriesRoot(root)
+	if err := exactDirectories(root, base, false); err != nil {
+		return nil, err
+	}
+	if info, err := filesystem.Entry(base); err != nil || info == nil {
+		return nil, err
+	}
+	dir, err := os.OpenRoot(base)
 	if err != nil {
 		return nil, err
 	}
+	defer dir.Close()
 	var result []entry
-	for _, item := range items {
-		if strings.HasPrefix(item.Name(), ".stage-") {
-			continue
-		}
-		slot := filepath.Join(base, item.Name())
-		if !item.IsDir() {
-			return nil, fmt.Errorf("Expected a shared path record: %s", slot)
-		}
-		e, err := readEntry(slot, "")
+	err = fs.WalkDir(dir.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil, err
+			return err
+		}
+		if path == "." {
+			return nil
+		}
+		if !d.IsDir() {
+			return fmt.Errorf("unexpected entry in storage: %s", path)
+		}
+		if d.Name() != marker {
+			return validEntryKey(path)
+		}
+		key := filepath.Dir(path)
+		if err := checkAddress(root, key); err != nil {
+			return err
+		}
+		e, err := readEntry(entrySlot(root, key), key)
+		if err != nil {
+			return err
 		}
 		if e.redirect {
-			if _, err := redirectTarget(root, e.key); err != nil {
-				return nil, err
+			if _, err := redirectTarget(root, key); err != nil {
+				return err
 			}
 		}
 		result = append(result, e)
+		return fs.SkipDir
+	})
+	if err != nil {
+		return nil, err
+	}
+	active := make(map[string]bool, len(result))
+	for _, e := range result {
+		if !e.redirect {
+			active[e.key] = true
+		}
+	}
+	for key := range active {
+		for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
+			if active[parent] {
+				return nil, fmt.Errorf("overlapping shared entries %s and %s", parent, key)
+			}
+		}
 	}
 	return result, nil
 }
@@ -177,11 +179,12 @@ func (p *Catalog) lookup(name, key string) (entry, error) {
 	if !ok {
 		return entry{}, p.unknownStore(name)
 	}
-	if err := filesystem.ValidKey(key); err != nil {
+	root := p.projectRoot(id)
+	if err := checkAddress(root, key); err != nil {
 		return entry{}, err
 	}
-	slot := entrySlot(p.projectRoot(id), key)
-	if err := filesystem.CheckDirectories(p.directory, slot); err != nil {
+	slot := entrySlot(root, key)
+	if err := exactDirectories(p.directory, slot, false); err != nil {
 		return entry{}, err
 	}
 	if info, err := filesystem.Entry(slot); err != nil || info == nil {
@@ -201,7 +204,7 @@ func (p *Catalog) liveDirectory(name, key string) (string, error) {
 		return "", err
 	}
 	if e.dir {
-		return directoryContent(p.projectRoot(p.ids[name]), key), nil
+		return entryContent(p.projectRoot(p.ids[name]), key), nil
 	}
 	if p.other != nil {
 		return p.other.liveDirectory(name, key)
@@ -211,7 +214,7 @@ func (p *Catalog) liveDirectory(name, key string) (string, error) {
 
 // DirectoryOwner finds a strict ancestor, even outside the command's scope.
 func (p *Catalog) DirectoryOwner(key string) (string, error) {
-	if err := filesystem.ValidKey(key); err != nil {
+	if err := validEntryKey(key); err != nil {
 		return "", err
 	}
 	for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
@@ -230,10 +233,10 @@ func (p *Catalog) CheckFile(store, key string) error {
 	return p.checkOverlap(store, key, false)
 }
 
-// Physical slots are flat. Enforce the hierarchy required to restore the
+// Enforce the hierarchy required to restore the
 // snapshots together. Files in different stores may have different layouts.
 func (p *Catalog) checkOverlap(store, key string, directory bool) error {
-	if err := filesystem.ValidKey(key); err != nil {
+	if err := validEntryKey(key); err != nil {
 		return err
 	}
 	if p.other != nil {
@@ -295,35 +298,23 @@ func (p *Catalog) prepareContent(name, key string, create bool) (string, error) 
 	if create {
 		delete(p.entryIndex, name)
 	}
-	return filepath.Join(slot, "directory"), nil
+	return filepath.Join(slot, filepath.Base(key)), nil
 }
 
+// Only the route to a slot can be created ahead of publication.
 func (p *Catalog) slot(name, key string, create bool) (string, error) {
-	e, err := p.lookup(name, key)
-	if err != nil {
+	if _, err := p.lookup(name, key); err != nil {
 		return "", err
 	}
-	slot := entrySlot(p.projectRoot(p.ids[name]), key)
-	if create && e.key == "" {
-		if err := prepareSlot(slot, key); err != nil {
+	root := p.projectRoot(p.ids[name])
+	slot := entrySlot(root, key)
+	if create {
+		if _, err := readForgotten(root); err != nil {
+			return "", err
+		}
+		if err := exactDirectories(p.directory, filepath.Dir(slot), true); err != nil {
 			return "", err
 		}
 	}
 	return slot, nil
-}
-
-func prepareSlot(slot, key string) error {
-	base := filepath.Dir(slot)
-	if err := os.MkdirAll(base, 0700); err != nil {
-		return err
-	}
-	stage, err := os.MkdirTemp(base, ".stage-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
-	if err := os.WriteFile(filepath.Join(stage, "path"), []byte(key), 0600); err != nil {
-		return err
-	}
-	return os.Rename(stage, slot)
 }

@@ -26,6 +26,12 @@ relative to the invocation directory, ignore and storage flags,
 a symlink `target` and an inspection `error`. Use the file's store with
 `-s` for subsequent operations. Do not infer the on-disk layout from project IDs.
 
+A broken managed link can have `"kind": "unknown"` when the last type was
+unavailable during conversion. Only an exact path can prune such a link.
+If the forgotten-path history is unreadable, status can still list active
+entries. It returns a top-level `error` and exits with a nonzero code.
+Restore the history from backup before changing shared data.
+
 When version control tracks a path or a file inside a directory, `trackedBy`
 identifies the version control system (for example, `"Git"`). A path can have
 both `"ignored": true` and `"trackedBy": "Git"` if an ignore rule was added

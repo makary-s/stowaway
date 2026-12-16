@@ -35,9 +35,9 @@ func (p PathPolicy) Check(key string) error {
 	return nil
 }
 
-// CheckTree inspects names only, so status and shell reminders never read file
-// contents. Writers enforce the same policy again during the actual copy.
-func (p PathPolicy) CheckTree(path string) error {
+// CheckTree inspects names and entry types without reading file contents.
+// Comparisons can describe nested links, but restoration cannot install them.
+func (p PathPolicy) CheckTree(path string, allowLinks bool) error {
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return err
@@ -49,6 +49,9 @@ func (p PathPolicy) CheckTree(path string) error {
 		}
 		if p.Protects(entry.Name()) {
 			return fmt.Errorf("Cannot share a folder containing %w at %q.", ErrProtected, key)
+		}
+		if !allowLinks && entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrTreeSymlink, key)
 		}
 		return nil
 	})

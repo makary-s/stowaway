@@ -48,7 +48,15 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 		}
 		keys = append(keys, slices.Collect(maps.Keys(fresh))...)
 	}
+	pruned := make(map[string]bool)
 	plan := func(key string) (change, error) {
+		if opts.DryRun && len(pruned) > 0 {
+			for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
+				if pruned[parent] {
+					return previewBelowPruned(p, key, store, parent, opts)
+				}
+			}
+		}
 		if _, ok := fresh[key]; !ok {
 			return automatic(p, key, store, opts, broken[key])
 		}
@@ -78,6 +86,9 @@ func restore(p *worktree.Tree, store string, opts execution.Options, stop func()
 		c, err := plan(key)
 		if err != nil {
 			return outcome{}, err
+		}
+		if opts.DryRun && c.actionName == "prune" {
+			pruned[key] = true
 		}
 		if !opts.DryRun && c.work != "" {
 			if err := c.applyTo(p, store, nil); err != nil {
@@ -110,7 +121,7 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 			return change{actionName: "broken"}, nil
 		}
 		c, err := prepare(p, key, store, opts)
-		if err == nil && c.actionName != "prune" {
+		if err == nil && c.actionName != "prune" && c.actionName != "unknown-kind" {
 			return change{}, errors.New("Link changed. Check it with stowaway status.")
 		}
 		return c, err
@@ -166,6 +177,34 @@ func automatic(p *worktree.Tree, key, store string, opts execution.Options, brok
 	// Bulk --prune also restores missing files. An explicit path only prunes.
 	opts.Prune = false
 	c, err := prepare(p, key, store, opts)
+	return restoreOutcome(c, err, opts)
+}
+
+// Sorted bulk restores visit a broken parent first. During a preview that
+// link still blocks inspection. Validate the stored child as a missing path
+// without following the link or changing the real working copy.
+func previewBelowPruned(p *worktree.Tree, key, store, parent string, opts execution.Options) (change, error) {
+	view := *p
+	view.Config = p.PreviewAfterPrune(parent)
+	if view.Paths.Check(key) != nil {
+		return change{actionName: "metadata"}, nil
+	}
+	ignored, err := view.Ignored(key)
+	if err != nil {
+		return change{}, err
+	}
+	if !ignored {
+		return change{actionName: "ignored"}, nil
+	}
+	snap, err := p.Storage.SnapshotPath(store, key, false)
+	if err != nil {
+		return change{}, err
+	}
+	a, err := (plan{key: key, snap: snap}).restoreMissing(&view, store, false)
+	return restoreOutcome(change{actionName: a.action}, err, opts)
+}
+
+func restoreOutcome(c change, err error, opts execution.Options) (change, error) {
 	if !opts.RestoreOnly && errors.Is(err, project.ErrDirectoryNotIgnored) {
 		return change{actionName: "ignored"}, nil
 	}
@@ -225,6 +264,8 @@ func describe(p *worktree.Tree, store string, opts execution.Options) func(outco
 			}}
 		case "broken":
 			return batch.Description{Action: action, Title: "Broken links", Unchanged: true, Issue: true, Hint: hints.Broken(path, opts.Storage)}
+		case "unknown-kind":
+			return batch.Description{Action: "broken", Title: "Broken links of unknown type", Unchanged: true, Issue: true, Hint: "Run stowaway --prune with the exact path to remove each link."}
 		case "external-broken":
 			return batch.Description{Action: action, Title: "Broken external links", Unchanged: true, Issue: true, Hint: hints.BrokenExternal}
 		}
@@ -291,13 +332,9 @@ func defaultCandidates(p *worktree.Tree, keys []string, store string) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	slices.Sort(matches)
 	for _, match := range matches {
-		key, dir := strings.CutSuffix(match, "/")
-		if known[key] || p.Scope != "" && !strings.HasPrefix(key, p.Scope+"/") {
-			continue
-		}
-		if _, ok := fresh[key]; ok {
+		key, dir := match.Path, match.Kind == selection.Directory
+		if known[key] {
 			continue
 		}
 		covered := false

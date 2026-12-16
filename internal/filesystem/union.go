@@ -106,12 +106,13 @@ type UnionRecord struct {
 }
 
 type UnionJournal struct {
-	Save   func(UnionRecord) error
-	Commit func() error
+	Publish func(string, string) error
+	Save    func(UnionRecord) error
+	Commit  func() error
 }
 
 func (policy PathPolicy) ApplyUnion(work string, files map[string]string, content, meta string, plan TreeUnion, journal UnionJournal) error {
-	if err := disjointTrees(work, content); err != nil {
+	if err := disjointTrees(work, filepath.Dir(content)); err != nil {
 		return err
 	}
 	local, lv, err := policy.TreeEntries(work)
@@ -130,11 +131,15 @@ func (policy PathPolicy) ApplyUnion(work string, files map[string]string, conten
 			union[key] = entry
 		}
 	}
-	return withTreeStage(filepath.Join(meta, "union"), func(stage string) (bool, error) {
-		if err := policy.copyUnion(stage, work, union, files); err != nil {
+	return WithTreeStage(filepath.Join(meta, "union"), func(stage string) (bool, error) {
+		if err := os.Mkdir(stage, 0700); err != nil {
 			return true, err
 		}
-		copied, version, err := policy.TreeEntries(stage)
+		payload := filepath.Join(stage, filepath.Base(content))
+		if err := policy.copyUnion(payload, work, union, files); err != nil {
+			return true, err
+		}
+		copied, version, err := policy.TreeEntries(payload)
 		if err != nil {
 			return true, err
 		}
@@ -216,10 +221,17 @@ func (policy PathPolicy) ResumeUnion(work string, files map[string]string, conte
 	if info, err := Entry(content); err != nil {
 		return err
 	} else if info == nil {
-		if err := policy.treeCheck(r.Result, false)(stage); err != nil {
+		items, err := os.ReadDir(stage)
+		if err != nil {
+			return err
+		}
+		if len(items) != 1 || items[0].Name() != filepath.Base(content) || !items[0].IsDir() {
+			return fmt.Errorf("invalid staged entry at %s", stage)
+		}
+		if err := policy.treeCheck(r.Result, false)(filepath.Join(stage, filepath.Base(content))); err != nil {
 			return fmt.Errorf("staged tree %s: %w", stage, err)
 		}
-		if err := moveNew(stage, content); err != nil {
+		if err := j.Publish(stage, filepath.Dir(content)); err != nil {
 			return err
 		}
 	}

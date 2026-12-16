@@ -126,5 +126,10 @@ func (c change) applyTree(p *worktree.Tree, store string, replaced map[string]bo
 	if dst != c.snap {
 		return execution.ErrStale
 	}
-	return p.Paths.PublishTree(c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, connect)
+	if c.sharedVersion == "" {
+		return p.Storage.PublishEntry(store, c.key, c.work, func(dest string) error {
+			return p.Paths.ReplaceTree(c.source, dest, c.localVersion, "", false)
+		}, connect)
+	}
+	return p.Paths.PublishTreeAt(filepath.Join(p.Directory, ".stowaway", "replace"), c.source, c.snap, c.localVersion, c.sharedVersion, c.allowLinks, connect)
 }

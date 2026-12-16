@@ -32,7 +32,7 @@ func TestIgnoreScopes(t *testing.T) {
 		"raw": false, "raw/keep": false, "raw/sub/any": true, "file.a": false, "file.{a,b}": true,
 		"readme": true, "space ": true, "space": false, "abc1xyz": true,
 	} {
-		if got, err := check(key); err != nil || got != want {
+		if got, err := check.Ignored(key); err != nil || got != want {
 			t.Errorf("%q: got %v, %v, want %v", key, got, err, want)
 		}
 	}
@@ -52,7 +52,12 @@ func TestGlobSelection(t *testing.T) {
 	if err := os.Symlink("dir", filepath.Join(cwd, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	keys, problems := Expand(nil, root, cwd, nil, []string{"**/.local", "[!a].local", "b.local", "[a].local", "missing/*.local", "alias/*.local", "../*.local"}, false, nil, nil)
+	selector := Selector{Root: root, Scope: "src"}
+	matches, problems := selector.Expand(nil, []string{"**/.local", "[!a].local", "b.local", "[a].local", "missing/*.local", "alias/*.local", "../*.local"}, false, false)
+	var keys []string
+	for _, match := range matches {
+		keys = append(keys, match.Path)
+	}
 	want := []string{"src/.local", "src/[a].local", "src/b.local", "src/dir/.local"}
 	if !slices.Equal(keys, want) || len(problems) != 3 {
 		t.Fatalf("keys %v problems %v", keys, problems)

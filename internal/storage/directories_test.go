@@ -1,25 +1,43 @@
 package storage
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestEntryNames(t *testing.T) {
-	for key, want := range map[string]string{
-		".claude/commands":   "／.claude／commands",
-		"app/config":         "app／config",
-		"app／config":         "app%EF%BC%8Fconfig",
-		"app%EF%BC%8Fconfig": "app%25EF%25BC%258Fconfig",
-	} {
-		if got := entryName(key); got != want {
-			t.Errorf("%q became %q, want %q", key, got, want)
+	root := t.TempDir()
+	catalog, err := Open(root, "", "example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The full key can exceed the filesystem's limit for a single name.
+	prefix := "app/" + strings.Repeat("я", 124) + "/settings/"
+	keys := []string{".claude/commands", "app/config", "app／config", "app%EF%BC%8Fconfig", prefix + "a", prefix + "b"}
+	for _, key := range keys {
+		path, err := catalog.SnapshotPath("default", key, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(root, "default", "example", "v2", "entries", key, ".stowaway", filepath.Base(key))
+		if path != want {
+			t.Fatalf("%q became %q, want %q", key, path, want)
+		}
+		if err := catalog.PublishEntry("default", key, "", func(dest string) error {
+			return os.WriteFile(dest, []byte(key), 0600)
+		}, nil); err != nil {
+			t.Fatal(err)
 		}
 	}
-	prefix := "app/" + strings.Repeat("я", 120) + "/settings/"
-	a, b := entryName(prefix+"a"), entryName(prefix+"b")
-	if a == b || len(a) > 255 || !utf8.ValidString(a) || !strings.HasPrefix(a, "app／я") || entryName(a) == a {
-		t.Fatalf("ambiguous or invalid long names: %q, %q", a, b)
+	got, err := catalog.Keys("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(keys)
+	if !slices.Equal(got, keys) {
+		t.Fatalf("inventory keys %q, want %q", got, keys)
 	}
 }
