@@ -58,13 +58,14 @@ func gitIgnoreRules(root string) (ignoreConfig, error) {
 			if err != nil {
 				return rules, err
 			}
-			dir = filepath.Join(home, ".config")
+			dir = home + "/.config"
 		}
-		path = filepath.Join(dir, "git", "ignore")
+		path = dir + "/git/ignore"
 	}
 	if path != "" && path != os.DevNull {
 		if !filepath.IsAbs(path) {
-			path = filepath.Join(root, path)
+			// A symlink before ".." must be traversed by the filesystem.
+			path = root + "/" + path
 		}
 		rules.GlobalFiles = append(rules.GlobalFiles, path)
 	}
@@ -73,7 +74,7 @@ func gitIgnoreRules(root string) (ignoreConfig, error) {
 		return rules, err
 	}
 	if !filepath.IsAbs(exclude) {
-		exclude = filepath.Join(root, exclude)
+		exclude = root + "/" + exclude
 	}
 	rules.GlobalFiles = append(rules.GlobalFiles, exclude)
 	return rules, nil
@@ -157,7 +158,7 @@ func gitRepository(cwd string) (Repository, error) {
 		}
 		return Repository{}, fmt.Errorf("git rev-parse failed: %w", err)
 	}
-	root, err := filepath.EvalSymlinks(strings.TrimRight(string(out), "\r\n"))
+	root, err := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
 	if err != nil {
 		return Repository{}, err
 	}
@@ -166,7 +167,7 @@ func gitRepository(cwd string) (Repository, error) {
 		return Repository{}, err
 	}
 	if !filepath.IsAbs(common) {
-		common = filepath.Join(root, common)
+		common = root + "/" + common
 	}
 	common, err = filepath.EvalSymlinks(common)
 	if err != nil {
@@ -198,8 +199,12 @@ func hashKey(kind, value string) string {
 	return fmt.Sprintf("git/%s/%x", kind, sha256.Sum256([]byte(value)))
 }
 
-var scpOrigin = regexp.MustCompile(`^(?:[^@/]+@)?(\[[^\]]+\]|[^/:]+):(.+)$`)
+// Only the portion before the first non-IPv6 colon can contain a username.
+// The repository path itself can contain both '@' and ':'.
+var scpOrigin = regexp.MustCompile(`(?s)^(?:[^/:]+@)?(\[[^\]/]+\]|[^/:]+):(.+)$`)
 var remoteHelper = regexp.MustCompile(`^[a-zA-Z0-9+.-]+::`)
+
+var gitURLSpecial = regexp.MustCompile("%[[:xdigit:]]{2}|[%?#]")
 
 const absoluteSCP = "scp-absolute"
 
@@ -213,16 +218,30 @@ func gitOrigin(address, root string) (string, error) {
 			if strings.HasPrefix(m[2], "/") {
 				service = absoluteSCP
 			}
-			return networkOrigin(m[1], m[2], service)
+			// SCP paths are literal. A percent escape here names a different
+			// repository from the decoded path in an SSH URL.
+			return networkOrigin(m[1], (&url.URL{Path: m[2]}).EscapedPath(), service)
 		}
 		return localOrigin(address, root)
+	}
+	scheme, _, _ := strings.Cut(address, "://")
+	switch strings.ToLower(scheme) {
+	case "file", "ssh", "git":
+		// Git decodes nonzero %HH escapes once. It treats stray percent
+		// signs, %00, '?' and '#' as literal path characters.
+		address = gitURLSpecial.ReplaceAllStringFunc(address, func(s string) string {
+			if len(s) == 1 || s == "%00" {
+				return url.PathEscape(s)
+			}
+			return s
+		})
 	}
 	u, err := url.Parse(address)
 	if err != nil {
 		return "", errors.New("Invalid Git origin URL.")
 	}
 	if u.Scheme == "file" {
-		if (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) || !filepath.IsAbs(u.Path) || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
+		if (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) || !filepath.IsAbs(u.Path) {
 			return "", errors.New("Invalid local Git origin URL.")
 		}
 		return localOrigin(u.Path, root)
@@ -239,6 +258,10 @@ func gitOrigin(address, root string) (string, error) {
 	host := u.Hostname()
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
+	}
+	if u.Scheme == "ssh" || u.Scheme == "git" {
+		// Git decodes the path before invoking the remote helper.
+		u.RawPath = ""
 	}
 	return networkOrigin(host, u.EscapedPath(), service)
 }
@@ -263,14 +286,15 @@ func localOrigin(path, root string) (string, error) {
 		return "", errors.New("Cannot determine primary Git worktree.")
 	}
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(primary[9:], path)
+		path = primary[9:] + "/" + path
 	}
-	path = filepath.Clean(path)
-	if _, err := os.Stat(path); err == nil {
-		path, err = filepath.EvalSymlinks(path)
-		if err != nil {
-			return "", err
-		}
+	// Git traverses symlinks before "..". Cleaning first can associate
+	// a different repository with the same shared files.
+	resolved, err := filesystem.Canonical(path)
+	if err == nil {
+		path = resolved
+	} else if !os.IsNotExist(err) {
+		return "", err
 	}
 	return hashKey("local", path), nil
 }
@@ -283,5 +307,6 @@ func runVCS(dir, program string, args ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s %s failed: %w", program, args[0], err)
 	}
-	return strings.TrimRight(string(out), "\r\n"), nil
+	// Only the final LF is Git's delimiter. Local paths may end in CR or LF.
+	return strings.TrimSuffix(string(out), "\n"), nil
 }

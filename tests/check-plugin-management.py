@@ -29,7 +29,9 @@ def exercise(base):
 
     a, b = plugin("alpha"), plugin("beta")
     assert "Built-in" in cli() and not cfg.exists()
-    assert "Disabled" in cli("add", a, "--disabled")
+    (base / "sources").mkdir()
+    (base / "sources/alias").symlink_to(b)
+    assert "Disabled" in cli("add", "sources/alias/../" + a.name, "--disabled")
     assert "Disabled" in cli()
     (a / "nested").mkdir()
     (a / "nested/file").write_text("new")

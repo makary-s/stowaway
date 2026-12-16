@@ -28,6 +28,14 @@ func compile(raw string, kind Kind, ignore bool) (*pattern, error) {
 	var head *pattern
 	tail := &head
 	for part := range strings.SplitSeq(raw, "/") {
+		if ignore {
+			part = strings.ReplaceAll(part, "\x00", "/")
+		}
+		// In ignore rules a longer run has the same meaning as two stars.
+		// doublestar otherwise requires a nonempty match for a trailing "***".
+		if ignore && strings.HasSuffix(part, "***") {
+			part = strings.TrimRight(part, "*") + "**"
+		}
 		if !doublestar.ValidatePattern(part) {
 			return nil, doublestar.ErrBadPattern
 		}

@@ -93,10 +93,24 @@ func (p *Catalog) ForgottenKind(store, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if entries[key] == "" && p.other != nil {
-		return p.other.ForgottenKind(store, key)
+	if p.other != nil {
+		other, err := p.other.ForgottenKind(store, key)
+		if err != nil {
+			return "", err
+		}
+		return mergedKind(entries[key], other), nil
 	}
 	return entries[key], nil
+}
+
+func mergedKind(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b != "" && a != b {
+		return "unknown"
+	}
+	return a
 }
 
 // Publish first. A stale forgotten record cannot override a live payload.

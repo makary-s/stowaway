@@ -37,13 +37,14 @@ def exercise(base):
     for root in (a, b):
         (root / ".workspace").mkdir()
         (root / ".workspace/id").write_text(json.dumps(dict(id=project, root=str(root))))
-        (root / ".localignore").write_text(".env\n*.private\nsettings\n")
+        (root / ".localignore").write_text(".env\n*.private\nsettings\nя.case\n")
 
     # An external resolver wins even inside Git. Only Git shortens its own IDs.
     (a / ".ENV").write_text("local")
     assert not json.loads(cli(a, "status", "--json", ".ENV"))["files"][0]["ignored"]
     (a / ".workspace/id").write_text(json.dumps(dict(id=project, root=str(a), ignoreCase=True)))
     assert json.loads(cli(a, "status", "--json", ".ENV"))["files"][0]["ignored"]
+    assert json.loads(cli(a, "status", "--json", "Я.case"))["files"][0]["ignored"]
     assert project in cli(a, "status", ".ENV")
     for folder in ("State", "state-local"):
         (a / folder).mkdir()

@@ -34,8 +34,9 @@ function run(cwd, args) {
       }
       if (reply.error) return reject(Object.assign(new Error(reply.error.message), { code: reply.error.code }))
       if (args[0] === 'status' && (!Array.isArray(reply.files) ||
-          reply.files.some(file => file?.kind !== 'file' && file?.kind !== 'directory'))) {
-        return reject(Object.assign(new Error('Invalid status response. Each entry must have kind "file" or "directory". Update the Stowaway CLI.'), { code: 'unsupported' }))
+          reply.files.some(file => file?.kind !== 'file' && file?.kind !== 'directory' &&
+            !(file?.kind === 'unknown' && file.type === 'broken')))) {
+        return reject(Object.assign(new Error('Invalid status response. Check the entry types and update the Stowaway CLI.'), { code: 'unsupported' }))
       }
       if (err && !reply.results && !reply.files) return reject(new Error('The operation failed. Refresh to check the files.'))
       resolve(reply)

@@ -102,6 +102,18 @@ func Load(needRules bool) (*Config, error) {
 	return cfg, err
 }
 
+// Preserve parent traversals through symlinks, including a logical $PWD.
+func absolutePath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return cwd + "/" + path, nil
+}
+
 // ConfigPath locates the user config without opening it or resolving a project.
 func ConfigPath() (string, error) {
 	dir := os.Getenv("XDG_CONFIG_HOME")
@@ -110,9 +122,19 @@ func ConfigPath() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		dir = filepath.Join(home, ".config")
+		dir = home + "/.config"
 	}
-	return filepath.Abs(filepath.Join(dir, "stowaway", "stowaway.yaml"))
+	dir, err := absolutePath(dir)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(dir+"/", "/../") {
+		dir, err = filesystem.Canonical(dir)
+		if err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(dir, "stowaway", "stowaway.yaml"), nil
 }
 
 // Resolve identifies the project before any optional ignore commands run.
@@ -171,12 +193,12 @@ func resolve(lookup Lookup, source string) (*Config, error) {
 	if scope == "." {
 		scope = ""
 	}
-	directory := filepath.Join(xdgDir("XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "stowaway")
+	directory := xdgDir("XDG_DATA_HOME", home+"/.local/share") + "/stowaway"
 	if cfg.Storage.Directory != nil {
 		directory = *cfg.Storage.Directory
 	}
 	if strings.HasPrefix(directory, "~/") {
-		directory = filepath.Join(home, directory[2:])
+		directory = home + directory[1:]
 	}
 	if !filepath.IsAbs(directory) {
 		return nil, errors.New("Expected an absolute storage.directory.")
@@ -212,7 +234,8 @@ func (c *Config) loadRules(automatic bool) error {
 		// A user-configured command can run a script supplied by the new checkout.
 		return errors.New("automatic restore skipped because Git uses ignore.command. Review it before running stowaway")
 	}
-	ignored, err := selection.New(c.Root, ignore.Files, ignore.GlobalFiles, ignore.Command, c.fold)
+	options := selection.IgnoreOptions{IgnoreCase: c.fold, MatchBytes: c.provider.Name == "git"}
+	ignored, err := selection.New(c.Root, ignore.Files, ignore.GlobalFiles, ignore.Command, options)
 	if err != nil {
 		return err
 	}

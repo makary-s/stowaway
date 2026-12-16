@@ -95,9 +95,8 @@ func (p *Catalog) copyStoreTree(from, to string) error {
 		return err
 	}
 	for _, project := range projects {
-		// A crash can leave private staging objects alongside project roots.
-		if project.Type().IsRegular() && strings.HasPrefix(project.Name(), ".stowaway-forgotten-") ||
-			project.IsDir() && strings.HasPrefix(project.Name(), ".stowaway-copy-") {
+		// A crash can leave a temporary history file alongside project roots.
+		if project.Type().IsRegular() && strings.HasPrefix(project.Name(), ".stowaway-forgotten-") {
 			continue
 		}
 		if project.Type()&os.ModeSymlink != 0 {

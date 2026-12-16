@@ -162,10 +162,7 @@ func planRoot(from, to string) (projectMerge, error) {
 	}
 	plan.previous = maps.Clone(dst.forgotten)
 	for key, kind := range src.forgotten {
-		if other, ok := dst.forgotten[key]; ok && other != kind {
-			kind = "unknown"
-		}
-		dst.forgotten[key] = kind
+		dst.forgotten[key] = mergedKind(dst.forgotten[key], kind)
 	}
 	for key := range dst.slots {
 		delete(dst.forgotten, key)

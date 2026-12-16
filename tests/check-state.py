@@ -17,7 +17,8 @@ def exercise(base):
     for work in (a, b):
         work.mkdir(parents=True)
         (work / ".gitignore").write_text("*.local\n")
-    env = dict(environment(base, "Case/тест 100%"), HOME=str(base), PATH="/usr/bin:/bin")
+    # A plugin project ID resembling a temporary directory must survive storage clone.
+    env = dict(environment(base, ".stowaway-copy-Case/тест 100%"), HOME=str(base), PATH="/usr/bin:/bin")
 
     def cli(work, *args, code=0):
         result = subprocess.run([BINARY, *args], cwd=work, capture_output=True,

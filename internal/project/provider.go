@@ -69,7 +69,7 @@ func decodeRules(node yaml.Node) (ignoreConfig, error) {
 			if err != nil {
 				return rules, err
 			}
-			path = filepath.Join(home, path[2:])
+			path = home + path[1:]
 		}
 		if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
 			return rules, fmt.Errorf("expected an absolute or ~/ path in ignore.globalFiles: %q", path)

@@ -13,6 +13,10 @@ ignore:
   files: [".gitignore", ".localignore"]
 YAML
 printf '%s\n' '*.env' '/cfg[!0]x.conf' 'blocked/' 'services/*/deep/' > "$repo/.gitignore"
+printf '%s\n' '*.local' '!item[[:digit:]].local' 'kind[!_[:alpha:][:digit:]]' '?.one' '??.two' 'я.case' >> "$repo/.gitignore"
+printf '%s\n' '!service**/public.local' '!serv*ce**/private.local' '!service?***/more.local' >> "$repo/.gitignore"
+printf '%s\n' 'foo/***/bar' 'i[[:].test' 'i[a-[:digit:]].test' >> "$repo/.gitignore"
+printf '%s\n' 'data/[!/]foo' 'data\/foo' 'data/[/-a]range' 'data/[!\/]name' 'skip\/' 'nested/**\/x' 'nested\/prefix**/y' >> "$repo/.gitignore"
 printf '%s\n' '!deep/' '!allow.env' '/direct' 'build/' '\!literal' '\#literal' 'skip' > "$repo/services/api/.gitignore"
 printf '%s\n' '!ignored-child' > "$repo/blocked/.gitignore"
 printf '%s\n' 'found.env' '!allow.env' '/direct' > "$repo/libs/[app]/.gitignore"
@@ -34,8 +38,18 @@ check() {
 }
 git -C "$repo" config core.ignorecase false
 check . services/api/probe.ENV no
+printf '%s\n' '!leading[]-a].local' '!negative[!]-a].local' '!caret[^]-a].local' >> "$repo/.gitignore"
+check . leading_.local no
+check . negative_.local yes
+check . caret_.local yes
 git -C "$repo" config core.ignorecase true
 check . services/api/probe.ENV yes
+check . Я.case no
+printf '%s\n' '!range[A-z].local' '!span[S-b].local' >> "$repo/.gitignore"
+for key in range_.local span_.local spanA.local spanS.local spanM.local leading_.local negative_.local caret_.local; do
+    if git -C "$repo" check-ignore --no-index -q -- "$key"; then expected=yes; else expected=no; fi
+    check . "$key" "$expected"
+done
 git -C "$repo" config --unset core.ignorecase
 check . services/api/probe.ENV no
 check . services/api/allow.env yes
@@ -51,6 +65,10 @@ check . services/api/.localignore no
 check . services/api/allow.env yes
 rm "$repo/services/api/.localignore"
 for key in 'cfg/x.conf' 'cfgAx.conf' 'services/api/allow.env' 'services/api/deep/readme' 'services/api/deep/plain.env' \
+        'serviceA/c/public.local' 'servicepublic.local' 'serviceA/c/private.local' 'serviceA/private.local' \
+        'serviceA/more.local' 'serviceA/c/more.local' 'foo/bar' 'foo/o/i/bar' 'i:.test' 'i9.test' 'id].test' \
+        'data/foo' 'data/1foo' 'data/foo/sub' 'data/a/foo' 'data/0range' 'data/1name' 'skip/x' 'nested/x' 'nested/a/x' 'nested/prefix/a/y' \
+        'item1.local' 'itemX.local' 'kindA' 'kind1' 'kind_' 'kind-' 'Я.one' 'Я.two' \
         'services/api/direct' 'services/api/deep/direct' 'services/api/deep/build/file' \
         'services/api/deep/!literal' 'services/api/#literal' 'services/api/skip' \
         'blocked/ignored-child' 'libs/[app]/direct' 'libs/[app]/deep/direct' 'libs/[app]/deep/allow.env' \

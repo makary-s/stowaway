@@ -26,23 +26,18 @@ func readStartup() (startup, error) {
 	if err != nil {
 		return startup{}, err
 	}
-	rc := filepath.Join(home, ".bashrc")
-	target := rc
+	rc := home + "/.bashrc"
+	target, err := filesystem.Canonical(rc)
+	if err != nil {
+		return startup{}, err
+	}
 	permissions := os.FileMode(0600)
 	previous := ""
-	info, err := filesystem.Entry(rc)
+	info, err := filesystem.Entry(target)
 	if err != nil {
 		return startup{}, err
 	}
 	if info != nil {
-		target, err = filepath.EvalSymlinks(rc)
-		if err != nil {
-			return startup{}, err
-		}
-		info, err = os.Stat(target)
-		if err != nil {
-			return startup{}, err
-		}
 		if !info.Mode().IsRegular() {
 			return startup{}, fmt.Errorf("Expected a regular Bash startup file: %s", output.ShortPath(rc))
 		}

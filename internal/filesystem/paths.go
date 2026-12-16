@@ -18,7 +18,10 @@ func Entry(path string) (os.FileInfo, error) {
 
 // Resolve symlink aliases in the existing prefix, even for a new store.
 func Canonical(path string) (string, error) {
-	path = filepath.Clean(path)
+	// Preserve ".." until the filesystem has resolved preceding symlinks.
+	if trimmed := strings.TrimRight(path, "/"); trimmed != "" {
+		path = trimmed
+	}
 	info, err := Entry(path)
 	if err != nil {
 		return "", err
@@ -26,11 +29,18 @@ func Canonical(path string) (string, error) {
 	if info != nil {
 		return filepath.EvalSymlinks(path)
 	}
-	parent, err := Canonical(filepath.Dir(path))
+	dir, name := filepath.Split(path)
+	if name == ".." {
+		return "", &os.PathError{Op: "resolve", Path: path, Err: os.ErrNotExist}
+	}
+	if dir == "" {
+		return name, nil
+	}
+	parent, err := Canonical(dir)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(parent, filepath.Base(path)), nil
+	return filepath.Join(parent, name), nil
 }
 
 func ValidKey(key string) error {

@@ -19,6 +19,17 @@ func writeIgnore(t *testing.T, path, data string) {
 	}
 }
 
+func aliasIgnoreDir(t *testing.T, root, target string) {
+	t.Helper()
+	sub := filepath.Join(target, "sub")
+	if err := os.MkdirAll(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sub, filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func checkIgnore(t *testing.T, c *Config, paths map[string]bool) {
 	t.Helper()
 	if err := c.LoadRules(); err != nil {
@@ -62,25 +73,32 @@ func TestGitIgnoreSources(t *testing.T) {
 	writeIgnore(t, filepath.Join(home, "custom ignore"), "/personal\n")
 	checkIgnore(t, &c, map[string]bool{"personal": true, "sub/personal": false, "config.private": false, "local.repo": true})
 
+	writeIgnore(t, filepath.Join(linked, "exclusions"), "wrong\n")
+	writeIgnore(t, filepath.Join(home, "actual/exclusions"), "right\n")
+	aliasIgnoreDir(t, linked, filepath.Join(home, "actual"))
+	git("config", "core.excludesFile", "alias/../exclusions")
+	checkIgnore(t, &c, map[string]bool{"right": true, "wrong": false})
+
 	cfg, err := parseConfig([]byte("ignore: {files: [.custom]}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeIgnore(t, filepath.Join(linked, ".custom"), "explicit\n")
 	c.provider = gitProvider(cfg.Ignore)
-	checkIgnore(t, &c, map[string]bool{"personal": false, "local.repo": false, "explicit": true})
+	checkIgnore(t, &c, map[string]bool{"right": false, "local.repo": false, "explicit": true})
 }
 
 func TestPluginGlobalIgnore(t *testing.T) {
 	home, root := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
-	writeIgnore(t, filepath.Join(home, ".global"), ".agli/\n*.local\nblocked/\n/service/key\n")
+	writeIgnore(t, filepath.Join(home, "actual/.global"), ".agli/\n*.local\nblocked/\n/service/key\n")
+	aliasIgnoreDir(t, home, filepath.Join(home, "actual"))
 	writeIgnore(t, filepath.Join(home, "override"), "!visible.local\n")
 	writeIgnore(t, filepath.Join(root, ".ignore"), "!root.local\n")
 	writeIgnore(t, filepath.Join(root, "service/.ignore"), "!sub.local\n")
 	writeIgnore(t, filepath.Join(root, "blocked/.ignore"), "!file\n")
 	var m manifest
-	if err := yaml.Unmarshal([]byte("ignore:\n  files: [.ignore]\n  globalFiles: [~/.missing, ~/.global, '"+filepath.Join(home, "override")+"']"), &m); err != nil {
+	if err := yaml.Unmarshal([]byte("ignore:\n  files: [.ignore]\n  globalFiles: [~/.missing, ~/alias/../.global, '"+filepath.Join(home, "override")+"']"), &m); err != nil {
 		t.Fatal(err)
 	}
 	c := Config{Root: root, provider: externalProvider("", m, nil)}
@@ -89,7 +107,7 @@ func TestPluginGlobalIgnore(t *testing.T) {
 		"service/key": true, "other/service/key": false, "other/file.local": true,
 		"visible.local": false, "service/root.local": false, "service/sub.local": false,
 	})
-	writeIgnore(t, filepath.Join(home, ".global"), "[broken\n")
+	writeIgnore(t, filepath.Join(home, "actual/.global"), "[broken\n")
 	if err := c.LoadRules(); err == nil {
 		t.Fatal("accepted a malformed global ignore file")
 	}

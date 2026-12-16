@@ -53,6 +53,85 @@ def exercise(base):
     assert (moved / ".env").readlink() == target
     assert not status(repo("local"))["files"]
 
+    # A symlink before ".." changes which local remote Git opens.
+    (base / "actual/sub").mkdir(parents=True)
+    (base / "alias").symlink_to(base / "actual/sub")
+    correct, unrelated = repo("actual/remote"), repo("remote")
+    through_alias = repo("through-alias", "../alias/../remote")
+    (through_alias / ".env").write_text("private")
+    run(through_alias, binary, ".env")
+    assert not status(repo("unrelated", unrelated))["files"]
+    assert run(repo("correct", correct), binary, "show", "--shared", ".env") == "private"
+    # Git's output delimiter follows any CR or LF in the actual path.
+    for ending in ("\r", "\n"):
+        remote = repo("actual/remote" + ending)
+        assert not status(repo("checkout" + ending, remote))["files"]
+    # Keep resolving the existing prefix when the remote is offline.
+    missing = repo("offline", "../alias/../offline-remote")
+    (missing / ".env").write_text("offline")
+    run(missing, binary, ".env")
+    offline = repo("offline-copy", base / "actual/offline-remote")
+    assert run(offline, binary, "show", "--shared", ".env") == "offline"
+
+    # Decode file URL escapes exactly once, including encoded path separators.
+    slash = repo("slash", (base / "actual").as_uri() + "%2Fremote")
+    assert run(slash, binary, "show", "--shared", ".env") == "private"
+    literal = repo("actual%2Fremote")
+    assert not status(repo("literal-slash", literal.as_uri()))["files"]
+    for suffix in ("?v", "#b", "%.git", "%2G", "%00"):
+        remote = repo("actual/remote" + suffix)
+        owner = repo("owner" + suffix, "file://" + str(remote))
+        assert not status(owner)["files"]
+        (owner / ".env").write_text(suffix)
+        run(owner, binary, ".env")
+        clone = repo("clone" + suffix, remote.as_uri())
+        assert run(clone, binary, "show", "--shared", ".env") == suffix
+
+    # SSH and Git URLs decode path escapes. SCP passes them literally.
+    host = "example.invalid"
+    owner = repo("ssh-owner", f"ssh://{host}/team/private")
+    (owner / ".env").write_text("private")
+    run(owner, binary, ".env")
+    for suffix, encoded in (("?v", "%3Fv"), ("#b", "%23b")):
+        tagged = repo("tagged" + suffix, f"ssh://{host}/team/private{suffix}")
+        assert not status(tagged)["files"]
+        (tagged / ".env").write_text(suffix)
+        run(tagged, binary, ".env")
+        for scheme in ("ssh", "git"):
+            clone = repo(scheme + suffix, f"{scheme}://{host}/team/private{encoded}")
+            assert run(clone, binary, "show", "--shared", ".env") == suffix
+        assert not status(repo("literal" + suffix, f"git@{host}:team/private{encoded}"))["files"]
+
+    # An @ inside the repository path must not change the SSH host.
+    for index, host in enumerate(("alpha.invalid", "[2001:db8::1]")):
+        address = f"{host}:team@beta.invalid:repo"
+        owner = repo(f"scp-owner{index}", address)
+        assert not status(owner)["files"]
+        (owner / ".env").write_text("private")
+        run(owner, binary, ".env")
+        assert not status(repo(f"scp-other{index}", "beta.invalid:repo"))["files"]
+        clone = repo(f"scp-clone{index}", "git@" + address)
+        assert run(clone, binary, "show", "--shared", ".env") == "private"
+
+    # Conflicting histories require exact pruning, including in the preview.
+    address = "https://example.invalid/team/forgotten"
+    folder = repo("forgotten-folder", address)
+    (folder / ".env").mkdir()
+    run(folder, binary, ".env")
+    run(folder, binary, "drop", "--forget", ".env")
+    file = repo("forgotten-file", address + "-file")
+    stale = repo("stale", address + "-file")
+    (file / ".env").touch()
+    run(file, binary, ".env")
+    run(stale, binary)
+    run(file, binary, "drop", "--forget", ".env")
+    run(stale, "git", "remote", "set-url", "origin", address)
+    for flags in (("--dry-run",), ()):
+        item, = json.loads(run(stale, binary, "--json", "--prune", *flags))["results"]
+        assert item["result"] == "unchanged" and (stale / ".env").is_symlink()
+    assert status(stale)["files"][0]["kind"] == "unknown"
+    run(stale, binary, "--prune", ".env")
+
     # Inspection records origin changes. Both addresses stay valid for
     # independent clones after the original copy removes its remote.
     first = "https://example.invalid/team/app.git"

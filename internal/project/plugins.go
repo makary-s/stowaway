@@ -186,7 +186,7 @@ func ChangePlugin(action, arg string, disabled bool) (Plugin, bool, error) {
 	var p Plugin
 	var source string
 	if action == "add" {
-		abs, err := filepath.Abs(arg)
+		abs, err := absolutePath(arg)
 		if err != nil {
 			return p, false, err
 		}

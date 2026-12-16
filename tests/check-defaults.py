@@ -237,6 +237,32 @@ def exercise(base):
     assert cli(base, "config", "--print-defaults") == defaults
     assert cli(base, "config") == guide and cfg.read_text() == "invalid: ["
 
+    # Resolve symlinks before ".." in all config, ignore and storage roots.
+    actual = base / "actual"
+    (actual / "sub").mkdir(parents=True)
+    (base / "alias").symlink_to(actual / "sub")
+    env["XDG_CONFIG_HOME"] = str(base / "alias/../config")
+    env["XDG_DATA_HOME"] = str(base / "alias/../data")
+    (actual / "config/git").mkdir(parents=True)
+    (actual / "config/git/ignore").write_text("xdg.txt\ncustom.txt\n")
+    repo = base / "paths"
+    subprocess.run(["git", "init", "-q", repo], env=env, check=True)
+    for key in ("xdg.txt", "custom.txt", "home.txt"):
+        (repo / key).touch()
+    cli(repo, "xdg.txt")
+    assert (repo / "xdg.txt").resolve().is_relative_to(actual / "data")
+    config = actual / "config/stowaway/stowaway.yaml"
+    config.write_text("storage: {directory: ~/alias/../safe}\n")
+    cli(repo, "custom.txt")
+    assert (repo / "custom.txt").resolve().is_relative_to(actual / "safe")
+    env.pop("XDG_CONFIG_HOME")
+    env.pop("XDG_DATA_HOME")
+    env["HOME"] = str(base / "alias/..")
+    (actual / ".config/git").mkdir(parents=True)
+    (actual / ".config/git/ignore").write_text("home.txt\n")
+    cli(repo, "home.txt")
+    assert (repo / "home.txt").resolve().is_relative_to(actual / ".local/share")
+
 
 with tempfile.TemporaryDirectory() as tmp:
     exercise(Path(tmp).resolve())

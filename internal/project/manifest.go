@@ -110,7 +110,7 @@ func pluginExecutable(dir, command string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		path = filepath.Join(home, command[2:])
+		path = home + command[1:]
 	} else if strings.Contains(command, "/") && !filepath.IsAbs(command) {
 		if !filepath.IsLocal(command) {
 			return "", fmt.Errorf("plugin command %q must stay inside the plugin directory", command)

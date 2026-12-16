@@ -21,7 +21,7 @@ func gitPaths(root string) HookPaths {
 	cmd := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-path", "HEAD", "--git-common-dir")
 	cmd.Dir = root
 	data, err := cmd.Output()
-	paths := strings.Split(strings.TrimRight(string(data), "\n\r"), "\n")
+	paths := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	if err == nil && len(paths) == 2 && filepath.IsAbs(paths[0]) && filepath.IsAbs(paths[1]) {
 		return HookPaths{Watch: paths[0], Common: paths[1]}
 	}
@@ -35,16 +35,13 @@ func gitStamp(root string, c HookPaths, stamp string) string {
 		return ""
 	}
 	home, _ := os.UserHomeDir()
-	xdg := os.Getenv("XDG_CONFIG_HOME")
-	if xdg == "" {
-		xdg = filepath.Join(home, ".config")
-	}
+	xdg := xdgDir("XDG_CONFIG_HOME", home+"/.config")
 	paths := []string{
 		filepath.Join(root, ".git"),
 		filepath.Join(c.Common, "config"),
 		filepath.Join(filepath.Dir(c.Watch), "config.worktree"),
-		filepath.Join(home, ".gitconfig"),
-		filepath.Join(xdg, "git/config"),
+		home + "/.gitconfig",
+		xdg + "/git/config",
 		"/etc/gitconfig",
 		os.Getenv("GIT_CONFIG_GLOBAL"), os.Getenv("GIT_CONFIG_SYSTEM"),
 	}
