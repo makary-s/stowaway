@@ -1,3 +1,4 @@
+const { realpath } = require('node:fs/promises')
 const path = require('node:path')
 const vscode = require('vscode')
 const { commands, window, workspace, Uri } = vscode
@@ -309,7 +310,11 @@ function activate(context) {
     }
     if (!file.actions.includes(action)) throw new Error(ACTIONS[action] + ' is unavailable for ' + relative + '. Choose Manage File or Folder.')
     if (action === 'revealTarget') {
-      const target = Uri.file(path.resolve(path.dirname(uri.fsPath), file.target))
+      // Keep '..' until the filesystem resolves intermediate links. The leaf may be missing.
+      const raw = path.isAbsolute(file.target) ? file.target : path.dirname(uri.fsPath) + path.sep + file.target
+      const target = Uri.file(raw.split(path.sep).includes('..')
+        ? path.join(await realpath(path.dirname(raw)), path.basename(raw))
+        : path.normalize(raw))
       return commands.executeCommand(workspace.getWorkspaceFolder(target) ? 'revealInExplorer' : 'revealFileInOS', target)
     }
     if (action === 'compare') {

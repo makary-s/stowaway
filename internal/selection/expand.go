@@ -40,6 +40,10 @@ func Path(root, scope, arg string) (string, error) {
 	if arg == "" {
 		return "", errors.New("Expected a file path.")
 	}
+	// Cleaning link/../file before checking its parents can select a different file.
+	if slices.Contains(strings.Split(arg, "/"), "..") {
+		return "", errors.New("Choose a path without '..' components.")
+	}
 	local := filepath.Clean(arg)
 	if filepath.IsAbs(local) {
 		var err error
@@ -70,9 +74,6 @@ func (s Selector) relative(key string) (string, bool) {
 func (s Selector) resolve(arg, key string, literal bool) (*pattern, error) {
 	if literal || !HasGlob(arg) {
 		return nil, nil
-	}
-	if slices.Contains(strings.Split(arg, "/"), "..") {
-		return nil, errors.New("parent traversal in glob")
 	}
 	local, _ := s.relative(key)
 	if !HasGlob(local) || s.Known[key] != 0 {
@@ -185,10 +186,7 @@ func (s Selector) Inspect(args []string, literal bool) (keys []string, explicit 
 	selected := map[string]bool{}
 	explicit = map[string]bool{}
 	for _, arg := range args {
-		if !literal && arg != "" && filepath.Clean(arg) == "." {
-			if HasGlob(arg) {
-				return nil, nil, errors.New("parent traversal in glob")
-			}
+		if !literal && arg != "" && !strings.Contains(arg, "..") && filepath.Clean(arg) == "." {
 			for key := range s.Known {
 				if _, ok := s.relative(key); ok {
 					selected[key] = true

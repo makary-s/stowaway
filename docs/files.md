@@ -17,6 +17,8 @@ needs attention and 1 if none do. A local file kept with
 ## Paths and globs
 
 Paths in the output are relative to the directory where you ran the command.
+Write paths without `..` components. A symlink before `..` can change which
+file the path refers to.
 Use `stowaway status <file>` for one file’s details and
 `stowaway <command> --help` for syntax. A bulk restore can report both
 successful changes and failures. Review the individual outcomes before retrying.

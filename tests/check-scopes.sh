@@ -61,6 +61,13 @@ cd ../shop-api
 s -s secrets
 test -L two.local
 fails s drop --forget ../shop/one.local -s dev
+(
+  mkdir -p nested/child
+  ln -s nested/child alias
+  fails s drop --forget alias/../two.local
+  test -L two.local
+  test "$(cat two.local)" = right
+)
 # A snapshot from dev in the secrets-connected subtree is not a missing file there.
 # Model a snapshot added in a separate worktree after these links were connected.
 mkdir -p "$scratch/other/apps/shop-api"

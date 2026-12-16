@@ -43,6 +43,13 @@ in_repo "$b" init
 cmp "$a/shared.private" "$b/shared.private"
 git -C "$b" remote set-url origin ssh://git@example.test:22/org/project.git
 in_repo "$b" status shared.private | grep -q 'Linked · default'
+# Compressed IPv6 in an SCP address must identify the same project as SSH.
+git -C "$b" remote set-url origin 'git@[2001:db8::1]:org/project.git'
+in_repo "$b" status shared.private | grep -q 'Linked · default'
+make_git "$scratch/ipv6"
+git -C "$scratch/ipv6" remote add origin 'ssh://git@[2001:db8::1]/org/project.git'
+in_repo "$scratch/ipv6"
+cmp "$a/shared.private" "$scratch/ipv6/shared.private"
 # Different addresses start out independent. A known clone keeps its ID
 # through remote changes and records each address for subsequent clones.
 fresh="$scratch/fresh"

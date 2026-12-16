@@ -199,12 +199,13 @@ func hashKey(kind, value string) string {
 }
 
 var scpOrigin = regexp.MustCompile(`^(?:[^@/]+@)?(\[[^\]]+\]|[^/:]+):(.+)$`)
+var remoteHelper = regexp.MustCompile(`^[a-zA-Z0-9+.-]+::`)
 
 const absoluteSCP = "scp-absolute"
 
 func gitOrigin(address, root string) (string, error) {
 	if !strings.Contains(address, "://") {
-		if strings.Contains(address, "::") {
+		if remoteHelper.MatchString(address) {
 			return "", errors.New("Unsupported Git remote helper. Configure a project plugin.")
 		}
 		if m := scpOrigin.FindStringSubmatch(address); m != nil {
