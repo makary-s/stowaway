@@ -22,8 +22,8 @@ jobs:
       - name: Package the extension
         run: |
           [[ $TAG =~ ^vscode-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          for file in editors/vscode/src/*.js; do node --check "$file"; done
-          go run ./editors "$TAG" > stowaway.vsix
+          for file in integrations/editors/vscode/src/*.js; do node --check "$file"; done
+          go run ./integrations/editors "$TAG" > stowaway.vsix
           unzip -t stowaway.vsix
           sha256sum stowaway.vsix > checksums.txt
       - name: Publish VSIX without changing the latest CLI release

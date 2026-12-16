@@ -49,10 +49,10 @@ With `code` on your PATH, run `stowaway integrations install vscode`
 to download the most recently published stable extension, verify its SHA-256
 checksum and install it. Repeat to update independently of the Stowaway CLI.
 Without `code`, the same command prints a download link and
-[manual installation steps](../editors/vscode/README.md#manual-installation)
+[manual installation steps](../integrations/editors/vscode/README.md#manual-installation)
 for VS Code and compatible editors.
 
-For local builds, see the [extension guide](../editors/vscode/README.md#local-development).
+For local builds, see the [extension guide](../integrations/editors/vscode/README.md#local-development).
 
 ## Uninstall
 
@@ -64,7 +64,7 @@ the plugin name.
 Remove the extension with `stowaway integrations remove vscode` or from your
 editor's Extensions view before uninstalling the CLI.
 
-If you enabled [Bash reminders](../shell/README.md), run
+If you enabled [Bash reminders](../integrations/shell/README.md), run
 `stowaway integrations remove bash` first to remove the managed block.
 Then run `bash install.sh --uninstall` to remove the binary or symlink.
 The shared files and links in your working copies stay in place.

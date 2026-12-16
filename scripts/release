@@ -30,7 +30,7 @@ sha=$(git rev-parse HEAD)
 refs=$(git ls-remote --refs "$remote" refs/heads/main 'refs/tags/*')
 grep -Fxq "$sha"$'\t'refs/heads/main <<< "$refs" || fail "HEAD differs from origin/main."
 if [[ $1 != cli ]]; then
-    manifest=$(node -p "require('./editors/vscode/package.json').version")
+    manifest=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])' < integrations/editors/vscode/package.json)
     [[ $manifest == "$version" ]] || fail "VS Code manifest version is $manifest, expected $version."
 fi
 

@@ -30,7 +30,7 @@ func main() {
 		log.Fatal(err)
 	}
 	if len(os.Args) > 1 && os.Args[1] != "vscode-v"+ext.Version {
-		log.Fatalf("Expected tag vscode-v%s to match editors/vscode/package.json", ext.Version)
+		log.Fatalf("Expected tag vscode-v%s to match integrations/editors/vscode/package.json", ext.Version)
 	}
 	if err := ext.WriteVSIX(os.Stdout); err != nil {
 		log.Fatal(err)
@@ -47,7 +47,7 @@ func VSCode() (Extension, error) {
 		return ext, err
 	}
 	if ext.Name != "stowaway" || ext.Publisher != "makary-s" || ext.Version == "" || ext.Engines.VSCode == "" {
-		return ext, errors.New("Check the extension ID, version and VS Code engine in editors/vscode/package.json.")
+		return ext, errors.New("Check the extension ID, version and VS Code engine in integrations/editors/vscode/package.json.")
 	}
 	return ext, nil
 }

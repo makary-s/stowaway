@@ -36,7 +36,7 @@ builtins. No background service, native VCS hooks or mise integration is
 required. Stowaway runs only on an event. Checks in the same working copy
 reuse the project identity while reading the current store inventory.
 
-Git resolves its own HEAD path for each worktree. [Custom plugins](../docs/plugins.md)
+Git resolves its own HEAD path for each worktree. [Custom plugins](../../docs/plugins.md)
 may add this optional section alongside `resolver` and `ignore`.
 
 ```yaml

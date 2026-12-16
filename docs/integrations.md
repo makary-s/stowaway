@@ -9,7 +9,7 @@ stowaway integrations remove git.worktree
 ```
 
 Removing a hook leaves existing files and links in place. For shell and editor
-setup, see [Bash reminders](../shell/README.md) and [VS Code](../editors/vscode/README.md).
+setup, see [Bash reminders](../integrations/shell/README.md) and [VS Code](../integrations/editors/vscode/README.md).
 
 ## What init asks
 

@@ -19,7 +19,7 @@ touch "$tmp/repo/.stowaway-disposable"
 printf '*.private\ndrop\n' > "$tmp/repo/.gitignore"
 printf original > "$tmp/repo/test[1].private"
 printf unrelated > "$tmp/repo/test1.private"
-extension="$root/editors/vscode"
+extension="$root/integrations/editors/vscode"
 if [[ $# -eq 1 ]]; then
     unzip -q "$1" -d "$tmp/package"
     extension="$tmp/package/extension"

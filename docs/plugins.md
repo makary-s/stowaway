@@ -136,7 +136,7 @@ Set `ignoreCase` to `true` for case-insensitive ignore rules. It defaults to
 and `default_links` patterns unchanged. The `tracked` command must handle
 case matching according to the working copy's own rules.
 
-See [Bash reminders](../shell/README.md#plugin-support) for the optional
+See [Bash reminders](../integrations/shell/README.md#plugin-support) for the optional
 `hook` settings.
 
 ## Worktree integration

@@ -39,7 +39,8 @@ To build without installing, run these commands from the repository root.
 
 Run `./scripts/release` on a clean `main` at the current tip of `origin/main`.
 Authenticate with the GitHub CLI (`gh`). Publishing requires Git push access.
-For VS Code releases, install Node.js and commit the matching manifest version first.
+For VS Code releases, the script uses Python 3 to read the extension version.
+Commit the matching manifest version before publishing.
 
 ```sh
 ./scripts/release cli 1.2.3
@@ -62,10 +63,10 @@ tagged GitHub release. The tag is embedded via `-X main.version`.
 Keep the asset names in sync with [install.sh](install.sh).
 
 The [VS Code workflow](.github/workflows/vscode.yml) runs separately for
-`vscode-vX.Y.Z` tags. Set `version` in `editors/vscode/package.json` to the
+`vscode-vX.Y.Z` tags. Set `version` in `integrations/editors/vscode/package.json` to the
 same X.Y.Z before tagging. It publishes `stowaway.vsix` and `checksums.txt`
 and leaves GitHub's Latest label for CLI releases. To build just the package,
-run `go run ./editors > /tmp/stowaway.vsix`.
+run `go run ./integrations/editors > /tmp/stowaway.vsix`.
 
 ## Writing a command
 

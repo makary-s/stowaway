@@ -5,7 +5,7 @@
   "publisher": "makary-s",
   "version": "0.1.0",
   "description": "Restore and manage shared files and folders in your working copies with the Stowaway CLI.",
-  "repository": { "type": "git", "url": "https://github.com/makary-s/stowaway", "directory": "editors/vscode" },
+  "repository": { "type": "git", "url": "https://github.com/makary-s/stowaway", "directory": "integrations/editors/vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
   "extensionKind": ["workspace"],

@@ -7,7 +7,7 @@ import (
 	"stowaway/internal/commands"
 )
 
-//go:embed shell/stowaway.bash
+//go:embed integrations/shell/stowaway.bash
 var hook string
 
 // Release builds set this to the Git tag with -ldflags.

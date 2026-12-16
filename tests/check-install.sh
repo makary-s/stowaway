@@ -8,7 +8,7 @@ scratch=$(cd "$scratch" && pwd -P)
 repo="$scratch/source tree"
 mkdir -p "$repo" "$scratch/bin" "$scratch/assets"
 cd "$root"
-cp -R main.go go.mod go.sum internal shell install.sh scripts "$repo/"
+cp -R main.go go.mod go.sum internal integrations install.sh scripts "$repo/"
 go_root=$(go env GOROOT)
 cache=$(go env GOCACHE)
 modules=$(go env GOMODCACHE)

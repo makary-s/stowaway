@@ -146,8 +146,8 @@ Run it again after adding a plugin or installing a missing tool.
 | Integration | What it does |
 | --- | --- |
 | [Git](docs/integrations.md#automatic-restore-in-git) | Restores links when you create a worktree in this repository. |
-| [Bash](shell/README.md) | Reminds you about missing files when you enter a working copy. |
-| [VS Code](editors/vscode/README.md) | Lets you review missing files, restore them and compare versions. |
+| [Bash](integrations/shell/README.md) | Reminds you about missing files when you enter a working copy. |
+| [VS Code](integrations/editors/vscode/README.md) | Lets you review missing files, restore them and compare versions. |
 | [VCS plugins](docs/plugins.md) | Add support for other version control systems and their worktree hooks. |
 
 Run `stowaway integrations` to [check or change your choices](docs/integrations.md).
