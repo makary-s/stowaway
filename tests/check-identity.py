@@ -43,9 +43,9 @@ def exercise(base):
     (local / ".env").write_text("before move")
     run(local, binary, ".env")
     target = (local / ".env").readlink()
-    project = target.parents[4]
+    project = target.parents[3]
     assert project.parent == data / "default" and project.name.startswith("git%2Fproject%2F")
-    assert target == project / "v2/entries/.env/.stowaway/.env"
+    assert target == project / "shared/.env/.stowaway/.env"
     assert status(local)["files"][0]["type"] == "linked"
     local_id = repository_id(local)
     moved = local.rename(base / "moved")

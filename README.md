@@ -21,10 +21,8 @@ is immediately visible in every other worktree that shares it.
 
 ## Install
 
-**Upgrading an existing store?** This CLI only supports the new `v2` layout.
-It cannot migrate old stores or reconnect old links automatically. Follow
-the [upgrade steps](docs/storage.md#upgrade-an-existing-store) with your
-previous CLI before installing this version.
+While Stowaway is experimental, the [storage layout](docs/storage.md#where-files-live)
+can change. Back up your data and check the layout before updating.
 
 On macOS or Linux (arm64 or amd64), install or update the CLI with
 

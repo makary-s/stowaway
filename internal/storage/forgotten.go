@@ -22,11 +22,7 @@ func readForgotten(root string) (map[string]string, error) {
 	if err := checkLayout(root); err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(root, "v2")
-	if err := exactDirectories(root, dir, false); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(dir, "forgotten.json")
+	path := filepath.Join(root, historyName)
 	f, _, err := filesystem.OpenRegular(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]string{}, nil
@@ -51,7 +47,7 @@ func readForgotten(root string) (map[string]string, error) {
 
 func writeForgotten(root string, entries map[string]string) error {
 	store := filepath.Dir(root)
-	dir, err := openDirectories(store, filepath.Join(root, "v2"), true)
+	dir, err := openDirectories(store, root, true)
 	if err != nil {
 		return err
 	}
@@ -66,7 +62,7 @@ func writeForgotten(root string, entries map[string]string) error {
 	if err := errors.Join(enc.Encode(history{1, entries}), f.Close()); err != nil {
 		return err
 	}
-	return unix.Renameat(unix.AT_FDCWD, f.Name(), int(dir.Fd()), "forgotten.json")
+	return unix.Renameat(unix.AT_FDCWD, f.Name(), int(dir.Fd()), historyName)
 }
 
 func (p *Catalog) CheckHistory() error {

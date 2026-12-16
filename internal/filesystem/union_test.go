@@ -11,7 +11,7 @@ import (
 func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	base := t.TempDir()
 	work, snap := filepath.Join(base, "work"), filepath.Join(base, "stored")
-	content := filepath.Join(base, "entries", "slot", "directory")
+	content := filepath.Join(base, "shared", "work", ".stowaway", "work")
 	if err := os.MkdirAll(filepath.Dir(filepath.Dir(content)), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestUnionKeepsManagedFilesAndUniqueEntries(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if !PointsTo(work, content) || !PointsTo(target, "../entries/slot/directory/settings") {
+	if !PointsTo(work, content) || !PointsTo(target, "../shared/work/.stowaway/work/settings") {
 		t.Fatal("working directory or existing file links were not redirected")
 	}
 	entries, _, err := policy.TreeEntries(content)

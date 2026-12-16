@@ -8,7 +8,7 @@ import tempfile
 
 from fixture import environment
 
-BINARY = Path(os.environ.get("STOWAWAY_BINARY", Path(__file__).resolve().parents[2] / "dist/stowaway")).resolve()
+BINARY = Path(os.environ.get("STOWAWAY_BINARY", Path(__file__).resolve().parents[1] / "dist/stowaway")).resolve()
 
 
 def scenario(base):
@@ -64,6 +64,7 @@ def scenario(base):
     resolvable = ["external-new.local", "external-replace.local", "external-same.local", "regular-replace.local"]
     blocked = ["broken.local", "dirlink.local", "folder.local", "tracked.txt", "missing-*"]
     entries = (peer / "regular-replace.local").resolve().parents[2]
+    assert entries.name == "shared"
 
     def pristine():
         assert not fresh.is_symlink() and not (entries / fresh.name).exists()

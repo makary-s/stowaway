@@ -81,13 +81,13 @@ both versions, resolve the differences and preview again before retrying.
 The default data directory is `$XDG_DATA_HOME/stowaway` or
 `~/.local/share/stowaway`. Keep it outside working copies.
 `stowaway status` shows the physical store path. Each project has its own
-`v2/` directory in that store. Under `v2/entries/`, follow the project's
+directory in that store. Under `shared/`, follow the project's
 relative path, open the hidden `.stowaway/` directory and look for the
 original name. Working links point directly to that file or folder.
 
 ```text
-<store>/<project-id>/v2/
-  entries/
+<store>/<project-id>/
+  shared/
     .env/
       .stowaway/
         .env
@@ -107,7 +107,7 @@ links in other working copies connected.
 
 When you [forget a path](recovery.md#forget-a-shared-file-or-directory),
 Stowaway removes its entire `.stowaway/` directory and records the last
-known type in `v2/forgotten.json`. This lets `status` and `--prune` find
+known type in `forgotten.json`. This lets `status` and `--prune` find
 broken links without scanning the working copy. A project with no forgotten
 paths may have no history file. The history has its own format version.
 
@@ -136,10 +136,10 @@ entire data directory when you back up your shared files.
 
 See [recovery](recovery.md) if a switch or project merge was interrupted.
 
-## Upgrade an existing store
+## Moving data between experimental builds
 
-The CLI only reads the `v2` layout. Older stores and link targets require
-a manual transition. Keep your previous CLI available until you finish.
+Stowaway reads only the layout shown above. If your store uses a different
+layout, keep the CLI that created it until you finish moving your data.
 
 1. Pause edits and back up the entire data directory, including hidden files.
    Use the previous CLI to check `stowaway storage` and `stowaway status` in

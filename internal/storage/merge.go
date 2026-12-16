@@ -73,34 +73,6 @@ type projectImage struct {
 
 func inspectProject(root string) (projectImage, error) {
 	var image projectImage
-	// A successful merge removes the old project root. Refuse to discard
-	// anything outside the recognized layout, including interrupted writes.
-	for _, dir := range []string{"", "v2"} {
-		path := filepath.Join(root, dir)
-		if err := exactDirectories(filepath.Dir(root), path, false); err != nil {
-			return image, err
-		}
-		items, err := os.ReadDir(path)
-		if os.IsNotExist(err) {
-			break
-		}
-		if err != nil {
-			return image, err
-		}
-		for _, item := range items {
-			switch filepath.Join(dir, item.Name()) {
-			case "v2", "v2/entries":
-				if item.IsDir() {
-					continue
-				}
-			case "v2/forgotten.json":
-				if item.Type().IsRegular() {
-					continue
-				}
-			}
-			return image, fmt.Errorf("unexpected project data: %s", filepath.Join(path, item.Name()))
-		}
-	}
 	entries, err := projectEntries(root)
 	if err != nil {
 		return image, err

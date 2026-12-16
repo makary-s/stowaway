@@ -130,7 +130,7 @@ func TestPublicationAndHistory(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
 		t.Fatal("lost original on rollback")
 	}
-	history := filepath.Join(root, "v2", "forgotten.json")
+	history := filepath.Join(root, "forgotten.json")
 	for _, bad := range []string{`{`, `{"version":1,"entries":{"../x":"file"}}`, `{"version":1,"entries":{"x":"invalid"}}`, `{"version":1,"entries":null}`} {
 		check(os.WriteFile(history, []byte(bad), 0600))
 		if p.CheckHistory() == nil || p.ForgetFile("default", key, path, info, "") == nil {
@@ -155,10 +155,10 @@ func TestStorageBoundaries(t *testing.T) {
 		}
 	}
 	root := p.projectRoot("default")
-	if err := os.MkdirAll(filepath.Join(root, "entries"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "unexpected"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Inventory("default"); err == nil {
-		t.Fatal("legacy project appeared empty")
+		t.Fatal("unknown project data appeared empty")
 	}
 }

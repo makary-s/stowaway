@@ -13,9 +13,13 @@ import (
 	"stowaway/internal/filesystem"
 )
 
-const marker = ".stowaway"
+const (
+	marker      = ".stowaway"
+	sharedDir   = "shared"
+	historyName = "forgotten.json"
+)
 
-func entriesRoot(root string) string    { return filepath.Join(root, "v2", "entries") }
+func entriesRoot(root string) string    { return filepath.Join(root, sharedDir) }
 func entrySlot(root, key string) string { return filepath.Join(entriesRoot(root), key, marker) }
 func entryContent(root, key string) string {
 	return filepath.Join(entrySlot(root, key), filepath.Base(key))
@@ -32,14 +36,33 @@ func checkAddress(root, key string) error {
 	return nil
 }
 
-// An existing project using a different layout must never look empty.
+// A project merge retires the source root. Unknown data must never be
+// silently skipped by the inventory or discarded during a merge.
 func checkLayout(root string) error {
-	info, err := filesystem.Entry(filepath.Join(root, "entries"))
+	dir, err := openDirectories(filepath.Dir(root), root, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if info != nil {
-		return fmt.Errorf("unsupported storage format at %s. Back up the project and convert it to v2 before using this CLI", root)
+	defer dir.Close()
+	items, err := dir.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		switch item.Name() {
+		case sharedDir:
+			if item.IsDir() {
+				continue
+			}
+		case historyName:
+			if item.Type().IsRegular() {
+				continue
+			}
+		}
+		return fmt.Errorf("unexpected project data: %s", filepath.Join(root, item.Name()))
 	}
 	return nil
 }
