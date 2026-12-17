@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Build the CLI and run Go, Bash and Python checks"
 set -eu
+shopt -s nullglob
 cd "$(dirname "$0")/.."
 go test ./...
 ./scripts/build

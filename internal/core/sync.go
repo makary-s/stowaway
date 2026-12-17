@@ -1,0 +1,414 @@
+package core
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type Request struct {
+	Verb                                     string
+	Paths                                    []string
+	DryRun, Force, UseLocal, All, UpdateOnly bool
+}
+
+type Result struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Action    string `json:"action"`
+	Error     string `json:"error,omitempty"`
+	Diff      string `json:"diff,omitempty"`
+	Verified  bool   `json:"verified,omitempty"`
+	Published bool   `json:"published,omitempty"`
+}
+
+type binding struct {
+	Project, Store, Generation, WT, Base string
+}
+
+type session struct {
+	Project
+	Request
+	data, store, wt string
+	write           bool
+}
+
+func dataHome() (string, error) {
+	dir := os.Getenv("XDG_DATA_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".local/share")
+	}
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("absolute data directory required")
+	}
+	return filepath.Join(dir, "stowaway-v2"), nil
+}
+
+func identifier(root, key string, write bool) (string, error) {
+	old, err := Read(root, key)
+	if err != nil {
+		return "", err
+	}
+	if old.Hash != "" {
+		v := string(old.Data)
+		if !validID(v) {
+			return "", fmt.Errorf("invalid identity in %s", key)
+		}
+		return v, nil
+	}
+	if !write {
+		return "", nil
+	}
+	id, err := UUID()
+	if err != nil {
+		return "", err
+	}
+	return id, Replace(root, key, old, NewSnapshot([]byte(id), 0600))
+}
+func validID(s string) bool {
+	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+	return err == nil && len(b) == 16 && len(s) <= 36
+}
+
+func Run(cwd string, q Request) ([]Result, error) {
+	switch q.Verb {
+	case "status", "diff", "pull", "push", "add", "restore":
+	default:
+		return nil, fmt.Errorf("unknown command %q", q.Verb)
+	}
+	if q.All && (q.Verb != "restore" || len(q.Paths) > 0) || q.UseLocal && q.Verb != "push" || q.UpdateOnly && q.Verb != "pull" {
+		return nil, errors.New("invalid option for command")
+	}
+	if len(q.Paths) == 0 && (q.Verb == "add" || q.Verb == "restore" && !q.All) {
+		return nil, errors.New("explicit paths required")
+	}
+	p, err := Discover(cwd, false)
+	if err != nil {
+		return nil, err
+	}
+	keys := []string{}
+	for _, arg := range q.Paths {
+		k, e := p.Key(arg)
+		if e != nil {
+			return nil, e
+		}
+		keys = append(keys, k)
+	}
+	home, err := dataHome()
+	if err != nil {
+		return nil, err
+	}
+	for _, pair := range [][2]string{{p.Root, home}, {home, p.Root}} {
+		rel, e := filepath.Rel(strings.ToLower(pair[0]), strings.ToLower(pair[1]))
+		if e != nil || filepath.IsLocal(rel) {
+			return nil, errors.New("data directory overlaps worktree")
+		}
+	}
+	write := !q.DryRun && q.Verb != "status" && q.Verb != "diff"
+	if write && len(keys) > 0 {
+		// Invalid explicit paths must not initialize a new worktree.
+		blocked := []Result{}
+		for _, k := range keys {
+			if e := p.Check(k, q.Force); e != nil {
+				blocked = append(blocked, Result{Path: k, Status: "blocked", Action: "skip", Error: e.Error()})
+			}
+		}
+		if len(blocked) == len(keys) {
+			return blocked, nil
+		}
+	}
+	if write {
+		unlock, e := Lock(home)
+		if e != nil {
+			return nil, e
+		}
+		defer unlock()
+		current, e := Discover(cwd, q.Verb == "add")
+		if e != nil {
+			return nil, e
+		}
+		if current.Root != p.Root || current.State != p.State || current.Scope != p.Scope || current.ID != p.ID && !strings.HasPrefix(p.ID, "git-uninitialized-") {
+			return nil, errors.New("working copy changed")
+		}
+		p = current
+	}
+	s := session{Project: p, Request: q, write: write, data: filepath.Join(home, p.ID, "default")}
+	if s.store, err = identifier(s.data, "id", write && q.Verb == "add"); err != nil {
+		return nil, err
+	}
+	if s.wt, err = identifier(p.State, "id", false); err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		keys, err = s.inventory()
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := []Result{}
+	for _, key := range keys {
+		r := Result{Path: key, Action: "skip"}
+		if e := s.process(&r); e != nil {
+			r.Error = e.Error()
+			if r.Status == "" {
+				r.Status = "blocked"
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (s session) inventory() ([]string, error) {
+	var keys []string
+	root, err := os.OpenRoot(s.data)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	start := filepath.Join("files", s.Scope)
+	err = fs.WalkDir(root.FS(), start, func(name string, d fs.DirEntry, e error) error {
+		if e != nil {
+			if name == start && errors.Is(e, fs.ErrNotExist) {
+				return nil
+			}
+			return e
+		}
+		if !d.IsDir() {
+			return fmt.Errorf("invalid inventory entry %q", name)
+		}
+		if d.Name() == ".stowaway" {
+			key := strings.TrimPrefix(filepath.Dir(name), "files/")
+			keys = append(keys, key)
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return keys, err
+}
+
+func classify(base, local, shared string) string {
+	switch {
+	case shared == "":
+		return "unmanaged"
+	case local == "":
+		return "missing"
+	case base == "":
+		return "private"
+	case local == shared:
+		return "clean"
+	case base == shared:
+		return "modified"
+	case base == local:
+		return "outdated"
+	default:
+		return "conflict"
+	}
+}
+
+func (s *session) process(r *Result) (resultErr error) {
+	key := r.Path
+	if err := s.Check(key, s.Force); err != nil {
+		return err
+	}
+	meta := filepath.Join("files", key, ".stowaway")
+	stateKey := filepath.Join(meta, "state.json")
+	generationKey := filepath.Join(meta, "generation")
+	gen, err := identifier(s.data, generationKey, false)
+	if err != nil {
+		return err
+	}
+	local, err := Read(s.Root, key)
+	if err != nil {
+		return err
+	}
+	raw, err := Read(s.State, stateKey)
+	if err != nil {
+		return err
+	}
+	var b binding
+	if raw.Hash != "" {
+		if json.Unmarshal(raw.Data, &b) != nil || b.Project != s.ID || b.Store != s.store || s.store == "" || b.Generation != gen || gen == "" || b.Base == "" {
+			return errors.New("unknown or stale binding")
+		}
+		if b.WT != s.wt || s.wt == "" {
+			b = binding{}
+		}
+	}
+	var shared Snapshot
+	file := filepath.Join(meta, "copy")
+	shared, err = Read(s.data, file)
+	if err != nil {
+		return err
+	}
+	if (gen == "") != (shared.Hash == "") && !(s.Verb == "add" && gen != "" && (raw.Hash == "" || b.Base == "pending-add") && shared.Hash == "") {
+		return errors.New("interrupted registration: preserve both versions")
+	}
+	if gen != "" && s.store == "" {
+		return errors.New("missing store identity")
+	}
+	r.Status = classify(b.Base, local.Hash, shared.Hash)
+	if s.Verb == "status" {
+		return nil
+	}
+	if s.Verb == "diff" {
+		if local.Hash != shared.Hash {
+			r.Diff = diff(shared, local)
+		}
+		return nil
+	}
+	switch s.Verb {
+	case "add":
+		if shared.Hash != "" || local.Hash == "" {
+			return errors.New("expected a new, existing local file")
+		}
+		r.Action = "add"
+	case "restore", "pull":
+		if gen == "" {
+			return errors.New("unmanaged path")
+		}
+		if s.Verb == "pull" {
+			if r.Status == "private" || r.Status == "conflict" {
+				return errors.New("local data retained; choose a version explicitly")
+			}
+			if r.Status == "modified" || s.UpdateOnly && r.Status == "missing" {
+				return nil
+			}
+		}
+		r.Action = "receive"
+	case "push":
+		if gen == "" || local.Hash == "" || b.Base == "" {
+			return errors.New("no bound local file")
+		}
+		if (r.Status == "outdated" || r.Status == "conflict") && !s.UseLocal {
+			return errors.New("incoming changes; inspect diff")
+		}
+		r.Action = "publish"
+	}
+	if r.Status == "clean" {
+		r.Action = "verify"
+	}
+	if !s.write {
+		return nil
+	}
+	if err = s.Check(key, s.Force); err != nil {
+		return err
+	}
+	for _, check := range []struct{ root, path, hash string }{{s.Root, key, local.Hash}, {s.data, file, shared.Hash}, {s.State, stateKey, raw.Hash}} {
+		v, e := Read(check.root, check.path)
+		if e != nil {
+			return e
+		}
+		if v.Hash != check.hash {
+			return errors.New("changed during operation")
+		}
+	}
+	if s.wt == "" {
+		s.wt, err = identifier(s.State, "id", true)
+		if err != nil {
+			return err
+		}
+	}
+	if r.Action == "add" {
+		gen, err = identifier(s.data, generationKey, true)
+		if err != nil {
+			return err
+		}
+	}
+	// A crash can leave an editor's old buffer looking identical to the last
+	// base. Mark the transition before touching either side. An unfinished
+	// transition only converges automatically when the two sides agree.
+	applied := false
+	// With no trusted base, a failed first receive must leave any later
+	// local file private, even if its bytes match the shared version.
+	if r.Action != "verify" && b.Base != "" {
+		marker := binding{s.ID, s.store, gen, s.wt, "pending-" + r.Action}
+		bytes, e := json.Marshal(marker)
+		if e != nil {
+			return e
+		}
+		pending := NewSnapshot(bytes, 0600)
+		if e = Replace(s.State, stateKey, raw, pending); e != nil {
+			return e
+		}
+		previous := raw
+		defer func() {
+			if !applied && !errors.Is(resultErr, errAfterInstall) {
+				if restoreErr := Replace(s.State, stateKey, pending, previous); restoreErr != nil {
+					resultErr = errors.Join(resultErr, fmt.Errorf("could not restore previous base: %w", restoreErr))
+				}
+			}
+		}()
+		raw = pending
+	}
+	for _, v := range []struct{ root, key, id string }{{s.data, "id", s.store}, {s.State, "id", s.wt}, {s.data, generationKey, gen}} {
+		actual, e := identifier(v.root, v.key, false)
+		if e != nil {
+			return e
+		}
+		if actual != v.id {
+			return errors.New("identity changed before write")
+		}
+	}
+	if e := s.Check(key, s.Force); e != nil {
+		return e
+	}
+	switch r.Action {
+	case "add", "publish":
+		if err = Replace(s.data, file, shared, local); err != nil {
+			return err
+		}
+		shared = local
+	case "receive":
+		if err = Replace(s.Root, key, local, shared); err != nil {
+			return err
+		}
+	}
+	applied = true
+	b = binding{s.ID, s.store, gen, s.wt, shared.Hash}
+	content, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	next := NewSnapshot(content, 0600)
+	if raw.Hash != next.Hash {
+		if err = Replace(s.State, stateKey, raw, next); err != nil {
+			return fmt.Errorf("content applied, base not recorded: %w", err)
+		}
+	}
+	r.Verified = true
+	r.Published = r.Action == "publish"
+	return nil
+}
+
+func diff(shared, local Snapshot) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "--- shared %s\n+++ local %s\n", shared.Mode, local.Mode)
+	for _, x := range []struct {
+		prefix string
+		data   []byte
+	}{{"-", shared.Data}, {"+", local.Data}} {
+		for line := range strings.SplitAfterSeq(string(x.data), "\n") {
+			if line == "" {
+				continue
+			}
+			b.WriteString(x.prefix + line)
+			if !strings.HasSuffix(line, "\n") {
+				b.WriteString("\n\\ No newline at end of file\n")
+			}
+		}
+	}
+	return b.String()
+}
