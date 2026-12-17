@@ -5,11 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail() { echo "$*" >&2; exit 1; }
-usage() { fail "Usage: ./scripts/release {cli|vscode|all} X.Y.Z [--publish]"; }
+usage() { fail "Usage: ./scripts/release {cli|vscode|all} 2.X.Y [--publish]"; }
 
 [[ $# == 2 || ( $# == 3 && $3 == --publish ) ]] || usage
 version=$2
-[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || usage
+[[ $version =~ ^2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || usage
 case $1 in
     cli) tags=("v$version") ;;
     vscode) tags=("vscode-v$version") ;;

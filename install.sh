@@ -18,13 +18,10 @@ stowaway_download() {
         *) stowaway_fail "Release builds support arm64 and amd64." ;;
     esac
     asset=stowaway-$os-$arch
-    url=https://github.com/$repo/releases/latest/download
-    if [[ -n $tag ]]; then
-        url=https://github.com/$repo/releases/download/$tag
-    fi
+    url=https://github.com/$repo/releases/download/$tag
 
     if command -v gh >/dev/null && gh auth status --hostname github.com >/dev/null 2>&1; then
-        gh release download ${tag:+"$tag"} --repo "github.com/$repo" --dir "$stage" \
+        gh release download "$tag" --repo "github.com/$repo" --dir "$stage" \
             --pattern "$asset" --pattern checksums.txt ||
             stowaway_fail "Check the release and your access with gh release list -R $repo."
     else
@@ -36,69 +33,74 @@ stowaway_download() {
     fi
 
     expected=$(awk -v file="$asset" '$2 == file { print $1 }' "$stage/checksums.txt")
-    if command -v sha256sum >/dev/null; then
-        actual=$(sha256sum < "$stage/$asset")
-    elif command -v shasum >/dev/null; then
-        actual=$(shasum -a 256 < "$stage/$asset")
-    else
-        stowaway_fail "Install sha256sum or shasum and retry."
-    fi
-    [[ $expected =~ ^[0-9a-f]{64}$ && $expected == "${actual%% *}" ]] ||
+    actual=$(stowaway_sha "$stage/$asset")
+    [[ $expected =~ ^[0-9a-f]{64}$ && $expected == "$actual" ]] ||
         stowaway_fail "SHA-256 verification failed for $asset. Installation cancelled."
     chmod 755 "$stage/$asset"
     mv "$stage/$asset" "$stage/stowaway"
 }
 
+stowaway_sha() {
+    local digest
+    if command -v sha256sum >/dev/null; then
+        digest=$(sha256sum < "$1") || return 1
+    elif command -v shasum >/dev/null; then
+        digest=$(shasum -a 256 < "$1") || return 1
+    else
+        stowaway_fail "Install sha256sum or shasum and retry."
+    fi
+    printf '%s\n' "${digest%% *}"
+}
+
+stowaway_identity() {
+    if [[ -L $1 ]]; then
+        local link
+        link=$(readlink "$1") || return 1
+        printf 'link %s\n' "$link"
+    elif [[ -f $1 ]]; then
+        stowaway_sha "$1"
+    else
+        return 1
+    fi
+}
+
 stowaway_install() (
     set -eu
-    local source_dir=$1 tag='' force=false uninstall=false usage bin target stage version
+    local source_dir=$1 tag='' usage bin target receipt stage version identity
     shift
     if [[ -n $source_dir ]]; then
-        usage='Usage: ./scripts/install-dev [--force]'
+        usage='Usage: ./scripts/install-dev'
     else
-        usage='Usage: ./install.sh [--version vX.Y.Z] [--force] | --uninstall'
+        usage='Usage: ./install.sh --version v2.X.Y | --uninstall'
     fi
-    while (( $# )); do
-        case $1 in
-            --help|-h) printf '%s\n' "$usage"; exit 0 ;;
-            --force) force=true ;;
-            --uninstall) uninstall=true ;;
-            --version)
-                [[ -z $tag && ${2-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-                    stowaway_fail "Expected one version tag, e.g. --version v1.2.0"
-                tag=$2
-                shift ;;
-            *) stowaway_fail "$usage" ;;
-        esac
-        shift
-    done
-    if [[ -n $source_dir && ( -n $tag || $uninstall == true ) ]]; then
-        stowaway_fail "$usage"
+    if [[ ${1-} == --help || ${1-} == -h ]]; then
+        printf '%s\n' "$usage"
+        exit 0
     fi
     [[ ${HOME-} == /* && $HOME != / ]] || stowaway_fail "Set HOME to your home directory."
     bin=$HOME/.local/bin
     target=$bin/stowaway
-    if [[ -d $target || ( -e $target && ! -f $target && ! -L $target ) ]]; then
-        stowaway_fail "Unexpected entry at $target. Inspect it before retrying."
-    fi
-    if [[ $uninstall == true ]]; then
-        [[ -z $tag && $force == false ]] || stowaway_fail "$usage"
-        if [[ -L $target || -f $target ]]; then
-            rm "$target"
-            printf 'Removed %s\nConfig, stores and shell settings kept.\n' "$target"
-        else
+    receipt=$bin/.stowaway-v2-install
+    if [[ -z $source_dir && $# == 1 && $1 == --uninstall ]]; then
+        if [[ ! -e $target && ! -L $target && ! -e $receipt && ! -L $receipt ]]; then
             printf 'Stowaway is already absent from %s\n' "$bin"
+            exit 0
         fi
+        [[ -f $receipt && ! -L $receipt ]] && identity=$(stowaway_identity "$target") &&
+            [[ -n $identity && $identity == "$(cat "$receipt")" ]] ||
+            stowaway_fail "Cannot verify ownership of $target. No files removed."
+        rm "$target" "$receipt"
+        printf 'Removed %s\nConfig, stores and integrations kept.\n' "$target"
         exit 0
     fi
-    if [[ $force == false ]]; then
-        if [[ -L $target ]]; then
-            if [[ -z $source_dir || $(readlink "$target") != "$source_dir/dist/stowaway" ]]; then
-                stowaway_fail "$target is a link to $(readlink "$target"). Retry with --force to replace the link."
-            fi
-        elif [[ -f $target && -n $source_dir ]]; then
-            stowaway_fail "$target is a regular file. Run ./scripts/install-dev --force to replace it with a development link."
-        fi
+    if [[ -n $source_dir ]]; then
+        [[ $# == 0 ]] || stowaway_fail "$usage"
+    else
+        [[ $# == 2 && $1 == --version && $2 =~ ^v2\.[0-9]+\.[0-9]+$ ]] || stowaway_fail "$usage"
+        tag=$2
+    fi
+    if [[ -e $target || -L $target || -e $receipt || -L $receipt ]]; then
+        stowaway_fail "Existing installation or file in $bin. Inspect it before installing Stowaway v2."
     fi
 
     mkdir -p "$bin"
@@ -108,22 +110,25 @@ stowaway_install() (
         command -v go >/dev/null || stowaway_fail "Install Go to build Stowaway from source."
         "$source_dir/scripts/build"
         ln -s "$source_dir/dist/stowaway" "$stage/stowaway"
+        tag=dev
     else
         stowaway_download
     fi
     version=$("$stage/stowaway" --version) || stowaway_fail "Could not run the new binary."
-    if [[ -n $source_dir ]]; then
-        [[ $version == 'stowaway dev' ]] || stowaway_fail "Unexpected development build."
-    else
-        [[ $version =~ ^stowaway\ v[0-9]+\.[0-9]+\.[0-9]+$ && ( -z $tag || $version == "stowaway $tag" ) ]] ||
-            stowaway_fail "The downloaded binary does not match the requested release."
+    [[ $version == "stowaway $tag" ]] || stowaway_fail "Unexpected Stowaway version."
+    stowaway_identity "$stage/stowaway" > "$stage/receipt"
+    # Both entries are staged on the target filesystem. Never overwrite an
+    # executable that appeared while the download or build was running.
+    ln -P "$stage/receipt" "$receipt"
+    if ! ln -P "$stage/stowaway" "$target"; then
+        rm "$receipt"
+        stowaway_fail "Could not install $target."
     fi
-    mv -f "$stage/stowaway" "$target"
     printf 'Installed %s\n  %s\n' "$version" "$target"
     if [[ $(type -P stowaway || :) != "$target" ]]; then
         printf '\nTo use this installation first, run\n  export PATH="$HOME/.local/bin:$PATH"\n'
     fi
-    printf '\nSee how to share files\n  stowaway --help\n\nEnable Bash reminders\n  stowaway integrations install bash\n'
+    printf '\nRun stowaway --help for commands or stowaway init --dry-run to preview setup.\n'
 )
 
 if [[ -z ${BASH_SOURCE[0]-} || ${BASH_SOURCE[0]} == "$0" ]]; then

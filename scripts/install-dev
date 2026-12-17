@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build and link the development CLI"
+#MISE description="Build and link the v2 CLI in an unused installation path"
 set -eu
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$root/install.sh"

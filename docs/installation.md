@@ -1,72 +1,63 @@
-# Install, update or remove Stowaway
+# Install Stowaway v2
 
-The installer places one executable in `~/.local/bin`. It leaves your shell
-startup files, config and stores alone. If the shell finds another copy first,
-run `type -a stowaway` and put `~/.local/bin` first on your `PATH`.
+Use macOS or Linux with Git and a filesystem that supports atomic exchange
+and directory locks. The source build requires Bash and Go 1.26.1 or later.
+Use this version only with new environments. The one-time transition from
+older installations is separate. There is no v1 storage or JSON compatibility.
 
-## Get the installer
-
-From a checkout, use [install.sh](../install.sh) directly. Otherwise, download
-it into an empty directory with curl.
+## Install from a trusted source checkout
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/makary-s/stowaway/main/install.sh -o install.sh
+./scripts/install-dev
+export PATH="$HOME/.local/bin:$PATH"
+command -v stowaway
+stowaway --version
 ```
 
-## Choose a release
+The installer builds `dist/stowaway` and links `~/.local/bin/stowaway` to it.
+Expect `stowaway dev`. The installer refuses an occupied destination.
+Keep the checkout in place and run `./scripts/build` to rebuild.
+Only trusted users should be able to modify this checkout,
+especially if hooks run the binary automatically.
 
-Review the downloaded script. Run one of the following commands.
+## Try v2 alongside an existing installation
 
-| Goal | Command |
-| --- | --- |
-| Install or update to the latest published release | `bash install.sh` |
-| Install a specific release (example tag) | `bash install.sh --version v1.2.3` |
-| Replace a development link with a release | `bash install.sh --force` |
-| See installer options | `bash install.sh --help` |
-
-For a pinned installation from stdin, pass the tag to Bash like this.
+Build without linking the executable. Use a disposable shell and **fresh
+test repositories**. Changing the XDG directories alone does not isolate
+worktree metadata or repository hooks.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/makary-s/stowaway/main/install.sh | bash -s -- --version v1.2.3
+./scripts/build
+export PATH="$PWD/dist:$PATH"
+sandbox=$(mktemp -d)
+export HOME="$sandbox"
+export XDG_DATA_HOME="$sandbox/data"
+export XDG_CONFIG_HOME="$sandbox/config"
+export XDG_CACHE_HOME="$sandbox/cache"
+stowaway --version
 ```
 
-The tag selects the binary. The installer itself comes from the default
-branch. Run `stowaway --version` to check which build your shell uses.
+Use artificial data and test worktrees outside the data directory. Leave
+the shell when finished. Keep the temporary directory until you have
+reviewed any files you want to retain.
 
-The installer uses an authenticated GitHub CLI when available and curl
-otherwise. It downloads the binary and `checksums.txt` from the same release,
-checks SHA-256 with `sha256sum` or `shasum`, then runs the staged binary to
-check its version before replacing the installed command.
+## Release builds
 
-For a [development installation](../CONTRIBUTING.md#development-installation),
-run `./scripts/install-dev` in the checkout. Switching between a release binary
-and a development link requires `--force`. Replacing a link leaves its target
-in the checkout intact.
+Once a v2 release is available, use `./install.sh --version v2.X.Y` with
+the exact published tag in place of `v2.X.Y`. Release targets are macOS
+and Linux on arm64 and amd64. For now, use the source checkout above.
 
-## Optional VS Code extension
+## Remove the CLI
 
-With `code` on your PATH, run `stowaway integrations install vscode`
-to download the most recently published stable extension, verify its SHA-256
-checksum and install it. Repeat to update independently of the Stowaway CLI.
-Without `code`, the same command prints a download link and
-[manual installation steps](../integrations/editors/vscode/README.md#manual-installation)
-for VS Code and compatible editors.
+Disable each [integration](integrations.md) first. If you have active links,
+decide whether to [return them to copies](files.md#share-a-skills-directory)
+before uninstalling. Check the target at `~/.local/bin/stowaway`, then run
 
-For local builds, see the [extension guide](../integrations/editors/vscode/README.md#local-development).
+```sh
+./install.sh --uninstall
+```
 
-## Uninstall
-
-Run `stowaway integrations remove git.worktree` in each repository where you
-enabled automatic restore. Remove each user-wide plugin hook once with
-`stowaway integrations remove <plugin>.worktree`, replacing `<plugin>` with
-the plugin name.
-
-Remove the extension with `stowaway integrations remove vscode` or from your
-editor's Extensions view before uninstalling the CLI.
-
-If you enabled [Bash reminders](../integrations/shell/README.md), run
-`stowaway integrations remove bash` first to remove the managed block.
-Then run `bash install.sh --uninstall` to remove the binary or symlink.
-The shared files and links in your working copies stay in place.
-
-[Back to Stowaway](../README.md)
+The installer checks its receipt before removing the command.
+It leaves files, stores, settings and
+worktree metadata in place. Deleting a store can destroy the only copy of
+a live link target. Read [storage](storage.md) before cleaning up.

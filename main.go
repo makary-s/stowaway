@@ -46,7 +46,48 @@ func run(args []string) int {
 			case "--":
 				literal = true
 			case "-h", "--help":
-				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|event enter/notify|config sync|store NAME|forget|doctor|link on/off/pause/resume] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
+				fmt.Println(`Stowaway v2 shares ignored files between working copies.
+Usage: stowaway [command] [options] [paths...]
+Without a command, pull managed paths in the current subtree.
+
+Set up and inspect
+  init [--sync=MODE]        Discover ignored files, including .worktreeinclude matches
+  add PATH...               Publish new files or whole directories as copies
+  status [PATH...]          Compare local files with the shared versions
+  diff [PATH...]            Show differences locally (may include secrets)
+  store NAME                Set the default store for this project
+
+Sync copies
+  pull [--update-only]      Receive changes, optionally skipping missing paths
+  push [--use-local]        Publish changes. --use-local overrides incoming edits
+  restore PATH...           Replace local data with the shared version
+  forget PATH...            Stop sharing, keeping the local file
+  doctor [--fix]            Diagnose state or repair recognized obsolete links
+
+Manage links
+  link on PATH...           Share live edits across worktrees
+  link off PATH... --yes    Return to copies. Offline links can break
+  link pause PATH...        Keep a separate copy here
+  link resume PATH...       Reconnect. Resolve differences with --use-local or
+                            --use-shared. Choosing local changes the shared file
+  Use --all instead of paths for restore, forget, link on or link off.
+
+Automatic updates
+  config [sync]             Show the effective mode and its source
+  config [--global] sync MODE
+                            manual, safe (default) or auto. Changes apply later
+  config --unset sync       Inherit the global mode
+  event enter|notify        Run the optional entry or read-only notification hook
+
+File options
+  --dry-run   Preview operations          --json        Machine-readable output
+  --store=NAME  Select a store            --literal     Disable glob matching
+  --force     Bypass ignore rules only    --            End option parsing
+
+Examples
+  stowaway add 'services/*/.env' --dry-run
+  stowaway push .env
+  stowaway link pause .env`)
 				return 0
 			case "--version":
 				fmt.Println("stowaway", version)

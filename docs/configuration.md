@@ -1,118 +1,60 @@
-# Configure Stowaway
+# Decide when a worktree receives changes
 
-Run `stowaway config` to see the config path and available settings.
-It works outside a project and never reads or changes your config.
-Use `stowaway config --print-defaults` to print the original YAML template
-and copy selected patterns into your config.
+Set the receiving policy in the worktree that should use it. It applies to
+the entire worktree, even when set from a service subdirectory.
 
-## Choose files by pattern
-
-Run `stowaway init --dry-run` to see which ignored files and folders match
-your patterns and which missing links will be restored. Run `stowaway init`
-to apply the changes. Repeat it when you want to share new matches.
-
-In another worktree, run `stowaway` to restore missing links and see remaining issues.
-Use `stowaway --dry-run` to preview what will be restored.
-
-The first time you share or restore files in a project, Stowaway creates
-`~/.config/stowaway/stowaway.yaml` (under `$XDG_CONFIG_HOME` if set).
-Existing configs stay untouched. The `default_links` list controls which paths
-`init` selects. Omit it or set `default_links: []` to skip new matches.
-
-See the [full default list](../internal/project/defaults.yaml)
-for environment files, local application settings, Compose overrides,
-Gradle, Spring, .NET, Terraform, Helm and Claude Code. Review these rules
-before sharing credentials or settings that control how tools run.
-To select just environment files, use this block in your config.
-
-```yaml
-default_links:
-  - "**/.env"
-  - "**/.env.local"
-  - "**/.env.*.local"
+```sh
+stowaway config
+stowaway config sync manual
+stowaway config sync
+stowaway config --unset sync
 ```
 
-The last rule covers files like `.env.development.local`, `.env.test.local`
-and `.env.production.local`. It skips `.env.example` and `.env.production`.
+The last command restores inheritance. To change the fallback for all your
+worktrees, run `stowaway config --global sync safe`. A local setting always
+wins, including an explicit `safe`. The source shown by `config` is `local`,
+`global` or `default`. Changing a setting does not synchronize files.
 
-For each new match, Stowaway saves the file or folder in the selected
-store and replaces it with a link. If any store already has a shared version,
-a local copy stays separate even when the contents match. To share it in
-another store, select the path explicitly. External links stay untouched.
+## Choose a mode
 
-Patterns start at the project root and only the current subtree is searched.
-Write a leading dot explicitly for each hidden component. Wildcards stop
-at ignored directories. For example, `**/.claude/settings.local.json` can enter
-an ignored `.claude` directory but skips copies under an ignored `node_modules/`.
-Name an ignored directory explicitly in the pattern to search it. This rule
-only affects new matches. Existing shared files still restore normally.
+| Mode | On publication from another worktree |
+| --- | --- |
+| `manual` | Wait for a manual pull. |
+| `safe` (default) | Receive changed publications into existing clean copies. Skip missing paths. |
+| `auto` | Also receive missing and newly managed paths. Try a clean text merge when both copies changed. |
 
-A trailing slash shares [whole directories](files.md#directories). New configs
-include patterns like these. Add the ones you want to your `default_links` list.
+All modes allow manual pushes and pulls. Active symlinks always share the
+same underlying content. A change to the link strategy can also reach
+eligible peers. A paused path stays paused.
 
-```yaml
-default_links:
-  - "**/.claude/commands/"
-  - "**/.claude/commands/*"
-  - "**/.claude/commands/*/"
-  - "**/.cursor/skills/"
-  - "**/.cursor/skills/*/"
-  - "**/.vscode/"
-```
+To set a local preference while preparing a worktree, preview
+`stowaway init --sync=auto --dry-run`, then run `stowaway init --sync=auto`.
+Later `init` calls without `--sync` keep the preference or inheritance.
+With [creation or entry hooks](integrations.md), only `auto` receives files
+at those events. Reload changed files before saving an old editor buffer.
 
-When a repository tracks some Claude commands, `commands/*` selects ignored
-files directly inside the directory and `commands/*/` selects ignored
-subdirectories at the same level. The defaults also use this combination for
-Claude agents and hooks, Cursor commands and rules, and Windsurf rules.
+## Catch up after a missed push
 
-If a repository tracks some Cursor skills, the second Cursor pattern picks up
-individual ignored skill directories alongside them. The same pair of patterns
-applies to `.claude`, `.agents`, `.codex` and `.github`.
+`stowaway push .env` publishes only that path and tries known local receivers.
+Each receiver has its own outcome. A failed delivery leaves a successful
+publication in place. Stowaway does not start a daemon, mount a worktree,
+queue retries or send changes across machines.
 
-Each match becomes one link. Files created later inside it are shared
-immediately, even if they match no file pattern. An eligible parent wins
-over matching children regardless of pattern order. A parent that fails the
-ignore or tracked-file check leaves separately matched files eligible.
-Stowaway never combines existing individual shares into a directory automatically.
+After `add`, or if a receiver was offline, repeat `stowaway push .env`.
+Even when the sender is already clean, `auto` receivers can catch up.
+`safe` receives only changed publications. In any mode, open a missed
+worktree and run `stowaway pull .env`. A lost [address cache](storage.md)
+can limit delivery until worktrees register again.
 
-To choose specific [paths or globs](files.md#paths-and-globs), pass them
-instead of `init`, as in `stowaway .env`. You can combine `init` with
-`--dry-run`, `--json` and [`--yes`](integrations.md#what-init-asks). To [choose a store](storage.md#choose-a-store),
-restore its links first with `stowaway -s <store>`.
+## When both copies changed
 
-Previews, help, status and the Bash hook never create this config.
-Stowaway remembers which integration questions you have answered in
-`answered/` beside `stowaway.yaml`. These markers prevent repeated questions.
-Use `stowaway integrations` to check the actual installations.
+During a push, Stowaway can temporarily use the previous shared file as
+the common ancestor for an `auto` receiver. Its hash must match that
+receiver's last synchronized version. Stowaway uses `git merge-file`
+for regular UTF-8 text files with unchanged permissions. It installs only
+a clean result. Local differences remain unpublished.
 
-After `stowaway drop .env --keep --forget`, `stowaway init` can share a matching
-local copy again if no other store has a version of that path.
-
-## Storage and project settings
-
-Set `storage.directory` to an absolute path outside your working copies.
-For example, to keep [named stores](storage.md) under your home directory,
-add this to the same YAML file.
-
-```yaml
-storage:
-  directory: ~/shared/stowaway
-```
-
-Changing this path switches where Stowaway looks for data. It does not move
-existing files or redirect links.
-
-By default, Stowaway uses its built-in Git plugin for
-[project detection](plugins.md#project-detection). It reads
-[global and repository ignore rules](plugins.md#ignore-rules) as well as
-`.gitignore`. After upgrading, preview `stowaway init --dry-run` again.
-Personal rules can make additional files eligible for sharing.
-
-Run `stowaway plugin` to see enabled and disabled plugins. The `plugins` list
-sets the lookup order for enabled external plugins. Enabling the first plugin
-creates the default config if none exists.
-
-Use [project plugins](plugins.md) to change how Stowaway
-identifies projects and reads ignore rules.
-
-[Back to Stowaway](../README.md)
+A conflicting merge, missing Git, a binary file, a changed directory or
+an unavailable ancestor leaves the receiver's edits in place. A later
+entry or repeated push cannot reconstruct a lost ancestor. Follow the
+[conflict guide](recovery.md) to choose a version.
