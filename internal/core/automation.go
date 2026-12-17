@@ -145,7 +145,8 @@ func stillRegistered(c Candidate, projectID string) (bool, error) {
 	return other == c.ID, err
 }
 
-func Register(p Project, id string) error {
+func Register(p Project, id string) error { return checkAddress(p, id, true) }
+func checkAddress(p Project, id string, register bool) error {
 	if !validID(id) || !filepath.IsAbs(p.Root) {
 		return errors.New("invalid worktree identity")
 	}
@@ -192,6 +193,9 @@ func Register(p Project, id string) error {
 			}
 			return fmt.Errorf("%s: %s", id, candidate(id, marked).Problem)
 		}
+	}
+	if !register {
+		return nil
 	}
 	return Replace(root, id, old, NewSnapshot([]byte(p.Root), 0600))
 }

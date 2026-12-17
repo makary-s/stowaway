@@ -1,40 +1,93 @@
 #!/usr/bin/env bash
-# Use a fresh extension host and no settings from the user's editor.
+# Launch a disposable extension host with a connected, trusted worktree.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
 tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
-export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data
+export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_CACHE_HOME=$tmp/cache
 export STOWAWAY_BINARY=${STOWAWAY_BINARY:-$root/dist/stowaway}
-mkdir -p "$tmp/profile/User" "$tmp/extensions" "$tmp/repo"
-python3 - "$tmp/profile/User/settings.json" <<'PY'
-import json, os, sys
-with open(sys.argv[1], 'w') as f:
-    json.dump({"stowaway.executablePath": os.path.realpath(os.environ["STOWAWAY_BINARY"]),
-               "stowaway.notifications.missingFiles": False,
-               "telemetry.telemetryLevel": "off", "update.mode": "none"}, f)
-PY
-git init -q "$tmp/repo"
-touch "$tmp/repo/.stowaway-disposable"
-printf '*.private\ndrop\n' > "$tmp/repo/.gitignore"
-printf original > "$tmp/repo/test[1].private"
-printf unrelated > "$tmp/repo/test1.private"
-extension="$root/integrations/editors/vscode"
-if [[ $# -eq 1 ]]; then
-    unzip -q "$1" -d "$tmp/package"
-    extension="$tmp/package/extension"
-fi
 unset VSCODE_IPC_HOOK_CLI
+export GIT_CONFIG_NOSYSTEM=1
+mkdir -p "$tmp/profile/User" "$tmp/extensions" "$tmp/repo/.vscode" "$tmp/peer"
+for dir in "$tmp/repo" "$tmp/peer"; do
+    /usr/bin/git init -q "$dir"
+    /usr/bin/git -C "$dir" remote add origin https://example.org/stowaway/editor
+    printf '.env\n' > "$dir/.gitignore"
+done
+(
+    cd "$tmp/peer"
+    printf original > .env
+    "$STOWAWAY_BINARY" add .env
+)
+(
+    cd "$tmp/repo"
+    "$STOWAWAY_BINARY" init --sync=auto
+    unlink .env
+)
+python3 - "$tmp" <<'PY'
+import json, os, shlex, sys
+from pathlib import Path
+base = Path(sys.argv[1])
+wrapper = base/'trusted CLI'
+wrapper.write_text('#!/bin/sh\nset -eu\n' +
+    ''.join(f'export {key}={shlex.quote(os.environ[key])}\n' for key in
+            ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'PATH')) +
+    'echo "$2" >> "$HOME/calls"\nexec ' + shlex.quote(os.environ['STOWAWAY_BINARY']) + ' "$@"\n')
+wrapper.chmod(0o700)
+foreign = base/'wrong-cli'
+foreign.write_text('#!/bin/sh\ntouch ' + shlex.quote(str(base/'workspace-ran')) + '\n')
+foreign.chmod(0o700)
+(base/'profile/User/settings.json').write_text(json.dumps({
+    'stowaway.v2.executablePath': str(wrapper), 'stowaway.v2.syncOnOpen': True,
+    'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'git.enabled': False}))
+(base/'repo/.vscode/settings.json').write_text(json.dumps({'stowaway.v2.executablePath': str(foreign)}))
+PY
+extension=${1:-$root/integrations/editors/vscode}
 runner=code
 if [[ -x "/Applications/Visual Studio Code.app/Contents/MacOS/Code" ]]; then
     runner="/Applications/Visual Studio Code.app/Contents/MacOS/Code"
 fi
-"$runner" --disable-workspace-trust --user-data-dir="$tmp/profile" --extensions-dir="$tmp/extensions" \
-  --disable-extensions --skip-welcome --skip-release-notes \
-  --extensionDevelopmentPath="$extension" \
-  --extensionTestsPath="$root/tests/vscode/run.js" "$tmp/repo"
-if [[ ! -e "$tmp/repo/.passed" ]]; then
-    grep -riE 'stowaway|extension test|error' "$tmp/profile/logs" | tail -15
+launch() {
+    python3 - "$runner" --disable-workspace-trust --user-data-dir="$tmp/$1" --extensions-dir="$tmp/extensions" \
+        --disable-extensions --skip-welcome --skip-release-notes --disable-gpu \
+        --extensionDevelopmentPath="$extension" --extensionTestsPath="$root/tests/vscode/run.js" "$tmp/repo" <<'PYTHON'
+from pathlib import Path
+import subprocess, sys, time
+base = Path(sys.argv[-1]).parent
+passed = base/('disabled-passed' if (base/'disabled').exists() else 'passed')
+# Some macOS builds leave the isolated editor running after the test host finishes.
+with (base/'editor.log').open('ab') as log:
+    editor = subprocess.Popen(sys.argv[1:], stdout=log, stderr=subprocess.STDOUT)
+    try:
+        until = time.monotonic() + 55
+        while editor.poll() is None and not passed.exists() and time.monotonic() < until:
+            time.sleep(.2)
+        if not passed.exists():
+            raise SystemExit('VS Code extension host failed to complete its checks')
+        try:
+            if editor.wait(timeout=3):
+                raise SystemExit('VS Code reported a test failure')
+        except subprocess.TimeoutExpired:
+            pass
+    finally:
+        if editor.poll() is None:
+            editor.kill()
+            editor.wait()
+PYTHON
+}
+launch profile
+cat "$tmp/passed"
+touch "$tmp/disabled"
+mkdir -p "$tmp/disabled-profile/User"
+printf '%s' '{"telemetry.telemetryLevel":"off","git.enabled":false,"update.mode":"none"}' > "$tmp/disabled-profile/User/settings.json"
+cp "$tmp/calls" "$tmp/expected"
+launch disabled-profile
+cmp "$tmp/calls" "$tmp/expected"
+cat "$tmp/disabled-passed"
+test ! -f "$tmp/workspace-ran"
+test "$(grep -c '^enter$' "$tmp/calls")" = 1
+if grep -rFq 'stowaway-secret-67248' "$tmp/editor.log" "$tmp/profile/logs" "$tmp/disabled-profile/logs"; then
+    echo "Secret leaked into VS Code logs" >&2
     exit 1
 fi
-cat "$tmp/repo/.passed"

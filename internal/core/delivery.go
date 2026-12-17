@@ -18,6 +18,9 @@ type event struct {
 }
 
 func (s session) authorize() error {
+	if e := s.checkArrival(); e != nil {
+		return e
+	}
 	ev := s.incoming
 	if ev == nil {
 		return nil
@@ -28,6 +31,9 @@ func (s session) authorize() error {
 	id, err := identifier(s.State, "id", false)
 	if err != nil || id != ev.receiver {
 		return errors.New("destination identity changed")
+	}
+	if err := s.verifyAddress(); err != nil {
+		return err
 	}
 	cfg, err := Effective(s.Project)
 	if err != nil || cfg.Mode != ev.mode || cfg.Mode == "manual" {
@@ -48,7 +54,7 @@ func (s session) validateDelivery(gen, version string) error {
 }
 
 func (s session) checkDestination(meta, gen, live string, raw Snapshot) error {
-	if s.incoming == nil {
+	if s.incoming == nil && s.arrival == nil {
 		return nil
 	}
 	if err := s.authorize(); err != nil {
@@ -63,7 +69,7 @@ func (s session) checkDestination(meta, gen, live string, raw Snapshot) error {
 		return errors.New("destination generation changed")
 	}
 	strategy, e := active(s.data, meta)
-	if e != nil || strategy != live || (live != "") != (s.incoming.source.Action == "on") {
+	if e != nil || strategy != live || s.incoming != nil && (live != "") != (s.incoming.source.Action == "on") {
 		return errors.New("stale strategy")
 	}
 	state, e := Read(s.State, filepath.Join(meta, "state.json"))

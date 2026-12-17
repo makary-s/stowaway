@@ -46,7 +46,7 @@ func run(args []string) int {
 			case "--":
 				literal = true
 			case "-h", "--help":
-				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|config sync|store NAME|forget|doctor|link on/off/pause/resume] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
+				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|event enter/notify|config sync|store NAME|forget|doctor|link on/off/pause/resume] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
 				return 0
 			case "--version":
 				fmt.Println("stowaway", version)
@@ -80,6 +80,28 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "Warning: unknown or unavailable worktrees may be left with broken links. Use pull or doctor --fix there.")
 	}
 	cwd, err := os.Getwd()
+	if q.Verb == "event" {
+		if err != nil || q.DryRun || !(len(q.Paths) == 1 && (q.Paths[0] == "enter" || q.Paths[0] == "notify") || len(q.Paths) == 3 && q.Paths[0] == "create") {
+			return 2
+		}
+		n := core.Event(cwd, q.Paths[0], q.Paths[1:]...)
+		if jsonOut {
+			if json.NewEncoder(os.Stdout).Encode(n) != nil {
+				return 2
+			}
+			return 0
+		}
+		if n.Modified > 0 {
+			fmt.Printf("Stowaway: %d unpublished changes. Run stowaway status.\n", n.Modified)
+		}
+		if n.Conflicts > 0 {
+			fmt.Printf("Stowaway: %d conflicts or private files. Run stowaway status and inspect stowaway diff locally.\n", n.Conflicts)
+		}
+		if n.Unavailable > 0 {
+			fmt.Printf("Stowaway: %d updates unavailable or pending. Run stowaway doctor or stowaway pull.\n", n.Unavailable)
+		}
+		return 0
+	}
 	if q.Verb == "config" && err == nil {
 		var cfg core.Setting
 		cfg, err = core.Settings(cwd, q)

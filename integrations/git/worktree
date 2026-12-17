@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Install or remove a repository-local post-checkout handler."""
+import hashlib
+import os
+from pathlib import Path
+from shlex import quote
+import stat
+import subprocess
+import sys
+import tempfile
+
+
+def manage(action, cli):
+    if not os.path.isabs(cli) or (action == 'install' and not os.access(cli, os.X_OK)):
+        raise ValueError('Expected an absolute path to the Stowaway executable')
+    git = '/usr/bin/git'
+    custom = subprocess.run([git, 'config', '--get', 'core.hooksPath'], stdout=subprocess.DEVNULL)
+    if custom.returncode != 1:
+        raise ValueError('Cannot manage custom core.hooksPath. Run stowaway init in a new worktree.')
+    common = Path(os.fsdecode(subprocess.check_output(
+        [git, 'rev-parse', '--path-format=absolute', '--git-common-dir']).removesuffix(b'\n')))
+    hooks = common / 'hooks'
+    if hooks.is_symlink():
+        raise ValueError('Refusing to edit a symlinked hooks directory')
+    hook = hooks / 'post-checkout'
+    previous = hooks / 'post-checkout.before-stowaway-v2'
+    marker = b'#!/bin/sh\n# Stowaway v2 post-checkout\n'
+    exists = os.path.lexists(hook)
+    if exists and not stat.S_ISREG(hook.lstat().st_mode):
+        raise ValueError('Expected a regular post-checkout hook')
+    before = hook.read_bytes() if exists else None
+    managed = exists and before.startswith(marker)
+    original = previous if managed else hook
+    digest = 'absent'
+    if os.path.lexists(original):
+        if not stat.S_ISREG(original.lstat().st_mode):
+            raise ValueError(f'Expected a regular handler at {original}')
+        digest = hashlib.sha256(original.read_bytes()).hexdigest()
+    content = marker + os.fsencode(f"""# Original SHA-256: {digest}
+status=0
+previous="${{0%/*}}/post-checkout.before-stowaway-v2"
+if [ {digest} != absent ] && [ -f "$previous" ] && [ ! -L "$previous" ] && [ -x "$previous" ]; then "$previous" "$@" || status=$?; fi
+# worktree add clears GIT_DIR. A switch from an unborn branch also has a
+# zero previous HEAD, but runs the ordinary checkout hook with GIT_DIR set.
+[ "$#" = 3 ] && [ "$3" = 1 ] && [ -z "${{GIT_DIR+x}}" ] || exit "$status"
+case "$1" in ''|*[!0]*) exit "$status" ;; esac
+case "$2" in *[!0]*) ;; *) exit "$status" ;; esac
+common={quote(str(common))}
+[ "$(/usr/bin/git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] || exit "$status"
+gitdir=$(/usr/bin/git rev-parse --absolute-git-dir 2>/dev/null) || exit "$status"
+case "$gitdir" in
+    "$common"/worktrees/*) {quote(cli)} event create git "$gitdir" </dev/null >&2 2>/dev/null ||
+        echo 'Stowaway unavailable. Run stowaway status.' >&2 ;;
+esac
+exit "$status"
+""")
+    if managed and before != content:
+        raise ValueError('Modified handler, backup or executable path. Left unchanged.')
+    if action == 'remove':
+        if before == content:
+            if digest != 'absent':
+                os.replace(previous, hook)
+            else:
+                hook.unlink()
+        return
+    if before == content:
+        return
+    hooks.mkdir(mode=0o700, exist_ok=True)
+    if os.path.lexists(previous):
+        raise ValueError(f'Check existing backup at {previous}')
+    with tempfile.TemporaryDirectory(dir=hooks) as tmp:
+        staged = Path(tmp) / 'post-checkout'
+        staged.write_bytes(content)
+        staged.chmod(0o700)
+        if exists:
+            os.link(hook, previous)
+            if previous.read_bytes() != before or not previous.samefile(hook):
+                raise ValueError(f'Hook changed during installation. Check {previous}')
+            os.replace(staged, hook)
+        else:
+            os.link(staged, hook)
+
+
+if __name__ == '__main__':
+    try:
+        if len(sys.argv) != 3 or sys.argv[1] not in ('install', 'remove'):
+            raise ValueError('Expected install|remove /absolute/path/to/stowaway')
+        manage(*sys.argv[1:])
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f'Git hook: {error}')

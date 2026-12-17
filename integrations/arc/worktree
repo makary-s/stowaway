@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Manage the Arc user-level hook for new worktrees."""
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import tempfile
+
+
+KEY = b"worktree.post-add.stowaway-v2"
+HEADER = b"[hooks] # Stowaway v2"
+
+
+def read_config(path):
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return b"", None
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"Expected a regular config file at {path}")
+    return path.read_bytes(), stat.S_IMODE(mode)
+
+
+def entries(data):
+    # 'arc config hooks.worktree.post-add.stowaway' writes a subsection.
+    # Arc reads this event only as a literal dotted key under [hooks].
+    section = None
+    matches = []
+    hooks = False
+    for i, line in enumerate(data.splitlines()):
+        line = line.strip()
+        if line.startswith(b"["):
+            hooks = line.split(b"#", 1)[0].split(b";", 1)[0].rstrip() == b"[hooks]"
+            if hooks:
+                section = i
+        elif hooks and line.partition(b"=")[0].strip() == KEY:
+            matches.append(i)
+    return section, matches
+
+
+def update(action, launcher):
+    if not os.path.isabs(launcher) or "\n" in launcher or "\r" in launcher or launcher != launcher.rstrip():
+        raise ValueError("Expected an absolute launcher path without line breaks or trailing whitespace")
+    value = re.sub(rb'([\\#;"])', rb'\\\1', os.fsencode(launcher))
+    owned = b"    " + KEY + b" = " + value
+    path = (Path.home() / ".arcconfig").resolve()
+    xdg = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    secondary = (xdg / "arc/config").resolve()
+    if secondary != path and entries(read_config(secondary)[0])[1]:
+        raise ValueError(f"Check [hooks] {KEY.decode()} in {secondary}. Stowaway won't shadow it.")
+
+    data, mode = read_config(path)
+    lines = data.splitlines(keepends=True)
+    section, matches = entries(data)
+    if matches and (len(matches) != 1 or lines[matches[0]].rstrip(b"\r\n") != owned):
+        raise ValueError(f"Conflicting [hooks] {KEY.decode()} in {path}. Check the existing handler.")
+    if (action == "install" and matches) or (action == "remove" and not matches):
+        return 0
+
+    if matches:
+        index = matches[0]
+        del lines[index]
+        last_in_section = index == len(lines) or lines[index].lstrip().startswith(b"[")
+        if lines[index - 1].rstrip() == HEADER and last_in_section:
+            del lines[index - 1]
+    else:
+        newline = b"\r\n" if b"\r\n" in data else b"\n"
+        if section is None:
+            if data and not data.endswith(b"\n"):
+                lines.append(newline)
+            lines.extend([HEADER + newline, owned + newline])
+        else:
+            if not lines[section].endswith(b"\n"):
+                lines[section] += newline
+            lines.insert(section + 1, owned + newline)
+
+    with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        staged = Path(staging) / "config"
+        staged.write_bytes(b"".join(lines))
+        staged.chmod(0o600 if mode is None else mode)
+        if read_config(path) != (data, mode):
+            raise ValueError(f"{path} changed. Retry the command.")
+        os.replace(staged, path)
+    return 0
+
+
+def manage(action, cli):
+    if not os.path.isabs(cli) or (action == "install" and not os.access(cli, os.X_OK)):
+        raise ValueError("Expected an absolute path to the Stowaway executable")
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    plugin = config / "stowaway-v2/plugins/arc"
+    resolver = plugin / "resolve"
+    if not plugin.is_absolute() or (action == "install" and not os.access(resolver, os.X_OK)):
+        raise ValueError("Install the Arc resolver before enabling the hook")
+    launcher = plugin / "post-add"
+    script = f"""#!/usr/bin/env python3
+# Stowaway v2 worktree.post-add
+import json
+import os
+import subprocess
+import sys
+
+try:
+    if len(sys.argv) != 2 or not os.path.isabs(sys.argv[1]):
+        sys.exit(0)
+    root = os.path.realpath(sys.argv[1])
+    resolver = {str(resolver)!r}
+    if not os.access(resolver, os.X_OK):
+        sys.exit(0)
+    data = subprocess.check_output([resolver], cwd=root, stderr=subprocess.DEVNULL)
+    meta = json.loads(data)
+    if os.path.realpath(meta["root"]) == root and isinstance(meta["mount_id"], str) and meta["mount_id"]:
+        subprocess.run([{cli!r}, "event", "create", "arc", meta["mount_id"]],
+                       cwd=root, stdin=subprocess.DEVNULL,
+                       stdout=sys.stderr, stderr=subprocess.DEVNULL, check=True)
+except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
+    print("Stowaway unavailable. Run stowaway status.", file=sys.stderr)
+""".encode()
+    existed = os.path.lexists(launcher)
+    if existed and (launcher.is_symlink() or read_config(launcher)[0] != script):
+        raise ValueError(f"Different or modified handler at {launcher}. Left unchanged.")
+    if action == "install" and not existed:
+        with tempfile.TemporaryDirectory(dir=plugin) as staging:
+            hook = Path(staging) / "handler"
+            hook.write_bytes(script)
+            hook.chmod(0o700)
+            os.link(hook, launcher)
+    try:
+        update(action, str(launcher))
+    except Exception:
+        if action == "install" and not existed and read_config(launcher)[0] == script:
+            launcher.unlink()
+        raise
+    if action == "remove" and existed and read_config(launcher)[0] == script:
+        launcher.unlink()
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) != 3 or sys.argv[1] not in ("install", "remove"):
+            raise ValueError("Expected install|remove /absolute/path/to/stowaway")
+        manage(*sys.argv[1:])
+    except (OSError, ValueError, RuntimeError) as error:
+        sys.exit(f"Arc hook: {error}")

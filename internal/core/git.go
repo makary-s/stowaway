@@ -39,6 +39,8 @@ func gitNoMatch(err error) bool {
 	return ok && exit.ExitCode() == 1
 }
 
+var errOutsideProject = errors.New("expected a Git worktree")
+
 func Discover(cwd string, write bool) (Project, error) {
 	cwd, err := filepath.Abs(cwd)
 	if err != nil {
@@ -53,7 +55,17 @@ func Discover(cwd string, write bool) (Project, error) {
 	}
 	root, err := runGit(cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return Project{}, fmt.Errorf("expected a Git worktree: %w", err)
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 128 {
+			for dir := cwd; ; dir = filepath.Dir(dir) {
+				if _, e := os.Lstat(filepath.Join(dir, ".git")); !os.IsNotExist(e) {
+					break
+				}
+				if dir == filepath.Dir(dir) {
+					return Project{}, errOutsideProject
+				}
+			}
+		}
+		return Project{}, fmt.Errorf("cannot discover project: %w", err)
 	}
 	scope, err := filepath.Rel(root, cwd)
 	if err != nil || !filepath.IsLocal(scope) {

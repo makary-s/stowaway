@@ -12,6 +12,7 @@ import (
 )
 
 type Request struct {
+	arrival                                  *arrival
 	Global, Unset                            bool
 	Sync                                     string
 	incoming                                 *event
@@ -182,6 +183,18 @@ func Run(cwd string, q Request) ([]Result, error) {
 	if s.wt, err = identifier(p.State, "id", false); err != nil {
 		return nil, err
 	}
+	if s.arrival != nil {
+		if err := s.checkArrival(); err != nil {
+			return nil, err
+		}
+		if s.wt == "" {
+			s.wt, err = s.saveID()
+			if err != nil {
+				return nil, err
+			}
+			s.arrival.id = s.wt
+		}
+	}
 	if q.Verb == "init" {
 		if len(keys) > 0 || q.Force {
 			return nil, errors.New("init takes no paths or force")
@@ -205,7 +218,7 @@ func Run(cwd string, q Request) ([]Result, error) {
 	}
 	results, e := s.execute(home, keys)
 	if e == nil && write && q.sender != nil && q.Verb != "doctor" && q.Verb != "store" && q.Verb != "forget" {
-		ok := q.Verb == "init" && len(results) == 0
+		ok := (q.Verb == "init" || s.arrival != nil) && len(results) == 0
 		for _, r := range results {
 			if r.Error == "" && r.Action != "skip" {
 				ok = true

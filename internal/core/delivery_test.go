@@ -60,4 +60,15 @@ func TestStaleDelivery(t *testing.T) {
 		t.Fatal(e)
 	}
 	reject(latest)
+	if _, e := Configure(p, "safe", false, false); e != nil {
+		t.Fatal(e)
+	}
+	dir, e := cacheDir(p.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = Replace(dir, id, Snapshot{}, NewSnapshot([]byte("!"+p.Root), 0600)); e != nil {
+		t.Fatal(e)
+	}
+	reject(latest)
 }

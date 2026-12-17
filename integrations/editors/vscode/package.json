@@ -3,8 +3,8 @@
   "displayName": "Stowaway",
   "icon": "media/stowaway.png",
   "publisher": "makary-s",
-  "version": "0.1.0",
-  "description": "Restore and manage shared files and folders in your working copies with the Stowaway CLI.",
+  "version": "2.0.0",
+  "description": "See unpublished changes, conflicts and unavailable updates in connected working copies.",
   "repository": { "type": "git", "url": "https://github.com/makary-s/stowaway", "directory": "integrations/editors/vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
@@ -15,68 +15,26 @@
   },
   "activationEvents": ["onStartupFinished"],
   "main": "./src/extension.js",
-  "files": ["src/*.js", "media/*.png", "media/*.woff", "README.md"],
   "contributes": {
     "icons": {
       "stowaway-ticket": {
-        "description": "Stowaway linked file",
+        "description": "Stowaway",
         "default": { "fontPath": "./media/stowaway.woff", "fontCharacter": "\\E001" }
       }
     },
     "commands": [
-      { "command": "stowaway.status", "category": "Stowaway", "title": "Show Status" },
-      { "command": "stowaway.restore", "category": "Stowaway", "title": "Restore Missing Items" },
-      { "command": "stowaway.manage", "category": "Stowaway", "title": "Manage File or Folder…" },
-      { "command": "stowaway.link", "category": "Stowaway", "title": "Share" },
-      { "command": "stowaway.unlink", "category": "Stowaway", "title": "Drop from Working Copy" },
-      { "command": "stowaway.unlinkKeep", "category": "Stowaway", "title": "Drop and Keep Local Copy" },
-      { "command": "stowaway.compare", "category": "Stowaway", "title": "Compare with Shared Version" },
-      { "command": "stowaway.useLocal", "category": "Stowaway", "title": "Use Local Version" },
-      { "command": "stowaway.useShared", "category": "Stowaway", "title": "Use Shared Version" },
-      { "command": "stowaway.refresh", "category": "Stowaway", "title": "Refresh" },
-      { "command": "stowaway.config", "category": "Stowaway", "title": "Open Configuration" }
+      { "command": "stowaway.refresh", "category": "Stowaway", "title": "Refresh" }
     ],
-    "submenus": [{ "id": "stowaway.actions", "label": "Stowaway", "icon": "$(stowaway-ticket)" }],
-    "menus": {
-      "explorer/context": [
-        { "submenu": "stowaway.actions", "when": "isWorkspaceTrusted && resourceScheme == file && !listMultiSelection", "group": "7_modification" }
-      ],
-      "stowaway.actions": [
-        { "command": "stowaway.status", "when": "explorerResourceIsFolder && resource not in stowaway.directories" },
-        { "command": "stowaway.restore", "when": "explorerResourceIsFolder && resource not in stowaway.directories" },
-        { "command": "stowaway.manage" },
-        { "command": "stowaway.link", "when": "resource in stowaway.link" },
-        { "command": "stowaway.unlinkKeep", "when": "resource in stowaway.unlinkKeep" },
-        { "command": "stowaway.unlink", "when": "resource in stowaway.unlink" },
-        { "command": "stowaway.compare", "when": "resource in stowaway.compare" }
-      ],
-      "editor/title": [
-        { "command": "stowaway.useLocal", "when": "stowaway.canUseLocal && (isInDiffEditor || resourceScheme == stowaway-shared)", "group": "navigation@1" },
-        { "command": "stowaway.useShared", "when": "stowaway.canUseShared && (isInDiffEditor || resourceScheme == stowaway-shared)", "group": "navigation@2" }
-      ],
-      "commandPalette": [
-        { "command": "stowaway.useLocal", "when": "stowaway.canUseLocal" },
-        { "command": "stowaway.useShared", "when": "stowaway.canUseShared" }
-      ]
-    },
     "configuration": {
       "title": "Stowaway",
       "properties": {
-        "stowaway.executablePath": {
-          "type": "string", "scope": "machine", "default": "stowaway",
-          "description": "Absolute path to Stowaway or its command name on PATH."
+        "stowaway.v2.executablePath": {
+          "type": "string", "scope": "machine", "default": "",
+          "description": "Absolute path to a trusted Stowaway v2 executable. Leave empty to disable all Stowaway calls."
         },
-        "stowaway.notifications.missingFiles": {
-          "type": "boolean", "default": true, "scope": "window",
-          "description": "Offer to restore missing files and folders when a working copy opens."
-        },
-        "stowaway.statusBar": {
-          "type": "string", "enum": ["always", "issues", "never"], "default": "issues",
-          "description": "Choose when the Stowaway status item appears."
-        },
-        "stowaway.fileDecorations": {
-          "type": "boolean", "default": true,
-          "description": "Mark linked files, folders and issues in Explorer."
+        "stowaway.v2.syncOnOpen": {
+          "type": "boolean", "scope": "machine", "default": false,
+          "description": "Receive updates when a connected, trusted workspace opens. Follows the working copy's sync mode. Saving an older editor buffer can overwrite an update."
         }
       }
     }
