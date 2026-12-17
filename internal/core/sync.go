@@ -12,6 +12,7 @@ import (
 )
 
 type Request struct {
+	UseShared, Fix, Yes                      bool
 	Store                                    string
 	Literal                                  bool
 	Verb                                     string
@@ -20,14 +21,17 @@ type Request struct {
 }
 
 type Result struct {
-	Store     string `json:"store"`
-	Path      string `json:"path"`
-	Status    string `json:"status"`
-	Action    string `json:"action"`
-	Error     string `json:"error,omitempty"`
-	Diff      string `json:"diff,omitempty"`
-	Verified  bool   `json:"verified,omitempty"`
-	Published bool   `json:"published,omitempty"`
+	StrategyChanged bool   `json:"strategyChanged,omitempty"`
+	Generation      string `json:"generation,omitempty"`
+	Version         string `json:"version,omitempty"`
+	Store           string `json:"store"`
+	Path            string `json:"path"`
+	Status          string `json:"status"`
+	Action          string `json:"action"`
+	Error           string `json:"error,omitempty"`
+	Diff            string `json:"diff,omitempty"`
+	Verified        bool   `json:"verified,omitempty"`
+	Published       bool   `json:"published,omitempty"`
 }
 
 type binding struct {
@@ -84,15 +88,35 @@ func validID(s string) bool {
 }
 
 func Run(cwd string, q Request) ([]Result, error) {
+	link := q.Verb == "link"
+	if link {
+		if len(q.Paths) == 0 {
+			return nil, errors.New("expected link on|off|pause|resume")
+		}
+		q.Verb = q.Paths[0]
+		q.Paths = q.Paths[1:]
+	}
 	switch q.Verb {
+	case "on", "off", "pause", "resume":
+		if !link {
+			return nil, errors.New("use link subcommand")
+		}
+	case "forget", "doctor":
 	case "store", "init", "status", "diff", "pull", "push", "add", "restore":
 	default:
 		return nil, fmt.Errorf("unknown command %q", q.Verb)
 	}
-	if q.All && (q.Verb != "restore" || len(q.Paths) > 0) || q.UseLocal && q.Verb != "push" || q.UpdateOnly && q.Verb != "pull" {
+	if link && q.Verb != "on" && q.Verb != "off" && q.Verb != "pause" && q.Verb != "resume" {
+		return nil, errors.New("invalid link command")
+	}
+	mass := q.Verb == "restore" || q.Verb == "forget" || q.Verb == "on" || q.Verb == "off"
+	if q.Verb == "off" && !q.Yes && !q.DryRun {
+		return nil, errors.New("link off can break links in other worktrees, including unknown or unavailable ones. Confirm with --yes")
+	}
+	if q.Fix && q.Verb != "doctor" || q.UseShared && (q.Verb != "resume" && q.Verb != "off" || q.UseLocal) || q.All && (!mass || len(q.Paths) > 0) || q.UseLocal && q.Verb != "push" && q.Verb != "resume" || q.UpdateOnly && q.Verb != "pull" {
 		return nil, errors.New("invalid option for command")
 	}
-	if len(q.Paths) == 0 && (q.Verb == "add" || q.Verb == "restore" && !q.All) {
+	if len(q.Paths) == 0 && (q.Verb == "add" || mass && !q.All || q.Verb == "pause" || q.Verb == "resume") {
 		return nil, errors.New("explicit paths required")
 	}
 	p, err := Discover(cwd, false)
@@ -117,7 +141,7 @@ func Run(cwd string, q Request) ([]Result, error) {
 			return nil, errors.New("data directory overlaps worktree")
 		}
 	}
-	write := !q.DryRun && q.Verb != "status" && q.Verb != "diff"
+	write := (q.Verb != "doctor" || q.Fix) && !q.DryRun && q.Verb != "status" && q.Verb != "diff"
 	if write && q.Verb == "add" && len(keys) > 0 && (q.Literal || !strings.ContainsAny(strings.Join(keys, ""), "*?[")) {
 		// Invalid explicit paths must not initialize a new worktree.
 		blocked := []Result{}
@@ -174,6 +198,13 @@ func (s session) inventory() ([]string, error) {
 			return fmt.Errorf("invalid inventory entry %q", name)
 		}
 		if d.Name() == ".stowaway" {
+			if s.data == s.State {
+				if _, e := root.Stat(filepath.Join(name, "state.json")); os.IsNotExist(e) {
+					return fs.SkipDir
+				} else if e != nil {
+					return e
+				}
+			}
 			key := strings.TrimPrefix(filepath.Dir(name), "files/")
 			keys = append(keys, key)
 			return fs.SkipDir
@@ -214,6 +245,28 @@ func (s *session) process(r *Result) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	raw, err := Read(s.State, stateKey)
+	if err != nil {
+		return err
+	}
+	var b binding
+	if raw.Hash != "" {
+		if json.Unmarshal(raw.Data, &b) != nil || b.Project != s.ID || b.Store != s.store || s.store == "" || b.Generation != gen || gen == "" || b.Base == "" {
+			r.Status = "forgotten"
+			return errors.New("unknown or stale binding; retained private version, inspect before reconnecting")
+		}
+		if b.WT != s.wt || s.wt == "" {
+			b = binding{}
+		}
+	}
+	live, e := active(s.data, meta)
+	if e != nil {
+		return e
+	}
+	info, _ := os.Lstat(filepath.Join(s.Root, key))
+	if live != "" || strings.HasPrefix(b.Base, "paused:") || info != nil && info.Mode()&os.ModeSymlink != 0 || s.Verb == "doctor" || s.Verb == "forget" || s.Verb == "on" || s.Verb == "off" || s.Verb == "pause" || s.Verb == "resume" {
+		return s.linkOperation(r, meta, gen, live, b, raw)
+	}
 	file := filepath.Join(meta, "copy")
 	check := s.Check
 	if info, e := os.Lstat(filepath.Join(s.data, file)); e == nil && info.IsDir() {
@@ -226,19 +279,7 @@ func (s *session) process(r *Result) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	raw, err := Read(s.State, stateKey)
-	if err != nil {
-		return err
-	}
-	var b binding
-	if raw.Hash != "" {
-		if json.Unmarshal(raw.Data, &b) != nil || b.Project != s.ID || b.Store != s.store || s.store == "" || b.Generation != gen || gen == "" || b.Base == "" {
-			return errors.New("unknown or stale binding")
-		}
-		if b.WT != s.wt || s.wt == "" {
-			b = binding{}
-		}
-	}
+
 	var shared Snapshot
 
 	shared, err = Read(s.data, file)

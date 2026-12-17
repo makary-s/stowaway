@@ -122,3 +122,33 @@ func TestGitDirectoryProtection(t *testing.T) {
 		t.Fatal("tracked descendant missing from disk was ignored")
 	}
 }
+
+func TestGitLinkProtection(t *testing.T) {
+	root := gitFixture(t)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("*.env\nprivate/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "private"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("loop.env", filepath.Join(root, "loop.env")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Discover(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.CheckLink("loop.env", false); err != nil {
+		t.Fatal(err)
+	}
+	if p.Check("loop.env", true) == nil || p.CheckLink("loop.env/child", true) == nil {
+		t.Fatal("symlinks are only safe at the selected link leaf")
+	}
+	if p.CheckLink("private", false) == nil {
+		t.Fatal("directory-only ignore rule would expose a symlink")
+	}
+	gitSetup(t, root, "add", "-f", "loop.env")
+	if p.CheckLink("loop.env", true) == nil {
+		t.Fatal("force accepted a tracked link")
+	}
+}

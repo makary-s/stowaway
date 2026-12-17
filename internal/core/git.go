@@ -259,14 +259,18 @@ func (p Project) Key(arg string) (string, error) {
 }
 
 func (p Project) Check(key string, force bool) error {
-	return p.checkPath(key, force, false)
+	return p.checkPath(key, force, false, false)
 }
 
 func (p Project) CheckDir(key string, force bool) error {
-	return p.checkPath(key, force, true)
+	return p.checkPath(key, force, true, false)
 }
 
-func (p Project) checkPath(key string, force, directory bool) error {
+func (p Project) CheckLink(key string, force bool) error {
+	return p.checkPath(key, force, false, true)
+}
+
+func (p Project) checkPath(key string, force, directory, link bool) error {
 	if p.protected(key) {
 		return errors.New("overlaps Arc state directory")
 	}
@@ -290,7 +294,7 @@ func (p Project) checkPath(key string, force, directory bool) error {
 		if path == target {
 			if info.IsDir() {
 				directory = true
-			} else if !info.Mode().IsRegular() {
+			} else if !info.Mode().IsRegular() && !(link && info.Mode()&os.ModeSymlink != 0) {
 				return fmt.Errorf("expected regular file or directory at %q", key)
 			}
 			break
@@ -303,7 +307,7 @@ func (p Project) checkPath(key string, force, directory bool) error {
 		}
 	}
 	if p.MountID != "" {
-		return p.checkArcPath(key, directory, force)
+		return p.checkArcPath(key, directory && !link, force)
 	}
 	magic := ":(literal)"
 	fold, err := runGit(p.Root, "config", "--bool", "--get", "core.ignorecase")
@@ -323,7 +327,22 @@ func (p Project) checkPath(key string, force, directory bool) error {
 	if force {
 		return nil
 	}
-	if directory {
+	if directory && link {
+		// Git tests the current type even with --no-index. A rule ending
+		// in / may stop matching immediately after replacing a directory.
+		match, e := runGit(p.Root, "check-ignore", "-v", "--", "./"+key)
+		if e != nil && !gitNoMatch(e) {
+			return e
+		}
+		rule, _, _ := strings.Cut(match, "\t")
+		if strings.HasSuffix(rule, "/") {
+			parent := filepath.Dir(key)
+			if parent == "." {
+				return fmt.Errorf("directory-only ignore rule cannot protect a link at %q", key)
+			}
+			key = parent
+		}
+	} else if directory {
 		key += "/"
 	}
 	_, err = runGit(p.Root, "check-ignore", "-q", "--", "./"+key)

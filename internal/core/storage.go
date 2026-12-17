@@ -20,6 +20,7 @@ type Snapshot struct {
 	Mode os.FileMode
 	Hash string
 	Tree map[string]Snapshot
+	Link string
 }
 
 func NewSnapshot(data []byte, mode os.FileMode) Snapshot {
@@ -27,6 +28,11 @@ func NewSnapshot(data []byte, mode os.FileMode) Snapshot {
 	fmt.Fprintf(h, "file:%03o:", mode.Perm())
 	h.Write(data)
 	return Snapshot{Data: data, Mode: mode.Perm(), Hash: fmt.Sprintf("%x", h.Sum(nil))}
+}
+
+func LinkSnapshot(target string) Snapshot {
+	hash := sha256.Sum256([]byte("link:" + target))
+	return Snapshot{Link: target, Mode: os.ModeSymlink, Hash: fmt.Sprintf("%x", hash)}
 }
 
 func UUID() (string, error) {
@@ -103,6 +109,14 @@ func parentDir(root, key string, create bool) (int, error) {
 }
 
 func Read(root, key string) (Snapshot, error) {
+	return readPath(root, key, readAt)
+}
+
+func ReadEntry(root, key string) (Snapshot, error) {
+	return readPath(root, key, readEntryAt)
+}
+
+func readPath(root, key string, read func(int, string) (Snapshot, error)) (Snapshot, error) {
 	dir, err := parentDir(root, key, false)
 	if errors.Is(err, unix.ENOENT) {
 		return Snapshot{}, nil
@@ -111,7 +125,25 @@ func Read(root, key string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	defer unix.Close(dir)
-	return readAt(dir, filepath.Base(key))
+	return read(dir, filepath.Base(key))
+}
+
+func readEntryAt(dir int, name string) (Snapshot, error) {
+	entry, err := readAt(dir, name)
+	if e, ok := err.(*os.PathError); !ok || (e.Err != unix.ELOOP && e.Err != unix.EMLINK) {
+		return entry, err
+	}
+	// Compare literal link targets even when their destinations no longer exist.
+	for size := 256; ; size *= 2 {
+		buf := make([]byte, size)
+		n, err := unix.Readlinkat(dir, name, buf)
+		if err != nil {
+			return Snapshot{}, &os.PathError{Op: "readlink", Path: name, Err: err}
+		}
+		if n < len(buf) {
+			return LinkSnapshot(string(buf[:n])), nil
+		}
+	}
 }
 
 func readAt(dir int, name string) (Snapshot, error) {
@@ -141,7 +173,7 @@ func readAt(dir int, name string) (Snapshot, error) {
 	return NewSnapshot(data, info.Mode()), nil
 }
 
-var errAfterInstall = errors.New("replacement already installed")
+var errAfterInstall = errors.New("entry already changed")
 
 func replacementDir(root, key string, create bool, check func() error) (int, error) {
 	if check == nil {
@@ -185,9 +217,20 @@ func Replace(root, key string, old, next Snapshot) error {
 }
 
 func ReplaceChecked(root, key string, old, next Snapshot, check func() error) error {
-	if next.Hash == "" || next.Mode.IsDir() != (next.Tree != nil) {
+	if next.Hash == "" || next.Mode.IsDir() != (next.Tree != nil) || (next.Mode == os.ModeSymlink) != (next.Link != "") {
 		return fmt.Errorf("invalid replacement for %s", key)
 	}
+	return updateEntry(root, key, old, next, check)
+}
+
+func RemoveChecked(root, key string, old Snapshot, check func() error) error {
+	if old.Hash == "" {
+		return fmt.Errorf("cannot remove %s without an expected version", key)
+	}
+	return updateEntry(root, key, old, Snapshot{}, check)
+}
+
+func updateEntry(root, key string, old, next Snapshot, check func() error) error {
 	dir, err := replacementDir(root, key, old.Hash == "", check)
 	if err != nil {
 		return err
@@ -208,21 +251,23 @@ func ReplaceChecked(root, key string, old, next Snapshot, check func() error) er
 	}
 	defer unix.Close(stage)
 	const entry = "entry"
-	discard := true
+	discard := next.Hash != ""
 	defer func() {
 		if discard {
 			removeAt(stage, entry, next.Mode.IsDir())
 		}
 	}()
-	if err := stageSnapshot(stage, entry, next); err != nil {
-		return err
-	}
-	prepared, err := readAt(stage, entry)
-	if err != nil {
-		return err
-	}
-	if prepared.Hash != next.Hash {
-		return fmt.Errorf("invalid replacement for %s", key)
+	if next.Hash != "" {
+		if err := stageSnapshot(stage, entry, next); err != nil {
+			return err
+		}
+		prepared, err := readEntryAt(stage, entry)
+		if err != nil {
+			return err
+		}
+		if prepared.Hash != next.Hash {
+			return fmt.Errorf("invalid replacement for %s", key)
+		}
 	}
 	name := filepath.Base(key)
 	if check != nil {
@@ -230,21 +275,31 @@ func ReplaceChecked(root, key string, old, next Snapshot, check func() error) er
 			return err
 		}
 	}
-	current, err := readAt(dir, name)
+	current, err := readEntryAt(dir, name)
 	if err != nil {
 		return err
 	}
 	if current.Hash != old.Hash {
-		return fmt.Errorf("%s changed before replacement", key)
+		return fmt.Errorf("%s changed before update", key)
 	}
 	if err = sameDirectory(dir, filepath.Join(root, filepath.Dir(key))); err != nil {
 		return err
 	}
-	if err = installAt(stage, entry, dir, name, old.Hash == ""); err != nil {
-		return fmt.Errorf("install %s: %w", key, err)
+	if next.Hash == "" {
+		// Move to an unoccupied private name before validating the removed version.
+		err = installAt(dir, name, stage, entry, true)
+	} else {
+		err = installAt(stage, entry, dir, name, old.Hash == "")
 	}
-	// An editor can still win the race between readAt and the exchange.
+	if err != nil {
+		return fmt.Errorf("update %s: %w", key, err)
+	}
+	// An editor can still win the race between reading and moving the entry.
 	discard = false
+	// A missing parent after removal would otherwise look like a verified deletion.
+	if err = sameDirectory(dir, filepath.Join(root, filepath.Dir(key))); err != nil {
+		return errors.Join(errAfterInstall, fmt.Errorf("%w (staging directory %s)", err, tmp))
+	}
 	if err := verifyInstall(root, key, tmp, stage, old, next); err != nil {
 		return errors.Join(errAfterInstall, err)
 	}
@@ -252,7 +307,7 @@ func ReplaceChecked(root, key string, old, next Snapshot, check func() error) er
 }
 
 func verifyInstall(root, key, tmp string, stage int, old, next Snapshot) error {
-	installed, err := Read(root, key)
+	installed, err := ReadEntry(root, key)
 	changed := err != nil || installed.Hash != next.Hash
 	if old.Hash == "" {
 		if changed {
@@ -261,12 +316,12 @@ func verifyInstall(root, key, tmp string, stage int, old, next Snapshot) error {
 		return nil
 	}
 	backup := filepath.Join(root, filepath.Dir(key), tmp, "entry")
-	displaced, err := readAt(stage, "entry")
+	displaced, err := readEntryAt(stage, "entry")
 	if changed || err != nil || displaced.Hash != old.Hash {
-		return fmt.Errorf("%s replaced concurrently, check displaced version at %s", key, backup)
+		return fmt.Errorf("%s changed concurrently, check displaced version at %s", key, backup)
 	}
 	if err := removeAt(stage, "entry", displaced.Mode.IsDir()); err != nil {
-		return fmt.Errorf("%s replaced, cannot remove %s: %w", key, backup, err)
+		return fmt.Errorf("%s updated, cannot remove %s: %w", key, backup, err)
 	}
 	return nil
 }

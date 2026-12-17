@@ -260,6 +260,13 @@ func (s *session) execute(home string, keys []string) ([]Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.Verb == "doctor" || s.Verb == "status" {
+		for _, k := range bound {
+			if !slices.Contains(managed, k) {
+				managed = append(managed, k)
+			}
+		}
+	}
 	slices.Sort(managed)
 	keys, err = s.paths(managed, keys)
 	if err != nil {
@@ -291,6 +298,9 @@ func (s *session) execute(home string, keys []string) ([]Result, error) {
 			for parent := filepath.Dir(key); parent != "."; parent = filepath.Dir(parent) {
 				for _, root := range []string{s.data, s.State} {
 					marker := filepath.Join(root, "files", parent, ".stowaway")
+					if root == s.State {
+						marker = filepath.Join(marker, "state.json")
+					}
 					if _, e := os.Lstat(marker); e == nil {
 						return fmt.Errorf("managed ancestor %q", parent)
 					} else if !os.IsNotExist(e) {

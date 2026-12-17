@@ -45,6 +45,9 @@ func readTree(dir *os.File, mode os.FileMode) (Snapshot, error) {
 }
 
 func stageSnapshot(dir int, name string, next Snapshot) error {
+	if next.Link != "" {
+		return unix.Symlinkat(next.Link, dir, name)
+	}
 	if next.Tree == nil {
 		return writeFileAt(dir, name, next)
 	}

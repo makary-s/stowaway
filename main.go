@@ -24,12 +24,18 @@ func run(args []string) int {
 				continue
 			}
 			switch arg {
+			case "--yes":
+				q.Yes = true
+			case "--use-shared":
+				q.UseShared = true
+			case "--fix":
+				q.Fix = true
 			case "--literal":
 				q.Literal = true
 			case "--":
 				literal = true
 			case "-h", "--help":
-				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|store NAME] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
+				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|store NAME|forget|doctor|link on/off/pause/resume] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
 				return 0
 			case "--version":
 				fmt.Println("stowaway", version)
@@ -58,6 +64,9 @@ func run(args []string) int {
 	}
 	if q.Verb == "" {
 		q.Verb = "pull"
+	}
+	if q.Verb == "link" && len(q.Paths) > 0 && q.Paths[0] == "off" {
+		fmt.Fprintln(os.Stderr, "Warning: unknown or unavailable worktrees may be left with broken links. Use pull or doctor --fix there.")
 	}
 	cwd, err := os.Getwd()
 	var results []core.Result

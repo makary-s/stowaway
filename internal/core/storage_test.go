@@ -89,3 +89,68 @@ func TestPreserveUnexpectedDisplacedVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestExchangeLinkWithFileOrDirectory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := Read(root, "empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := LinkSnapshot("../missing")
+	for _, copy := range []Snapshot{NewSnapshot([]byte("private"), 0600), tree} {
+		if err := Replace(root, "local", Snapshot{}, copy); err != nil {
+			t.Fatal(err)
+		}
+		if err := Replace(root, "local", copy, link); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Read(root, "local"); err == nil {
+			t.Fatal("ordinary reads must reject dangling links")
+		}
+		got, err := ReadEntry(root, "local")
+		if err != nil || got.Link != link.Link || got.Hash != link.Hash {
+			t.Fatalf("link %v: %v", got, err)
+		}
+		if err := Replace(root, "local", link, copy); err != nil {
+			t.Fatal(err)
+		}
+		if err := RemoveChecked(root, "local", copy, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRemoveCheckedPreservesRetargetedLink(t *testing.T) {
+	root := t.TempDir()
+	file := NewSnapshot([]byte("keep"), 0600)
+	if err := Replace(root, "target", Snapshot{}, file); err != nil {
+		t.Fatal(err)
+	}
+	old, next := LinkSnapshot("old"), LinkSnapshot("target")
+	if err := Replace(root, "local", Snapshot{}, old); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	check := func() error {
+		calls++
+		if calls == 2 {
+			return Replace(root, "local", old, next)
+		}
+		return nil
+	}
+	if err := RemoveChecked(root, "local", old, check); err == nil {
+		t.Fatal("removed a retargeted link")
+	}
+	if got, err := ReadEntry(root, "local"); err != nil || got.Hash != next.Hash {
+		t.Fatalf("changed link %v: %v", got, err)
+	}
+	if err := RemoveChecked(root, "local", next, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Read(root, "target"); err != nil || got.Hash != file.Hash {
+		t.Fatalf("changed target %v: %v", got, err)
+	}
+}
