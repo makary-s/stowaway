@@ -51,7 +51,7 @@ func journalKey(root, key string) string {
 	return fmt.Sprintf("links/%x", sha256.Sum256([]byte(root+"\x00"+key)))
 }
 
-func inspect(projects []core.Project, objects []catalog.Object, old, legacy, dir string, targets map[string]string, action string) ([]change, error) {
+func inspect(projects []core.Project, objects []catalog.Object, old, legacy, dir string, targets map[string]string, action string, keep map[string]string) ([]change, error) {
 	var result []change
 	byKey := map[string][]catalog.Object{}
 	for _, o := range objects {
@@ -117,6 +117,21 @@ func inspect(projects []core.Project, objects []catalog.Object, old, legacy, dir
 				}
 				match = &change{p, o, original, src.Link, target}
 			}
+			if expected, ok := keep[path]; ok {
+				// An exception is for one inspected private link only. Never resolve its target.
+				if match != nil || src.Link != expected {
+					return nil, fmt.Errorf("link changed or belongs to Stowaway at %q", path)
+				}
+				for _, item := range [][2]string{{dir, journalKey(p.Root, key)}, {p.State, filepath.Join("files", key, ".stowaway/state.json")}} {
+					v, e := core.Read(item[0], item[1])
+					if e != nil || v.Hash != "" {
+						return nil, fmt.Errorf("cannot exclude a recorded link at %q", path)
+					}
+				}
+				delete(keep, path)
+				fmt.Printf("%q %q private link retained\n", p.Root, key)
+				continue
+			}
 			if match == nil {
 				return nil, fmt.Errorf("unrecognized link at %q", path)
 			}
@@ -126,6 +141,9 @@ func inspect(projects []core.Project, objects []catalog.Object, old, legacy, dir
 			fmt.Printf("%q %q linked to store %q\n", p.Root, key, match.object.Store)
 			result = append(result, *match)
 		}
+	}
+	if len(keep) != 0 {
+		return nil, errors.New("unmatched --keep-link, verify the path and worktree")
 	}
 	return result, nil
 }

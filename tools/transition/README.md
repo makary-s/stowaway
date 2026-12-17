@@ -56,6 +56,21 @@ second=/absolute/second
 ./dist/transition apply "$legacy" "$backup" "$first" "$second"
 ```
 
+If a private symlink occupies a managed path, inspect its literal target
+first. Keep that specific link untouched by supplying the same pair on each
+invocation that includes its worktree. Both arguments must be absolute.
+Use the exact spelling from your review. Do not derive the expected target
+from a fresh read at execution time.
+
+```sh
+./dist/transition scan "$legacy" "$backup" \\
+  --keep-link "$first/.env" /absolute/private/settings "$first" "$second"
+```
+
+Repeat the option for multiple exceptions. A changed target, missing path,
+existing binding, transition record or literal target inside either store
+stops the run. The tool compares link text without opening its destination.
+
 Review each report before proceeding. The scan lists paths and stores, never
 file contents. It does not create metadata. Preparation verifies an independent
 copy of the whole v1 data home under `backup/v1`, including permissions and

@@ -55,7 +55,7 @@ func disjoint(a, b string) bool {
 
 func run(args []string) error {
 	if len(args) < 4 {
-		return errors.New("usage: transition scan|prepare|apply|rollback LEGACY BACKUP WT...")
+		return errors.New("usage: transition scan|prepare|apply|rollback LEGACY BACKUP [--keep-link PATH TARGET] WT...")
 	}
 	action, legacy, dir := args[0], args[1], args[2]
 	switch action {
@@ -82,7 +82,20 @@ func run(args []string) error {
 	}
 	var projects []core.Project
 	var id string
-	for _, root := range args[3:] {
+	keep := map[string]string{}
+	roots := args[3:]
+	for len(roots) > 0 && roots[0] == "--keep-link" {
+		if len(roots) < 4 {
+			return errors.New("expected --keep-link PATH TARGET followed by a worktree")
+		}
+		path, target := roots[1], roots[2]
+		if !filepath.IsAbs(path) || !filepath.IsAbs(target) || path != filepath.Clean(path) || target != filepath.Clean(target) || !disjoint(old, target) || !disjoint(fresh, target) || keep[path] != "" {
+			return errors.New("expected a unique absolute link path and an external absolute target")
+		}
+		keep[path] = target
+		roots = roots[3:]
+	}
+	for _, root := range roots {
 		p, e := core.Discover(root, false)
 		if e != nil || root != p.Root || p.Scope != "" || strings.HasPrefix(p.ID, "git-uninitialized-") || id != "" && id != p.ID || !disjoint(root, dir) || !disjoint(root, old) || !disjoint(root, fresh) {
 			return fmt.Errorf("unavailable, overlapping or mismatched root %q", root)
@@ -155,7 +168,7 @@ func run(args []string) error {
 			}
 		}
 	}
-	changes, e := inspect(projects, objects, old, legacy, dir, targets, action)
+	changes, e := inspect(projects, objects, old, legacy, dir, targets, action, keep)
 	if e != nil {
 		return e
 	}
