@@ -23,7 +23,18 @@ func run(args []string) int {
 				}
 				continue
 			}
+			if strings.HasPrefix(arg, "--sync=") {
+				q.Sync = strings.TrimPrefix(arg, "--sync=")
+				if q.Sync == "" {
+					return 2
+				}
+				continue
+			}
 			switch arg {
+			case "--global":
+				q.Global = true
+			case "--unset":
+				q.Unset = true
 			case "--yes":
 				q.Yes = true
 			case "--use-shared":
@@ -35,7 +46,7 @@ func run(args []string) int {
 			case "--":
 				literal = true
 			case "-h", "--help":
-				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|store NAME|forget|doctor|link on/off/pause/resume] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
+				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|config sync|store NAME|forget|doctor|link on/off/pause/resume] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
 				return 0
 			case "--version":
 				fmt.Println("stowaway", version)
@@ -69,12 +80,36 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "Warning: unknown or unavailable worktrees may be left with broken links. Use pull or doctor --fix there.")
 	}
 	cwd, err := os.Getwd()
+	if q.Verb == "config" && err == nil {
+		var cfg core.Setting
+		cfg, err = core.Settings(cwd, q)
+		if err == nil {
+			if len(q.Paths) == 2 || q.Unset {
+				fmt.Fprintln(os.Stderr, "Automatic updates can change files on disk. Saving an older editor buffer can reintroduce old values.")
+			}
+			if jsonOut {
+				if json.NewEncoder(os.Stdout).Encode(cfg) != nil {
+					return 2
+				}
+			} else {
+				fmt.Printf("sync %s (%s)\n", cfg.Mode, cfg.Source)
+			}
+			return 0
+		}
+	}
+	if q.Verb == "link" && len(q.Paths) > 0 && q.Paths[0] == "off" {
+		fmt.Fprintln(os.Stderr, core.Availability(cwd))
+	}
+	if q.Verb == "init" && q.Sync != "" && !q.DryRun {
+		fmt.Fprintln(os.Stderr, "Automatic updates can change files on disk. Saving an older editor buffer can reintroduce old values.")
+	}
+	var deliveries []core.Delivery
 	var results []core.Result
 	if err == nil {
-		results, err = core.Run(cwd, q)
+		results, deliveries, err = core.Execute(cwd, q)
 	}
 	code := 0
-	report := map[string]any{"schemaVersion": 2, "results": results, "dryRun": q.DryRun}
+	report := map[string]any{"schemaVersion": 2, "deliveries": deliveries, "results": results, "dryRun": q.DryRun}
 	if err != nil {
 		code = 2
 		report["error"] = err.Error()
@@ -92,6 +127,11 @@ func run(args []string) int {
 				prefix = "preview "
 			}
 			fmt.Printf("%s%s  %s  %s  %s\n%s", prefix, r.Path, r.Status, r.Action, r.Error, r.Diff)
+		}
+	}
+	if !jsonOut {
+		for _, d := range deliveries {
+			fmt.Printf("delivery %s %s %s %s %s %s\n", d.Root, d.Mode, d.Path, d.Status, d.Action, d.Error)
 		}
 	}
 	if jsonOut {

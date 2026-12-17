@@ -12,6 +12,10 @@ import (
 )
 
 type Request struct {
+	Global, Unset                            bool
+	Sync                                     string
+	incoming                                 *event
+	sender                                   *publication
 	UseShared, Fix, Yes                      bool
 	Store                                    string
 	Literal                                  bool
@@ -21,6 +25,8 @@ type Request struct {
 }
 
 type Result struct {
+	before          Snapshot
+	storeID         string
 	StrategyChanged bool   `json:"strategyChanged,omitempty"`
 	Generation      string `json:"generation,omitempty"`
 	Version         string `json:"version,omitempty"`
@@ -88,6 +94,9 @@ func validID(s string) bool {
 }
 
 func Run(cwd string, q Request) ([]Result, error) {
+	if q.Sync != "" && q.Verb != "init" || q.Global || q.Unset {
+		return nil, errors.New("invalid config option")
+	}
 	link := q.Verb == "link"
 	if link {
 		if len(q.Paths) == 0 {
@@ -173,7 +182,40 @@ func Run(cwd string, q Request) ([]Result, error) {
 	if s.wt, err = identifier(p.State, "id", false); err != nil {
 		return nil, err
 	}
-	return s.execute(home, keys)
+	if q.Verb == "init" {
+		if len(keys) > 0 || q.Force {
+			return nil, errors.New("init takes no paths or force")
+		}
+		if q.Sync != "" && q.Sync != "manual" && q.Sync != "safe" && q.Sync != "auto" {
+			return nil, errors.New("invalid sync mode")
+		}
+		if write {
+			if q.Sync != "" {
+				if _, e := Configure(p, q.Sync, false, false); e != nil {
+					return nil, e
+				}
+			}
+			if s.wt == "" {
+				s.wt, err = s.saveID()
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	results, e := s.execute(home, keys)
+	if e == nil && write && q.sender != nil && q.Verb != "doctor" && q.Verb != "store" && q.Verb != "forget" {
+		ok := q.Verb == "init" && len(results) == 0
+		for _, r := range results {
+			if r.Error == "" && r.Action != "skip" {
+				ok = true
+			}
+		}
+		if ok {
+			*q.sender = publication{p, s.wt}
+		}
+	}
+	return results, e
 }
 
 func (s session) inventory() ([]string, error) {
@@ -235,6 +277,10 @@ func classify(base, local, shared string) string {
 
 func (s *session) process(r *Result) (resultErr error) {
 	key := r.Path
+	r.storeID = s.store
+	if err := s.authorize(); err != nil {
+		return err
+	}
 	if err := validGitKey(key); err != nil {
 		return err
 	}
@@ -292,7 +338,14 @@ func (s *session) process(r *Result) (resultErr error) {
 	if gen != "" && s.store == "" {
 		return errors.New("missing store identity")
 	}
+	if e := s.checkDestination(meta, gen, "", raw); e != nil {
+		return e
+	}
+	if e := s.validateDelivery(gen, shared.Hash); e != nil {
+		return e
+	}
 	r.Status = classify(b.Base, local.Hash, shared.Hash)
+	receive := shared
 	if s.DryRun && (shared.Tree != nil || local.Tree != nil) {
 		if s.Verb == "push" || s.Verb == "add" {
 			r.Diff = TreeDiff(shared, local)
@@ -320,6 +373,18 @@ func (s *session) process(r *Result) (resultErr error) {
 			return errors.New("unmanaged path")
 		}
 		if s.Verb == "pull" {
+			if r.Status == "conflict" && s.incoming != nil && s.incoming.mode == "auto" {
+				base := s.incoming.source.before
+				if base.Hash == "" || base.Hash != b.Base {
+					return errors.New("conflict: common base unavailable")
+				}
+				receive, err = Merge(local, base, shared)
+				if err != nil {
+					return fmt.Errorf("conflict: %w", err)
+				}
+				r.Action = "merged"
+				break
+			}
 			if r.Status == "private" || r.Status == "conflict" {
 				return errors.New("local data retained; choose a version explicitly")
 			}
@@ -354,6 +419,9 @@ func (s *session) process(r *Result) (resultErr error) {
 		if v.Hash != check.hash {
 			return errors.New("changed during operation")
 		}
+	}
+	if e := s.authorize(); e != nil {
+		return e
 	}
 	if s.wt == "" {
 		s.wt, err = s.saveID()
@@ -406,6 +474,9 @@ func (s *session) process(r *Result) (resultErr error) {
 		return e
 	}
 	recheck := func() error {
+		if e := s.checkDestination(meta, gen, "", raw); e != nil {
+			return e
+		}
 		if e := s.Revalidate(); e != nil {
 			return e
 		}
@@ -413,7 +484,7 @@ func (s *session) process(r *Result) (resultErr error) {
 			return e
 		}
 		root, path, want := s.Root, key, local.Hash
-		if r.Action == "receive" {
+		if r.Action == "receive" || r.Action == "merged" {
 			root, path, want = s.data, file, shared.Hash
 		}
 		latest, e := Read(root, path)
@@ -427,12 +498,15 @@ func (s *session) process(r *Result) (resultErr error) {
 	}
 	switch r.Action {
 	case "add", "publish":
+		if r.Action == "publish" && shared.Tree == nil {
+			r.before = shared
+		}
 		if err = ReplaceChecked(s.data, file, shared, local, recheck); err != nil {
 			return err
 		}
 		shared = local
-	case "receive":
-		if err = ReplaceChecked(s.Root, key, local, shared, recheck); err != nil {
+	case "receive", "merged":
+		if err = ReplaceChecked(s.Root, key, local, receive, recheck); err != nil {
 			return err
 		}
 	}
@@ -448,6 +522,8 @@ func (s *session) process(r *Result) (resultErr error) {
 			return fmt.Errorf("content applied, base not recorded: %w", err)
 		}
 	}
+	r.Generation = gen
+	r.Version = shared.Hash
 	r.Verified = true
 	r.Published = r.Action == "publish"
 	return nil

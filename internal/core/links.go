@@ -84,6 +84,9 @@ func (s *session) linkOperation(r *Result, meta, gen, live string, b binding, ra
 		return errors.New("no current object; keep private and reconnect explicitly")
 	}
 	check := func() error {
+		if e := s.checkDestination(meta, gen, live, raw); e != nil {
+			return e
+		}
 		if err := s.Revalidate(); err != nil {
 			return err
 		}
@@ -112,6 +115,10 @@ func (s *session) linkOperation(r *Result, meta, gen, live string, b binding, ra
 	if shared.Hash == "" {
 		return errors.New("missing shared content")
 	}
+	if e := s.validateDelivery(gen, shared.Hash); e != nil {
+		return e
+	}
+
 	local, e := ReadEntry(s.Root, key)
 	if e != nil {
 		return e

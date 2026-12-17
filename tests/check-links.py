@@ -30,6 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.environ.update(HOME=str(base), XDG_DATA_HOME=str(base/'data'),
                       XDG_CONFIG_HOME=str(base/'config'), XDG_CACHE_HOME=str(base/'cache'),
                       GIT_CONFIG_NOSYSTEM='1')
+    subprocess.run([binary,'config','--global','sync','manual'], check=True, cwd=base)
     a, b, c, d = (base/name for name in 'abcd')
     a.mkdir()
     git(a, 'init', '-q')
