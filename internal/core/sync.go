@@ -12,12 +12,15 @@ import (
 )
 
 type Request struct {
+	Store                                    string
+	Literal                                  bool
 	Verb                                     string
 	Paths                                    []string
 	DryRun, Force, UseLocal, All, UpdateOnly bool
 }
 
 type Result struct {
+	Store     string `json:"store"`
 	Path      string `json:"path"`
 	Status    string `json:"status"`
 	Action    string `json:"action"`
@@ -32,6 +35,7 @@ type binding struct {
 }
 
 type session struct {
+	skips []Result
 	Project
 	Request
 	data, store, wt string
@@ -81,7 +85,7 @@ func validID(s string) bool {
 
 func Run(cwd string, q Request) ([]Result, error) {
 	switch q.Verb {
-	case "status", "diff", "pull", "push", "add", "restore":
+	case "store", "init", "status", "diff", "pull", "push", "add", "restore":
 	default:
 		return nil, fmt.Errorf("unknown command %q", q.Verb)
 	}
@@ -97,7 +101,7 @@ func Run(cwd string, q Request) ([]Result, error) {
 	}
 	keys := []string{}
 	for _, arg := range q.Paths {
-		k, e := p.Key(arg)
+		k, e := p.Key(strings.TrimSuffix(arg, "/"))
 		if e != nil {
 			return nil, e
 		}
@@ -114,7 +118,7 @@ func Run(cwd string, q Request) ([]Result, error) {
 		}
 	}
 	write := !q.DryRun && q.Verb != "status" && q.Verb != "diff"
-	if write && len(keys) > 0 {
+	if write && q.Verb == "add" && len(keys) > 0 && (q.Literal || !strings.ContainsAny(strings.Join(keys, ""), "*?[")) {
 		// Invalid explicit paths must not initialize a new worktree.
 		blocked := []Result{}
 		for _, k := range keys {
@@ -132,40 +136,20 @@ func Run(cwd string, q Request) ([]Result, error) {
 			return nil, e
 		}
 		defer unlock()
-		current, e := Discover(cwd, q.Verb == "add")
+		current, e := Discover(cwd, q.Verb == "add" || q.Verb == "init" || q.Verb == "store")
 		if e != nil {
 			return nil, e
 		}
-		if current.Root != p.Root || current.State != p.State || current.Scope != p.Scope || current.ID != p.ID && !strings.HasPrefix(p.ID, "git-uninitialized-") {
+		if current.MountID != p.MountID || current.Root != p.Root || current.State != p.State || current.Scope != p.Scope || current.ID != p.ID && !strings.HasPrefix(p.ID, "git-uninitialized-") {
 			return nil, errors.New("working copy changed")
 		}
 		p = current
 	}
-	s := session{Project: p, Request: q, write: write, data: filepath.Join(home, p.ID, "default")}
-	if s.store, err = identifier(s.data, "id", write && q.Verb == "add"); err != nil {
-		return nil, err
-	}
+	s := session{Project: p, Request: q, write: write}
 	if s.wt, err = identifier(p.State, "id", false); err != nil {
 		return nil, err
 	}
-	if len(keys) == 0 {
-		keys, err = s.inventory()
-		if err != nil {
-			return nil, err
-		}
-	}
-	out := []Result{}
-	for _, key := range keys {
-		r := Result{Path: key, Action: "skip"}
-		if e := s.process(&r); e != nil {
-			r.Error = e.Error()
-			if r.Status == "" {
-				r.Status = "blocked"
-			}
-		}
-		out = append(out, r)
-	}
-	return out, nil
+	return s.execute(home, keys)
 }
 
 func (s session) inventory() ([]string, error) {
@@ -220,7 +204,7 @@ func classify(base, local, shared string) string {
 
 func (s *session) process(r *Result) (resultErr error) {
 	key := r.Path
-	if err := s.Check(key, s.Force); err != nil {
+	if err := validGitKey(key); err != nil {
 		return err
 	}
 	meta := filepath.Join("files", key, ".stowaway")
@@ -229,6 +213,14 @@ func (s *session) process(r *Result) (resultErr error) {
 	gen, err := identifier(s.data, generationKey, false)
 	if err != nil {
 		return err
+	}
+	file := filepath.Join(meta, "copy")
+	check := s.Check
+	if info, e := os.Lstat(filepath.Join(s.data, file)); e == nil && info.IsDir() {
+		check = s.CheckDir
+	}
+	if e := check(key, s.Force); e != nil {
+		return e
 	}
 	local, err := Read(s.Root, key)
 	if err != nil {
@@ -248,7 +240,7 @@ func (s *session) process(r *Result) (resultErr error) {
 		}
 	}
 	var shared Snapshot
-	file := filepath.Join(meta, "copy")
+
 	shared, err = Read(s.data, file)
 	if err != nil {
 		return err
@@ -260,6 +252,13 @@ func (s *session) process(r *Result) (resultErr error) {
 		return errors.New("missing store identity")
 	}
 	r.Status = classify(b.Base, local.Hash, shared.Hash)
+	if s.DryRun && (shared.Tree != nil || local.Tree != nil) {
+		if s.Verb == "push" || s.Verb == "add" {
+			r.Diff = TreeDiff(shared, local)
+		} else {
+			r.Diff = TreeDiff(local, shared)
+		}
+	}
 	if s.Verb == "status" {
 		return nil
 	}
@@ -303,7 +302,7 @@ func (s *session) process(r *Result) (resultErr error) {
 	if !s.write {
 		return nil
 	}
-	if err = s.Check(key, s.Force); err != nil {
+	if err = check(key, s.Force); err != nil {
 		return err
 	}
 	for _, check := range []struct{ root, path, hash string }{{s.Root, key, local.Hash}, {s.data, file, shared.Hash}, {s.State, stateKey, raw.Hash}} {
@@ -316,7 +315,7 @@ func (s *session) process(r *Result) (resultErr error) {
 		}
 	}
 	if s.wt == "" {
-		s.wt, err = identifier(s.State, "id", true)
+		s.wt, err = s.saveID()
 		if err != nil {
 			return err
 		}
@@ -340,13 +339,13 @@ func (s *session) process(r *Result) (resultErr error) {
 			return e
 		}
 		pending := NewSnapshot(bytes, 0600)
-		if e = Replace(s.State, stateKey, raw, pending); e != nil {
+		if e = s.replaceState(stateKey, raw, pending); e != nil {
 			return e
 		}
 		previous := raw
 		defer func() {
 			if !applied && !errors.Is(resultErr, errAfterInstall) {
-				if restoreErr := Replace(s.State, stateKey, pending, previous); restoreErr != nil {
+				if restoreErr := s.replaceState(stateKey, pending, previous); restoreErr != nil {
 					resultErr = errors.Join(resultErr, fmt.Errorf("could not restore previous base: %w", restoreErr))
 				}
 			}
@@ -362,17 +361,37 @@ func (s *session) process(r *Result) (resultErr error) {
 			return errors.New("identity changed before write")
 		}
 	}
-	if e := s.Check(key, s.Force); e != nil {
+	if e := check(key, s.Force); e != nil {
 		return e
+	}
+	recheck := func() error {
+		if e := s.Revalidate(); e != nil {
+			return e
+		}
+		if e := check(key, s.Force); e != nil {
+			return e
+		}
+		root, path, want := s.Root, key, local.Hash
+		if r.Action == "receive" {
+			root, path, want = s.data, file, shared.Hash
+		}
+		latest, e := Read(root, path)
+		if e != nil {
+			return e
+		}
+		if latest.Hash != want {
+			return errors.New("source changed during staging")
+		}
+		return nil
 	}
 	switch r.Action {
 	case "add", "publish":
-		if err = Replace(s.data, file, shared, local); err != nil {
+		if err = ReplaceChecked(s.data, file, shared, local, recheck); err != nil {
 			return err
 		}
 		shared = local
 	case "receive":
-		if err = Replace(s.Root, key, local, shared); err != nil {
+		if err = ReplaceChecked(s.Root, key, local, shared, recheck); err != nil {
 			return err
 		}
 	}
@@ -384,7 +403,7 @@ func (s *session) process(r *Result) (resultErr error) {
 	}
 	next := NewSnapshot(content, 0600)
 	if raw.Hash != next.Hash {
-		if err = Replace(s.State, stateKey, raw, next); err != nil {
+		if err = s.replaceState(stateKey, raw, next); err != nil {
 			return fmt.Errorf("content applied, base not recorded: %w", err)
 		}
 	}
@@ -394,6 +413,9 @@ func (s *session) process(r *Result) (resultErr error) {
 }
 
 func diff(shared, local Snapshot) string {
+	if shared.Tree != nil || local.Tree != nil {
+		return TreeDiff(shared, local)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "--- shared %s\n+++ local %s\n", shared.Mode, local.Mode)
 	for _, x := range []struct {

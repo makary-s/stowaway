@@ -94,3 +94,31 @@ func TestGitSubtreeProtection(t *testing.T) {
 		}
 	}
 }
+
+func TestGitDirectoryProtection(t *testing.T) {
+	root := gitFixture(t)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("private/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Discover(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.CheckDir("private", false); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(filepath.Join(root, "private"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	tracked := filepath.Join(root, "private", "child")
+	if err = os.WriteFile(tracked, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitSetup(t, root, "add", "-f", "private/child")
+	if err = os.Remove(tracked); err != nil {
+		t.Fatal(err)
+	}
+	if p.CheckDir("private", true) == nil {
+		t.Fatal("tracked descendant missing from disk was ignored")
+	}
+}

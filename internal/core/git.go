@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-type Project struct{ Root, Scope, State, ID string }
+type Project struct{ Root, Scope, State, ID, MountID string }
 
 func runGit(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
@@ -47,6 +47,9 @@ func Discover(cwd string, write bool) (Project, error) {
 	cwd, err = filepath.EvalSymlinks(cwd)
 	if err != nil {
 		return Project{}, err
+	}
+	if arc, err := discoverArc(cwd); err != nil || arc.MountID != "" {
+		return arc, err
 	}
 	root, err := runGit(cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -236,7 +239,7 @@ func validGitKey(key string) error {
 		return fmt.Errorf("invalid worktree path %q", key)
 	}
 	for name := range strings.SplitSeq(key, "/") {
-		if strings.EqualFold(name, ".git") || strings.EqualFold(name, ".stowaway") {
+		if strings.EqualFold(name, ".git") || strings.EqualFold(name, ".stowaway") || strings.EqualFold(name, ".arc") || strings.HasPrefix(strings.ToLower(name), ".stowaway-") {
 			return fmt.Errorf("protected metadata in %q", key)
 		}
 	}
@@ -248,10 +251,25 @@ func (p Project) Key(arg string) (string, error) {
 	if err := validGitKey(arg); err != nil {
 		return "", err
 	}
-	return filepath.Join(p.Scope, arg), nil
+	key := filepath.Join(p.Scope, arg)
+	if p.protected(key) {
+		return "", errors.New("overlaps Arc state directory")
+	}
+	return key, nil
 }
 
 func (p Project) Check(key string, force bool) error {
+	return p.checkPath(key, force, false)
+}
+
+func (p Project) CheckDir(key string, force bool) error {
+	return p.checkPath(key, force, true)
+}
+
+func (p Project) checkPath(key string, force, directory bool) error {
+	if p.protected(key) {
+		return errors.New("overlaps Arc state directory")
+	}
 	if err := validGitKey(key); err != nil {
 		return err
 	}
@@ -270,8 +288,10 @@ func (p Project) Check(key string, force bool) error {
 			return err
 		}
 		if path == target {
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("expected regular file at %q", key)
+			if info.IsDir() {
+				directory = true
+			} else if !info.Mode().IsRegular() {
+				return fmt.Errorf("expected regular file or directory at %q", key)
 			}
 			break
 		}
@@ -281,6 +301,9 @@ func (p Project) Check(key string, force bool) error {
 		if _, err := os.Lstat(filepath.Join(path, ".git")); !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("cannot cross Git repository boundary at %q", path)
 		}
+	}
+	if p.MountID != "" {
+		return p.checkArcPath(key, directory, force)
 	}
 	magic := ":(literal)"
 	fold, err := runGit(p.Root, "config", "--bool", "--get", "core.ignorecase")
@@ -299,6 +322,9 @@ func (p Project) Check(key string, force bool) error {
 	}
 	if force {
 		return nil
+	}
+	if directory {
+		key += "/"
 	}
 	_, err = runGit(p.Root, "check-ignore", "-q", "--", "./"+key)
 	if gitNoMatch(err) {

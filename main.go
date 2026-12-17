@@ -16,11 +16,20 @@ func run(args []string) int {
 	jsonOut, literal := false, false
 	for _, arg := range args {
 		if !literal && strings.HasPrefix(arg, "-") {
+			if strings.HasPrefix(arg, "--store=") {
+				q.Store = strings.TrimPrefix(arg, "--store=")
+				if q.Store == "" {
+					return 2
+				}
+				continue
+			}
 			switch arg {
+			case "--literal":
+				q.Literal = true
 			case "--":
 				literal = true
 			case "-h", "--help":
-				fmt.Println("stowaway [pull|push|status|diff|add|restore] [paths...]\n  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
+				fmt.Println("stowaway [pull|push|status|diff|add|restore|init|store NAME] [paths...]\n  --store=NAME  --literal  --dry-run  --json  --force (ignore only)\n  push --use-local     publish despite incoming changes\n  restore PATH|--all   replace local files with shared versions\n  pull --update-only   skip missing files")
 				return 0
 			case "--version":
 				fmt.Println("stowaway", version)

@@ -19,6 +19,7 @@ type Snapshot struct {
 	Data []byte
 	Mode os.FileMode
 	Hash string
+	Tree map[string]Snapshot
 }
 
 func NewSnapshot(data []byte, mode os.FileMode) Snapshot {
@@ -57,7 +58,12 @@ func openDir(path string, create bool) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	for _, part := range strings.Split(abs[1:], "/") {
+	return descend(fd, abs[1:], create)
+}
+
+// Takes ownership of fd on both success and failure.
+func descend(fd int, relative string, create bool) (int, error) {
+	for _, part := range strings.Split(relative, "/") {
 		if part == "" {
 			continue
 		}
@@ -70,7 +76,7 @@ func openDir(path string, create bool) (int, error) {
 		}
 		unix.Close(fd)
 		if e != nil {
-			return -1, &os.PathError{Op: "open directory", Path: abs, Err: e}
+			return -1, &os.PathError{Op: "open directory", Path: relative, Err: e}
 		}
 		fd = next
 	}
@@ -122,6 +128,9 @@ func readAt(dir int, name string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	if info.Mode() == os.ModeDir|info.Mode().Perm() {
+		return readTree(f, info.Mode())
+	}
 	if info.Mode() != info.Mode().Perm() {
 		return Snapshot{}, fmt.Errorf("unsupported file type or permissions: %s", name)
 	}
@@ -134,11 +143,52 @@ func readAt(dir int, name string) (Snapshot, error) {
 
 var errAfterInstall = errors.New("replacement already installed")
 
+func replacementDir(root, key string, create bool, check func() error) (int, error) {
+	if check == nil {
+		return parentDir(root, key, create)
+	}
+	if !fs.ValidPath(key) || key == "." {
+		return -1, fmt.Errorf("invalid file path %q", key)
+	}
+	// Pin the mount before querying the provider. Unmounting cannot redirect
+	// subsequent mkdirat or renameat calls into the underlying directory.
+	fd, err := openDir(root, false)
+	if err != nil {
+		return -1, err
+	}
+	if err = check(); err == nil {
+		err = sameDirectory(fd, root)
+	}
+	if err != nil {
+		unix.Close(fd)
+		return -1, err
+	}
+	return descend(fd, filepath.Dir(key), create)
+}
+
+func sameDirectory(fd int, path string) error {
+	var pinned, current unix.Stat_t
+	if err := unix.Fstat(fd, &pinned); err != nil {
+		return err
+	}
+	if err := unix.Lstat(path, &current); err != nil {
+		return err
+	}
+	if pinned.Dev != current.Dev || pinned.Ino != current.Ino {
+		return fmt.Errorf("directory changed during operation: %s", path)
+	}
+	return nil
+}
+
 func Replace(root, key string, old, next Snapshot) error {
-	if next.Hash == "" || NewSnapshot(next.Data, next.Mode).Hash != next.Hash {
+	return ReplaceChecked(root, key, old, next, nil)
+}
+
+func ReplaceChecked(root, key string, old, next Snapshot, check func() error) error {
+	if next.Hash == "" || next.Mode.IsDir() != (next.Tree != nil) {
 		return fmt.Errorf("invalid replacement for %s", key)
 	}
-	dir, err := parentDir(root, key, old.Hash == "")
+	dir, err := replacementDir(root, key, old.Hash == "", check)
 	if err != nil {
 		return err
 	}
@@ -158,37 +208,37 @@ func Replace(root, key string, old, next Snapshot) error {
 	}
 	defer unix.Close(stage)
 	const entry = "entry"
-	fd, err := unix.Openat(stage, entry, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0600)
-	if err != nil {
-		return err
-	}
 	discard := true
 	defer func() {
 		if discard {
-			unix.Unlinkat(stage, entry, 0)
+			removeAt(stage, entry, next.Mode.IsDir())
 		}
 	}()
-	f := os.NewFile(uintptr(fd), entry)
-	if _, err = f.Write(next.Data); err == nil {
-		err = f.Chmod(next.Mode.Perm())
+	if err := stageSnapshot(stage, entry, next); err != nil {
+		return err
 	}
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
+	prepared, err := readAt(stage, entry)
 	if err != nil {
 		return err
 	}
-	if closeErr != nil {
-		return closeErr
+	if prepared.Hash != next.Hash {
+		return fmt.Errorf("invalid replacement for %s", key)
 	}
 	name := filepath.Base(key)
+	if check != nil {
+		if err = check(); err != nil {
+			return err
+		}
+	}
 	current, err := readAt(dir, name)
 	if err != nil {
 		return err
 	}
 	if current.Hash != old.Hash {
 		return fmt.Errorf("%s changed before replacement", key)
+	}
+	if err = sameDirectory(dir, filepath.Join(root, filepath.Dir(key))); err != nil {
+		return err
 	}
 	if err = installAt(stage, entry, dir, name, old.Hash == ""); err != nil {
 		return fmt.Errorf("install %s: %w", key, err)
@@ -215,8 +265,30 @@ func verifyInstall(root, key, tmp string, stage int, old, next Snapshot) error {
 	if changed || err != nil || displaced.Hash != old.Hash {
 		return fmt.Errorf("%s replaced concurrently, check displaced version at %s", key, backup)
 	}
-	if err := unix.Unlinkat(stage, "entry", 0); err != nil {
+	if err := removeAt(stage, "entry", displaced.Mode.IsDir()); err != nil {
 		return fmt.Errorf("%s replaced, cannot remove %s: %w", key, backup, err)
+	}
+	return nil
+}
+
+func writeFileAt(dir int, name string, next Snapshot) error {
+	fd, err := unix.Openat(dir, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	if _, err = f.Write(next.Data); err == nil {
+		err = f.Chmod(next.Mode.Perm())
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
 	}
 	return nil
 }
