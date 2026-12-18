@@ -11,7 +11,7 @@ export HOME=$tmp XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_CACHE_H
 mkdir -p "$tmp/profile" "$tmp/extensions"
 editor() { code --user-data-dir="$tmp/profile" --extensions-dir="$tmp/extensions" "$@"; }
 editor --install-extension "$tmp/stowaway.vsix"
-editor --list-extensions --show-versions | grep -i '^makary-s\.stowaway@2\.1\.0$'
+editor --list-extensions --show-versions | grep -i '^makary-s\.stowaway@2\.2\.0$'
 bash tests/vscode/run.sh "$tmp"/extensions/makary-s.stowaway-*
 editor --uninstall-extension makary-s.stowaway
 test -z "$(editor --list-extensions)"

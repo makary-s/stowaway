@@ -1,7 +1,7 @@
 # Optional integrations
 
 Use the CLI and integrations from the same v2 checkout. Install only the
-handlers you need and point them at a trusted, absolute CLI path. Each
+handlers you need. VS Code can find the CLI automatically. Each
 guide includes setup and how to stop calls.
 
 | When | Integration | What happens |
@@ -9,7 +9,7 @@ guide includes setup and how to stop calls.
 | Create a linked Git worktree | [Git post-checkout](../integrations/git/README.md) | Check creation evidence and request initial files. Cloning and switching branches do not connect a worktree. |
 | Create an Arc worktree | [Arc post-add](../integrations/arc/README.md) | Confirm the new mount through the [Arc provider](plugins.md#arc-vfs). |
 | Enter a directory or return to the prompt | [Bash](../integrations/shell/README.md) | Check for updates on entry and show changes in subsequent notices. |
-| Open, save or refocus a trusted workspace | [VS Code](../integrations/editors/vscode/README.md) | Mark managed files and folders in Explorer and show counts in the status bar. Receiving on open is optional. |
+| Open, save or refocus a trusted workspace | [VS Code](../integrations/editors/vscode/README.md) | Manage items from Explorer, compare versions and check the status bar. Receiving on open is optional. |
 | Start a session or send a prompt | [Claude Code](../integrations/agents/README.md) | Report conflicts or pending updates without file contents. |
 
 To install the local VS Code extension, run `./scripts/install-vscode` from
@@ -18,6 +18,9 @@ current profile. For an isolated package check, see [contributing](../CONTRIBUTI
 Remove it through the Extensions view.
 
 ## What can write files?
+
+Explorer actions run explicit CLI commands on the selected item. Choosing
+a version can discard edits. Review the confirmation before applying it.
 
 Only `auto` can receive files during a creation or entry event. The creation
 hooks can connect a new worktree. A directory change or editor opening

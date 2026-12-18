@@ -70,3 +70,17 @@ folder names after `--` to avoid counting their contents twice. Keep this report
 
 Ordinary reports can expose paths and diagnostics. The `diff` field can
 include credentials. Never forward a raw diff as a notification.
+
+## Interactive editor requests
+
+`status --editor --json` adds a path relative to the request directory,
+live-sharing and directory flags, and an opaque token for managed items.
+`diff --editor --json --literal -- PATH` requests both text snapshots, or a
+directory change list. These results may contain secrets. Binary content
+is omitted. When text file permissions differ, the two modes are included.
+
+For one item, pass the token as `--expect=TOKEN` with a single
+`--literal` path to add, push, pull, restore, forget or change the link.
+The CLI checks the binding, identity and both versions during the operation.
+If the selection has changed, refresh and review it again. Adding an
+unmanaged path checks the selected store name and local snapshot.

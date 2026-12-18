@@ -31,8 +31,11 @@ python3 - "$tmp" <<'PY'
 import json, os, shlex, sys
 from pathlib import Path
 base = Path(sys.argv[1])
-wrapper = base/'trusted CLI'
+(base/'.arcignore').touch()
+wrapper = base/'.local/bin/stowaway'
+wrapper.parent.mkdir(parents=True)
 wrapper.write_text('#!/bin/sh\nset -eu\n' +
+    'case ":$PATH:" in *:/*/repo/bin:*|*:/*/unsafe:*|*:/*/other/bin:*|*:repo/bin:*) exit 1;; esac\n' +
     ''.join(f'export {key}={shlex.quote(os.environ[key])}\n' for key in
             ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'PATH')) +
     'echo "$2" >> "$HOME/calls"\nexec ' + shlex.quote(os.environ['STOWAWAY_BINARY']) + ' "$@"\n')
@@ -40,17 +43,27 @@ wrapper.chmod(0o700)
 foreign = base/'wrong-cli'
 foreign.write_text('#!/bin/sh\ntouch ' + shlex.quote(str(base/'workspace-ran')) + '\n')
 foreign.chmod(0o700)
+(base/'other/.git').mkdir(parents=True)
+for directory in (base/'repo/bin', base/'other/bin', base/'unsafe'):
+    directory.mkdir()
+    decoy = directory/'stowaway'
+    decoy.write_bytes(foreign.read_bytes())
+    decoy.chmod(0o700)
+(base/'unsafe').chmod(0o777)
 (base/'profile/User/settings.json').write_text(json.dumps({
-    'stowaway.v2.executablePath': str(wrapper), 'stowaway.v2.syncOnOpen': True,
+    'stowaway.v2.syncOnOpen': True,
     'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'git.enabled': False}))
 (base/'editor.code-workspace').write_text(json.dumps({'folders': [{'path': 'repo'}, {'path': 'repo/group'}]}))
 (base/'repo/.vscode/settings.json').write_text(json.dumps({'stowaway.v2.executablePath': str(foreign)}))
 PY
 extension=${1:-$root/integrations/editors/vscode}
-runner=code
+runner=$(command -v code || true)
 if [[ -x "/Applications/Visual Studio Code.app/Contents/MacOS/Code" ]]; then
     runner="/Applications/Visual Studio Code.app/Contents/MacOS/Code"
 fi
+# Keep the host out of the user's normal shell and CLI search path.
+export VSCODE_CLI=1
+export PATH="repo/bin:$tmp/repo/bin:$tmp/other/bin:$tmp/unsafe:$tmp/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 launch() {
     python3 - "$runner" --disable-workspace-trust --user-data-dir="$tmp/$1" --extensions-dir="$tmp/extensions" \
         --disable-extensions --skip-welcome --skip-release-notes --disable-gpu \
@@ -67,6 +80,9 @@ with (base/'editor.log').open('ab') as log:
         while editor.poll() is None and not passed.exists() and time.monotonic() < until:
             time.sleep(.2)
         if not passed.exists():
+            for line in (base/'editor.log').read_text(errors='replace').splitlines():
+                if 'run.js:' in line or 'AssertionError' in line or 'TypeError' in line:
+                    print(line[:200])
             raise SystemExit('VS Code extension host failed to complete its checks')
         try:
             if editor.wait(timeout=3):
@@ -83,7 +99,7 @@ launch profile
 cat "$tmp/passed"
 touch "$tmp/disabled"
 mkdir -p "$tmp/disabled-profile/User"
-printf '%s' '{"telemetry.telemetryLevel":"off","git.enabled":false,"update.mode":"none"}' > "$tmp/disabled-profile/User/settings.json"
+printf '%s' '{"stowaway.v2.enabled":false,"telemetry.telemetryLevel":"off","git.enabled":false,"update.mode":"none"}' > "$tmp/disabled-profile/User/settings.json"
 cp "$tmp/calls" "$tmp/expected"
 launch disabled-profile
 cmp "$tmp/calls" "$tmp/expected"

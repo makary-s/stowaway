@@ -1,5 +1,19 @@
 # Stowaway for VS Code
 
+Right-click an ignored file in Explorer and choose **Stowaway → Add**. In the other worktree, use **Stowaway: Restore Missing Items** in the Command Palette and choose the file. The two copies can now change independently.
+
+## Work with one file or folder
+
+Use **Stowaway: Show Status** or click the status bar to pick an item. **Manage File or Folder** checks the current selection. Explorer offers shortcuts based on the last refresh. The CLI checks that the selected path is eligible before writing.
+
+- **Push** publishes the whole copy. A skipped or unavailable receiver can pull later. **Pull** receives incoming changes. **Restore Shared Version** discards your unpublished edits.
+- **Compare with Shared Version** shows the shared file on the left and the local file on the right. **Use Local Version** replaces the shared file for everyone. **Use Shared Version** replaces your local copy. If the selection changed, compare again. Save or revert unsaved edits first.
+- A managed directory is one item. Its comparison lists tree changes. Choosing a side replaces the entire directory, including deletions. For differing binary files, choose a side without a text preview or cancel.
+- **Enable Live Link** switches synchronized copies to live sharing. **Pause Link** isolates this worktree for an experiment. **Resume Link** lets you compare differing versions before reconnecting. **Disable Live Link** switches everyone back to copies. Offline links can break. Pull in the affected worktree to repair them.
+- **Forget** removes the shared version and keeps the local item. Other worktrees can lose their links.
+
+## Read the badges
+
 Explorer marks each managed file or folder. Hover over it to see the strategy, current status and store. A managed folder gets one badge on the folder itself. Its parents and contents do not inherit that badge.
 
 | Badge | Meaning |
@@ -14,10 +28,8 @@ The status bar counts unpublished changes, conflicts and unavailable updates. It
 
 ## Connect a trusted workspace
 
-1. Install the Stowaway v2 CLI with the `editor` command. Run `stowaway init` in the folder you want to connect.
-2. In VS Code user settings, set `stowaway.v2.executablePath` to the absolute path of your trusted CLI. Clear it to stop all calls. Workspace settings cannot select an executable.
-3. Optionally enable `stowaway.v2.syncOnOpen` and reopen the folder. Stowaway applies the connected working copy's sync policy on entry. Only `auto` receives updates at this point, including missing items. In `safe` mode existing clean copies can receive changes during a push. In `manual` mode run `stowaway pull` yourself. Saving an older editor buffer can overwrite an external update.
+Install the matching Stowaway v2.2 CLI on the machine that runs the extension. In a trusted local folder, the extension uses your explicit absolute `stowaway.v2.executablePath` or searches `~/.local/bin/stowaway` and trusted absolute directories on `PATH`. It rejects candidates under open workspace roots and unsafe permissions. A broken explicit setting stops discovery. Run **Stowaway: Open Configuration** to correct it or clear it for automatic search.
 
-Refresh uses the read-only `stowaway editor notify --json` command. The extension receives counts and workspace-relative paths with their strategy, status and store. It does not receive file contents. A failed command or invalid report clears that folder’s badges. Only the optional sync on open uses `stowaway editor enter --json`. The extension is disabled in untrusted workspaces.
+Turn off `stowaway.v2.enabled` to stop all calls. An empty executable path now enables discovery. Workspace settings cannot select an executable. With `stowaway.v2.syncOnOpen` enabled, a connected worktree in `auto` mode can receive updates when opened. Reload external changes before saving an old editor buffer.
 
-Run `stowaway status` and `stowaway diff` in the relevant folder to inspect changes. Publish with `stowaway push PATH` or receive updates manually with `stowaway pull`. For unavailable updates, check the executable path and run `stowaway doctor`.
+Background notifications and Explorer badges never receive file contents. Explicit comparison opens read-only snapshots in memory. Keep the comparison private, as either version may contain secrets.

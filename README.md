@@ -52,7 +52,9 @@ review the change privately with `stowaway diff .env`. If you want to discard
 For command-specific examples, try `stowaway push --help` or
 `stowaway link resume --help`. Set `NO_COLOR=1` for plain terminal output.
 
-In [VS Code](integrations/editors/vscode/README.md), look for 🎟↔ on an
+In [VS Code](integrations/editors/vscode/README.md), right-click an ignored
+file and choose **Stowaway → Add**. Use **Compare with Shared Version** to
+review changes before pushing. Look for 🎟↔ on an
 independent copy, 🎟🔗 on a live link and 🎟Ⅱ on a paused link. Hover over
 the file or managed folder to see its state and store.
 

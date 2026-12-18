@@ -16,6 +16,13 @@ func run(args []string) int {
 	jsonOut, literal := false, false
 	for _, arg := range args {
 		if !literal && strings.HasPrefix(arg, "-") {
+			if token, ok := strings.CutPrefix(arg, "--expect="); ok {
+				if token == "" || q.Expect != "" {
+					return usageError("expected one nonempty --expect=TOKEN")
+				}
+				q.Expect = token
+				continue
+			}
 			if strings.HasPrefix(arg, "--store=") {
 				q.Store = strings.TrimPrefix(arg, "--store=")
 				if q.Store == "" {
@@ -31,6 +38,8 @@ func run(args []string) int {
 				continue
 			}
 			switch arg {
+			case "--editor":
+				q.Editor = true
 			case "--global":
 				q.Global = true
 			case "--unset":
@@ -79,6 +88,12 @@ func run(args []string) int {
 	}
 	if q.Verb == "" {
 		q.Verb = "pull"
+	}
+	if q.Editor && (!jsonOut || q.Verb != "status" && q.Verb != "diff") {
+		return usageError("--editor requires status or diff with --json")
+	}
+	if q.Expect != "" && (q.Verb == "event" || q.Verb == "editor" || q.Verb == "config") {
+		return usageError("--expect requires a file operation")
 	}
 	if q.Verb == "link" && len(q.Paths) > 0 && q.Paths[0] == "off" {
 		fmt.Fprintln(os.Stderr, "Warning: unknown or unavailable worktrees may be left with broken links. Use pull or doctor --fix there.")

@@ -3,30 +3,43 @@
   "displayName": "Stowaway",
   "icon": "media/stowaway.png",
   "publisher": "makary-s",
-  "version": "2.1.0",
-  "description": "See managed files and folders in Explorer and check for unpublished changes, conflicts and unavailable updates.",
+  "version": "2.2.0",
+  "description": "Manage ignored files and folders across worktrees. Compare versions, publish copies and control live links from Explorer.",
   "repository": { "type": "git", "url": "https://github.com/makary-s/stowaway", "directory": "integrations/editors/vscode" },
   "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
-  "extensionKind": ["workspace"],
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": false },
-    "virtualWorkspaces": { "supported": false }
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
   },
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./src/extension.js",
   "contributes": {
     "colors": [
       {
-        "id": "stowaway.outdatedForeground", "description": "A newer shared copy is available.",
+        "id": "stowaway.outdatedForeground",
+        "description": "A newer shared copy is available.",
         "defaults": { "light": "#005FB8", "dark": "#62B5FF", "highContrast": "#8FD5FF", "highContrastLight": "#004C99" }
       },
       {
-        "id": "stowaway.modifiedForeground", "description": "A local copy has unpublished changes.",
+        "id": "stowaway.modifiedForeground",
+        "description": "A local copy has unpublished changes.",
         "defaults": { "light": "#896800", "dark": "#ECCA52", "highContrast": "#FFFF00", "highContrastLight": "#705500" }
       },
       {
-        "id": "stowaway.conflictForeground", "description": "A copy has a conflict or a link is broken.",
+        "id": "stowaway.conflictForeground",
+        "description": "A copy has a conflict or a link is broken.",
         "defaults": { "light": "#BA2020", "dark": "#FF7676", "highContrast": "#FF9191", "highContrastLight": "#A30000" }
       }
     ],
@@ -37,20 +50,75 @@
       }
     },
     "commands": [
+      { "command": "stowaway.status", "category": "Stowaway", "title": "Show Status" },
+      { "command": "stowaway.manage", "category": "Stowaway", "title": "Manage File or Folder…" },
+      { "command": "stowaway.missing", "category": "Stowaway", "title": "Restore Missing Items…" },
+      { "command": "stowaway.add", "category": "Stowaway", "title": "Add…" },
+      { "command": "stowaway.push", "category": "Stowaway", "title": "Push…" },
+      { "command": "stowaway.pull", "category": "Stowaway", "title": "Pull" },
+      { "command": "stowaway.restore", "category": "Stowaway", "title": "Restore Shared Version…" },
+      { "command": "stowaway.compare", "category": "Stowaway", "title": "Compare with Shared Version" },
+      { "command": "stowaway.on", "category": "Stowaway", "title": "Enable Live Link…" },
+      { "command": "stowaway.off", "category": "Stowaway", "title": "Disable Live Link…" },
+      { "command": "stowaway.pause", "category": "Stowaway", "title": "Pause Link" },
+      { "command": "stowaway.resume", "category": "Stowaway", "title": "Resume Link…" },
+      { "command": "stowaway.forget", "category": "Stowaway", "title": "Forget…" },
+      { "command": "stowaway.useLocal", "category": "Stowaway", "title": "Use Local Version…" },
+      { "command": "stowaway.useShared", "category": "Stowaway", "title": "Use Shared Version…" },
+      { "command": "stowaway.config", "category": "Stowaway", "title": "Open Configuration" },
       { "command": "stowaway.refresh", "category": "Stowaway", "title": "Refresh" }
     ],
     "configuration": {
       "title": "Stowaway",
       "properties": {
-        "stowaway.v2.executablePath": {
-          "type": "string", "scope": "machine", "default": "",
-          "description": "Absolute path to a trusted Stowaway v2 executable. Leave empty to disable all Stowaway calls."
-        },
-        "stowaway.v2.syncOnOpen": {
-          "type": "boolean", "scope": "machine", "default": false,
-          "description": "Receive updates when a connected, trusted workspace opens. Follows the working copy's sync mode. Saving an older editor buffer can overwrite an update."
-        }
+        "stowaway.v2.executablePath": { "type": "string", "scope": "machine", "default": "", "description": "Absolute path to a trusted Stowaway CLI. Leave empty to look in ~/.local/bin and trusted PATH directories." },
+        "stowaway.v2.syncOnOpen": { "type": "boolean", "scope": "machine", "default": false, "description": "Receive updates when a connected, trusted workspace opens. Follows the working copy's sync mode. Saving an older editor buffer can overwrite an update." },
+        "stowaway.v2.enabled": { "type": "boolean", "scope": "machine", "default": true, "description": "Enable Stowaway in trusted workspaces. Turn off to stop all CLI calls." }
       }
+    },
+    "submenus": [
+      { "id": "stowaway.actions", "label": "Stowaway", "icon": "$(stowaway-ticket)" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "submenu": "stowaway.actions", "when": "isWorkspaceTrusted && resourceScheme == file && !listMultiSelection && config.stowaway.v2.enabled", "group": "7_modification" }
+      ],
+      "stowaway.actions": [
+        { "command": "stowaway.status", "group": "1_inspect@1" },
+        { "command": "stowaway.manage", "group": "1_inspect@2" },
+        { "command": "stowaway.missing", "when": "explorerResourceIsFolder && resource not in stowaway.managed", "group": "1_inspect@3" },
+        { "command": "stowaway.add", "when": "resource not in stowaway.managed && !explorerResourceIsRoot", "group": "2_sync@4" },
+        { "command": "stowaway.push", "when": "resource in stowaway.push", "group": "2_sync@5" },
+        { "command": "stowaway.pull", "when": "resource in stowaway.pull", "group": "2_sync@6" },
+        { "command": "stowaway.restore", "when": "resource in stowaway.restore", "group": "2_sync@7" },
+        { "command": "stowaway.compare", "when": "resource in stowaway.compare", "group": "1_inspect@8" },
+        { "command": "stowaway.on", "when": "resource in stowaway.on", "group": "3_link@9" },
+        { "command": "stowaway.off", "when": "resource in stowaway.off", "group": "3_link@10" },
+        { "command": "stowaway.pause", "when": "resource in stowaway.pause", "group": "3_link@11" },
+        { "command": "stowaway.resume", "when": "resource in stowaway.resume", "group": "3_link@12" },
+        { "command": "stowaway.forget", "when": "resource in stowaway.forget", "group": "4_manage@13" }
+      ],
+      "editor/title": [
+        { "command": "stowaway.useLocal", "when": "stowaway.canUseLocal && (isInDiffEditor || resourceScheme == stowaway-comparison)", "group": "navigation@1" },
+        { "command": "stowaway.useShared", "when": "stowaway.canUseShared && (isInDiffEditor || resourceScheme == stowaway-comparison)", "group": "navigation@2" }
+      ],
+      "commandPalette": [
+        { "command": "stowaway.status", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.manage", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.missing", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.add", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.push", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.pull", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.restore", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.compare", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.on", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.off", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.pause", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.resume", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.forget", "when": "isWorkspaceTrusted" },
+        { "command": "stowaway.useLocal", "when": "stowaway.canUseLocal" },
+        { "command": "stowaway.useShared", "when": "stowaway.canUseShared" }
+      ]
     }
   }
 }

@@ -12,6 +12,8 @@ import (
 )
 
 type Request struct {
+	Editor                                   bool
+	Expect                                   string
 	arrival                                  *arrival
 	Global, Unset                            bool
 	Sync                                     string
@@ -26,6 +28,8 @@ type Request struct {
 }
 
 type Result struct {
+	liveStrategy bool
+	*EditorResult
 	before          Snapshot
 	storeID         string
 	StrategyChanged bool   `json:"strategyChanged,omitempty"`
@@ -46,7 +50,8 @@ type binding struct {
 }
 
 type session struct {
-	skips []Result
+	initialID string
+	skips     []Result
 	Project
 	Request
 	data, store, wt string
@@ -119,6 +124,23 @@ func Run(cwd string, q Request) ([]Result, error) {
 	if link && q.Verb != "on" && q.Verb != "off" && q.Verb != "pause" && q.Verb != "resume" {
 		return nil, errors.New("invalid link command")
 	}
+	if q.Editor && (q.Verb != "status" && q.Verb != "diff" || q.Verb == "diff" && (!q.Literal || len(q.Paths) != 1)) {
+		return nil, errors.New("use status --editor or diff --editor --literal -- PATH")
+	}
+	if q.Expect != "" {
+		if !q.Literal || len(q.Paths) != 1 || q.All {
+			return nil, errors.New("--expect requires exactly one --literal path")
+		}
+		switch q.Verb {
+		case "add", "pull", "push", "restore", "forget", "on", "off", "pause", "resume":
+		case "doctor":
+			if !q.Fix {
+				return nil, errors.New("--expect requires doctor --fix")
+			}
+		default:
+			return nil, errors.New("--expect requires a file operation")
+		}
+	}
 	mass := q.Verb == "restore" || q.Verb == "forget" || q.Verb == "on" || q.Verb == "off"
 	if q.Verb == "off" && !q.Yes && !q.DryRun {
 		return nil, errors.New("link off can break links in other worktrees, including unknown or unavailable ones. Confirm with --yes")
@@ -151,6 +173,7 @@ func Run(cwd string, q Request) ([]Result, error) {
 			return nil, errors.New("data directory overlaps worktree")
 		}
 	}
+	initialID := p.ID
 	write := (q.Verb != "doctor" || q.Fix) && !q.DryRun && q.Verb != "status" && q.Verb != "diff"
 	if write && q.Verb == "add" && len(keys) > 0 && (q.Literal || !strings.ContainsAny(strings.Join(keys, ""), "*?[")) {
 		// Invalid explicit paths must not initialize a new worktree.
@@ -179,7 +202,7 @@ func Run(cwd string, q Request) ([]Result, error) {
 		}
 		p = current
 	}
-	s := session{Project: p, Request: q, write: write}
+	s := session{Project: p, Request: q, write: write, initialID: initialID}
 	if s.wt, err = identifier(p.State, "id", false); err != nil {
 		return nil, err
 	}
@@ -217,6 +240,15 @@ func Run(cwd string, q Request) ([]Result, error) {
 		}
 	}
 	results, e := s.execute(home, keys)
+	if q.Editor {
+		for i := range results {
+			r := &results[i]
+			if r.EditorResult == nil {
+				r.EditorResult = &EditorResult{}
+			}
+			r.Relative = strings.TrimPrefix(r.Path, p.Scope+"/")
+		}
+	}
 	if e == nil && write && q.sender != nil && q.Verb != "doctor" && q.Verb != "store" && q.Verb != "forget" {
 		ok := (q.Verb == "init" || s.arrival != nil) && len(results) == 0
 		for _, r := range results {
@@ -322,6 +354,7 @@ func (s *session) process(r *Result) (resultErr error) {
 	if e != nil {
 		return e
 	}
+	r.liveStrategy = live != ""
 	info, _ := os.Lstat(filepath.Join(s.Root, key))
 	if live != "" || strings.HasPrefix(b.Base, "paused:") || info != nil && info.Mode()&os.ModeSymlink != 0 || s.Verb == "doctor" || s.Verb == "forget" || s.Verb == "on" || s.Verb == "off" || s.Verb == "pause" || s.Verb == "resume" {
 		return s.linkOperation(r, meta, gen, live, b, raw)
@@ -358,8 +391,11 @@ func (s *session) process(r *Result) (resultErr error) {
 		return e
 	}
 	r.Status = classify(b.Base, local.Hash, shared.Hash)
+	if err := s.review(r, gen, "", raw, local, shared); err != nil {
+		return err
+	}
 	receive := shared
-	if s.DryRun && (shared.Tree != nil || local.Tree != nil) {
+	if !s.Editor && s.DryRun && (shared.Tree != nil || local.Tree != nil) {
 		if s.Verb == "push" || s.Verb == "add" {
 			r.Diff = TreeDiff(shared, local)
 		} else {
@@ -370,7 +406,7 @@ func (s *session) process(r *Result) (resultErr error) {
 		return nil
 	}
 	if s.Verb == "diff" {
-		if local.Hash != shared.Hash {
+		if !s.Editor && local.Hash != shared.Hash {
 			r.Diff = diff(shared, local)
 		}
 		return nil

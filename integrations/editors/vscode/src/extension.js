@@ -1,5 +1,7 @@
 const { commands, EventEmitter, FileDecoration, Uri, StatusBarAlignment, ThemeColor, window, workspace } = require('vscode')
 const { event } = require('./cli')
+const { binaryPath } = require('./discovery')
+const { registerActions, updateMenus } = require('./actions')
 
 function setting(name) {
   return workspace.getConfiguration('stowaway.v2').inspect(name)?.globalValue
@@ -37,7 +39,7 @@ function decoration({ strategy, status, store }) {
 function activate(context) {
   const item = window.createStatusBarItem('stowaway', StatusBarAlignment.Left, 5)
   item.name = 'Stowaway'
-  item.command = 'stowaway.refresh'
+  item.command = 'stowaway.status'
   let pending = Promise.resolve()
   let disposed = false
 
@@ -54,22 +56,32 @@ function activate(context) {
   function clear() {
     revision++
     marks.clear()
+    updateMenus([])
     changed.fire(undefined)
     item.hide()
   }
 
   async function update(opening, request) {
-    const binary = setting('executablePath')
+    const binary = binaryPath()
     if (disposed || request !== revision) return ''
     if (!workspace.isTrusted || !binary) {
       clear()
+      if (workspace.isTrusted && setting('enabled') !== false) {
+        item.command = 'stowaway.config'
+        item.text = '$(stowaway-ticket) CLI unavailable'
+        item.tooltip = 'Set the absolute path to the Stowaway executable in user settings.'
+        item.backgroundColor = undefined
+        item.show()
+        return item.text
+      }
       return ''
     }
     const next = new Map()
+    const menuRows = []
     const totals = { modified: 0, conflicts: 0, unavailable: 0 }
     const folders = (workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file')
     for (const folder of folders) {
-      if (disposed || request !== revision || setting('executablePath') !== binary || !workspace.isTrusted) return ''
+      if (disposed || request !== revision || binaryPath() !== binary || !workspace.isTrusted) return ''
       const enter = opening.some(entry => entry.uri.toString() === folder.uri.toString()) && setting('syncOnOpen') === true
       const prefix = folder.uri.path + '/'
       const nested = folders.filter(child => child.uri.path.startsWith(prefix))
@@ -79,10 +91,13 @@ function activate(context) {
       for (const row of counts.decorations) {
         const uri = Uri.joinPath(folder.uri, row.path)
         next.set(uri.toString(), decoration(row))
+        menuRows.push([uri.toString(), row])
       }
     }
-    if (disposed || !workspace.isTrusted || setting('executablePath') !== binary || request !== revision) return ''
+    if (disposed || !workspace.isTrusted || binaryPath() !== binary || request !== revision) return ''
     marks = next
+    await updateMenus(menuRows)
+    if (disposed || request !== revision) return ''
     changed.fire(undefined)
     const parts = []
     if (totals.conflicts) parts.push(totals.conflicts + (totals.conflicts === 1 ? ' conflict' : ' conflicts'))
@@ -94,7 +109,8 @@ function activate(context) {
     }
     item.text = '$(stowaway-ticket) ' + parts.join(' · ')
     item.backgroundColor = totals.conflicts ? new ThemeColor('statusBarItem.warningBackground') : undefined
-    item.tooltip = 'Click to refresh. Run stowaway status and stowaway diff to inspect changes. For unavailable updates, check the CLI path and run stowaway doctor.'
+    item.command = 'stowaway.status'
+    item.tooltip = 'Click to manage files. Run stowaway status and stowaway diff to inspect changes. For unavailable updates, check the CLI path and run stowaway doctor.'
     item.show()
     return item.text
   }
@@ -106,6 +122,7 @@ function activate(context) {
     return pending
   }
 
+  registerActions(context, refresh)
   context.subscriptions.push(
     { dispose() { disposed = true } },
     item, changed, window.registerFileDecorationProvider(provider),

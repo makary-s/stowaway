@@ -74,6 +74,7 @@ func Event(cwd, kind string, evidence ...string) Notice {
 }
 
 type Decoration struct {
+	Live     bool   `json:"live,omitempty"`
 	Path     string `json:"path"`
 	Store    string `json:"store"`
 	Strategy string `json:"strategy"`
@@ -111,7 +112,7 @@ func (e *EditorReport) add(scope string, r Result) {
 	if err != nil || name == "." || !filepath.IsLocal(name) {
 		return
 	}
-	e.Decorations = append(e.Decorations, Decoration{filepath.ToSlash(name), r.Store, strategy, r.Status})
+	e.Decorations = append(e.Decorations, Decoration{Path: filepath.ToSlash(name), Store: r.Store, Strategy: strategy, Status: r.Status, Live: r.liveStrategy})
 }
 
 func inspectEvent(cwd, kind string, args []string, editor *EditorReport) Notice {
