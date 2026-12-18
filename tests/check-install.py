@@ -24,7 +24,9 @@ with tempfile.TemporaryDirectory() as tmp:
     tools = home/'tools'
     tools.mkdir()
     (source/'scripts').mkdir(parents=True)
-    for name in ('main.go', 'go.mod', 'go.sum', 'install.sh', 'scripts/install-dev', 'scripts/build'):
+    for file in root.glob('*.go'):
+        shutil.copy2(file, source/file.name)
+    for name in ('go.mod', 'go.sum', 'install.sh', 'scripts/install-dev', 'scripts/build'):
         shutil.copy2(root/name, source/name)
     shutil.copytree(root/'internal', source/'internal')
     os.environ.update(HOME=str(home), XDG_DATA_HOME=str(home/'data'), XDG_CONFIG_HOME=str(home/'config'),

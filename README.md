@@ -49,6 +49,13 @@ Change the port in the second file and run `stowaway status`. It shows
 review the change privately with `stowaway diff .env`. If you want to discard
 **all** local edits to that file, run `stowaway restore .env`.
 
+For command-specific examples, try `stowaway push --help` or
+`stowaway link resume --help`. Set `NO_COLOR=1` for plain terminal output.
+
+In [VS Code](integrations/editors/vscode/README.md), look for 🎟↔ on an
+independent copy, 🎟🔗 on a live link and 🎟Ⅱ on a paused link. Hover over
+the file or managed folder to see its state and store.
+
 ## Publish a token change
 
 Update the token in the first worktree. Check that you want to share the
@@ -59,6 +66,10 @@ stowaway diff .env
 stowaway push .env --dry-run
 stowaway push .env
 ```
+
+Look for `published` next to the file. The **Delivery** section reports
+each receiving worktree separately. A skipped receiver does not undo
+the publication.
 
 The default `safe` mode updates existing clean copies in known, reachable
 worktrees during the push. In a worktree that missed it, run `stowaway pull .env`.

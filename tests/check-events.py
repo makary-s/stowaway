@@ -27,6 +27,12 @@ with tempfile.TemporaryDirectory() as temp:
         call(root, 'git', 'init', '-q')
         call(root, 'git', 'remote', 'add', 'origin', 'https://example.org/hook')
         (root/'.gitignore').write_text('.env\n')
+    # Even an empty init can fail to register for future deliveries.
+    cache_file = base / 'not-a-directory'
+    cache_file.write_text('blocked')
+    init = subprocess.run([cli, 'init'], cwd=a, text=True, capture_output=True,
+                          env=dict(os.environ, XDG_CACHE_HOME=str(cache_file)))
+    assert init.returncode == 0 and 'registration' in init.stdout, init
     (a/'.env').write_text('first')
     call(a, cli, 'add', '.env')
     assert 'unavailable' in call(b, cli, 'event', 'create', 'arc', 'wrong')
@@ -55,6 +61,12 @@ with tempfile.TemporaryDirectory() as temp:
     secret = 'NO_LEAK_845670'
     (b/'.env').write_text(secret)
     assert 'unpublished' in call(b, cli, 'event', 'notify')
+    notice = json.loads(call(b, cli, 'event', 'notify', '--json'))
+    assert set(notice) == {'schemaVersion', 'modified', 'conflicts', 'unavailable'}
+    report = call(b, cli, 'editor', 'notify', '--json')
+    assert secret not in report
+    assert json.loads(report)['decorations'] == [
+        dict(path='.env', store='default', strategy='copy', status='modified')]
     (a/'.env').write_text('second')
     call(a, cli, 'push')
     for event in ('SessionStart', 'UserPromptSubmit'):
@@ -75,3 +87,10 @@ with tempfile.TemporaryDirectory() as temp:
     call(b, cli, 'event', 'create', 'git', b/'.git')
     assert (b/'.env').read_text() == secret
     assert 'private' in call(b, cli, 'event', 'notify')
+    assert not json.loads(call(b, cli, 'editor', 'notify', '--json'))['decorations']
+    service = a / 'service'
+    service.mkdir()
+    (service / '.env').write_text(secret)
+    call(service, cli, 'add', '.env')
+    assert json.loads(call(service, cli, 'editor', 'notify', '--json'))['decorations'] == [
+        dict(path='.env', store='default', strategy='copy', status='clean')]

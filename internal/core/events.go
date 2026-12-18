@@ -3,9 +3,10 @@ package core
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 )
 
-// Notice is the complete data exposed to integrations. Never include a path,
+// Notice is the complete report for hooks and agents. Never include a path,
 // a provider diagnostic, a diff or a value from a managed file.
 type Notice struct {
 	SchemaVersion int `json:"schemaVersion"`
@@ -69,6 +70,51 @@ func (s session) verifyAddress() error {
 // Only the opt-in creation hook may request an initial pull. Entry never
 // discovers new files to publish or attempts to replay a merge.
 func Event(cwd, kind string, evidence ...string) Notice {
+	return inspectEvent(cwd, kind, evidence, nil)
+}
+
+type Decoration struct {
+	Path     string `json:"path"`
+	Store    string `json:"store"`
+	Strategy string `json:"strategy"`
+	Status   string `json:"status"`
+}
+
+type EditorReport struct {
+	Notice
+	Decorations []Decoration `json:"decorations"`
+}
+
+// Editor limits file names to the opened folder. Hooks only receive Notice.
+func Editor(cwd, kind string, nested []string) EditorReport {
+	report := EditorReport{Decorations: []Decoration{}}
+	report.Notice = inspectEvent(cwd, kind, nested, &report)
+	return report
+}
+
+func (e *EditorReport) add(scope string, r Result) {
+	if r.Error != "" {
+		return
+	}
+	var strategy string
+	switch r.Status {
+	case "linked", "broken":
+		strategy = "link"
+	case "paused":
+		strategy = "paused"
+	case "clean", "modified", "outdated", "conflict":
+		strategy = "copy"
+	default:
+		return
+	}
+	name, err := filepath.Rel(scope, r.Path)
+	if err != nil || name == "." || !filepath.IsLocal(name) {
+		return
+	}
+	e.Decorations = append(e.Decorations, Decoration{filepath.ToSlash(name), r.Store, strategy, r.Status})
+}
+
+func inspectEvent(cwd, kind string, args []string, editor *EditorReport) Notice {
 	n := Notice{SchemaVersion: 2}
 	p, err := Discover(cwd, false)
 	if err != nil {
@@ -82,7 +128,7 @@ func Event(cwd, kind string, evidence ...string) Notice {
 		if identity == "" {
 			provider, identity = "git", filepath.Dir(filepath.Dir(p.State))
 		}
-		if len(evidence) != 2 || evidence[0] != provider || evidence[1] != identity || p.Scope != "" {
+		if len(args) != 2 || args[0] != provider || args[1] != identity || p.Scope != "" {
 			n.Unavailable++
 			return n
 		}
@@ -117,9 +163,20 @@ func Event(cwd, kind string, evidence ...string) Notice {
 		n.Unavailable++
 		return n
 	}
+	// A nested workspace folder supplies its own counts, even for private
+	// paths that never appear in the decorations list.
+rowsLoop:
 	for _, r := range rows {
 		failure := failed[r.Path]
 		delete(failed, r.Path)
+		if editor != nil {
+			for _, folder := range args {
+				if strings.HasPrefix(r.Path, filepath.Join(p.Scope, folder)+"/") {
+					continue rowsLoop
+				}
+			}
+			editor.add(p.Scope, r)
+		}
 		switch r.Status {
 		case "modified":
 			n.Modified++

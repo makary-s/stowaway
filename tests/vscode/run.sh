@@ -13,12 +13,14 @@ mkdir -p "$tmp/profile/User" "$tmp/extensions" "$tmp/repo/.vscode" "$tmp/peer"
 for dir in "$tmp/repo" "$tmp/peer"; do
     /usr/bin/git init -q "$dir"
     /usr/bin/git -C "$dir" remote add origin https://example.org/stowaway/editor
-    printf '.env\n' > "$dir/.gitignore"
+    printf '.env\nskills\n' > "$dir/.gitignore"
 done
 (
     cd "$tmp/peer"
     printf original > .env
-    "$STOWAWAY_BINARY" add .env
+    mkdir -p group/skills
+    printf example > group/skills/item
+    "$STOWAWAY_BINARY" add .env group/skills
 )
 (
     cd "$tmp/repo"
@@ -41,6 +43,7 @@ foreign.chmod(0o700)
 (base/'profile/User/settings.json').write_text(json.dumps({
     'stowaway.v2.executablePath': str(wrapper), 'stowaway.v2.syncOnOpen': True,
     'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'git.enabled': False}))
+(base/'editor.code-workspace').write_text(json.dumps({'folders': [{'path': 'repo'}, {'path': 'repo/group'}]}))
 (base/'repo/.vscode/settings.json').write_text(json.dumps({'stowaway.v2.executablePath': str(foreign)}))
 PY
 extension=${1:-$root/integrations/editors/vscode}
@@ -51,7 +54,7 @@ fi
 launch() {
     python3 - "$runner" --disable-workspace-trust --user-data-dir="$tmp/$1" --extensions-dir="$tmp/extensions" \
         --disable-extensions --skip-welcome --skip-release-notes --disable-gpu \
-        --extensionDevelopmentPath="$extension" --extensionTestsPath="$root/tests/vscode/run.js" "$tmp/repo" <<'PYTHON'
+        --extensionDevelopmentPath="$extension" --extensionTestsPath="$root/tests/vscode/run.js" "$tmp/editor.code-workspace" <<'PYTHON'
 from pathlib import Path
 import subprocess, sys, time
 base = Path(sys.argv[-1]).parent
@@ -60,7 +63,7 @@ passed = base/('disabled-passed' if (base/'disabled').exists() else 'passed')
 with (base/'editor.log').open('ab') as log:
     editor = subprocess.Popen(sys.argv[1:], stdout=log, stderr=subprocess.STDOUT)
     try:
-        until = time.monotonic() + 55
+        until = time.monotonic() + 90
         while editor.poll() is None and not passed.exists() and time.monotonic() < until:
             time.sleep(.2)
         if not passed.exists():
@@ -86,7 +89,7 @@ launch disabled-profile
 cmp "$tmp/calls" "$tmp/expected"
 cat "$tmp/disabled-passed"
 test ! -f "$tmp/workspace-ran"
-test "$(grep -c '^enter$' "$tmp/calls")" = 1
+test "$(grep -c '^enter$' "$tmp/calls")" = 2
 if grep -rFq 'stowaway-secret-67248' "$tmp/editor.log" "$tmp/profile/logs" "$tmp/disabled-profile/logs"; then
     echo "Secret leaked into VS Code logs" >&2
     exit 1

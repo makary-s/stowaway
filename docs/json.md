@@ -58,6 +58,15 @@ Use `stowaway event notify --json` for a read-only notification. For example,
 ```
 
 The counts cover unpublished edits, conflicts or private files, and pending
-or unavailable updates. This is the interface for agent and editor notices.
+or unavailable updates. Bash and agents receive counts only.
+
+The trusted VS Code extension uses `stowaway editor notify --json` for a
+read-only refresh or `editor enter --json` for an opted-in entry check.
+The same counts are accompanied by a `decorations` array with the relative
+`path` inside the open folder, `store` name, `strategy` (copy, link or paused)
+and `status`. A managed directory has one entry. Private files without a
+binding are excluded. In a multi-root window the extension passes nested
+folder names after `--` to avoid counting their contents twice. Keep this report local because it contains file names.
+
 Ordinary reports can expose paths and diagnostics. The `diff` field can
 include credentials. Never forward a raw diff as a notification.

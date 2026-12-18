@@ -3,8 +3,8 @@
   "displayName": "Stowaway",
   "icon": "media/stowaway.png",
   "publisher": "makary-s",
-  "version": "2.0.0",
-  "description": "See unpublished changes, conflicts and unavailable updates in connected working copies.",
+  "version": "2.1.0",
+  "description": "See managed files and folders in Explorer and check for unpublished changes, conflicts and unavailable updates.",
   "repository": { "type": "git", "url": "https://github.com/makary-s/stowaway", "directory": "integrations/editors/vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
@@ -16,6 +16,20 @@
   "activationEvents": ["onStartupFinished"],
   "main": "./src/extension.js",
   "contributes": {
+    "colors": [
+      {
+        "id": "stowaway.outdatedForeground", "description": "A newer shared copy is available.",
+        "defaults": { "light": "#005FB8", "dark": "#62B5FF", "highContrast": "#8FD5FF", "highContrastLight": "#004C99" }
+      },
+      {
+        "id": "stowaway.modifiedForeground", "description": "A local copy has unpublished changes.",
+        "defaults": { "light": "#896800", "dark": "#ECCA52", "highContrast": "#FFFF00", "highContrastLight": "#705500" }
+      },
+      {
+        "id": "stowaway.conflictForeground", "description": "A copy has a conflict or a link is broken.",
+        "defaults": { "light": "#BA2020", "dark": "#FF7676", "highContrast": "#FF9191", "highContrastLight": "#A30000" }
+      }
+    ],
     "icons": {
       "stowaway-ticket": {
         "description": "Stowaway",
