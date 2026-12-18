@@ -44,7 +44,7 @@ func printHelp(verb string, paths []string) int {
 			{"stowaway init --dry-run", "Preview what would be shared and restored"},
 			{"stowaway add .env", "Share just this file from the first worktree"},
 			{"stowaway pull .env", "Get a copy in another worktree"},
-			{"stowaway", "Pull all managed paths here and below"},
+			{"stowaway", "Show local status without changing files"},
 		})
 		helpSection("Files", []helpRow{
 			{"init", "Receive managed paths and share new matches"},
@@ -61,10 +61,14 @@ func printHelp(verb string, paths []string) int {
 			{"config", "Choose when this worktree receives updates"},
 			{"store", "Set the default store for this project"},
 			{"doctor", "Diagnose problems and repair recognized broken links"},
+			{"completion", "Generate Bash or Zsh completions"},
 			{"event", "Run an entry check or get a read-only notice"},
 		})
-		helpSection("Options", []helpRow{preview, store, json, {"-h, --help", "Show help"}, {"--version", "Show the installed version"}})
+		helpSection("Options", []helpRow{{"-w, --worktrees", "Compare known worktrees with status"}, {"-q, --quiet", "Only report failures"}, {"-v, --verbose", "Include details"}, preview, store, json, {"-h, --help", "Show help"}, {"--version", "Show the installed version"}})
 		fmt.Println("\nRun " + style("stowaway <command> --help", "36") + " for options and examples.")
+		return 0
+	case "completion":
+		fmt.Println("After shell initialization, load one script:\n  stowaway completion bash > ~/.stowaway.bash && source ~/.stowaway.bash\n  source <(stowaway completion zsh)  # after compinit")
 		return 0
 	case "init":
 		usage = "init [--sync=MODE]"
@@ -81,10 +85,14 @@ Quote globs to let Stowaway expand them inside this subtree.`
 		examples = []helpRow{{"stowaway add 'services/*/.env' --dry-run", "Review matches first"}}
 	case "status":
 		usage = "status [path...]"
+		options = []helpRow{{"-w, --worktrees", "Inspect known worktrees without mounting them"}, {"--issues", "Only show paths requiring attention"}}
+		examples = []helpRow{{"stowaway status .env -w", "Compare this file across worktrees"}}
 		summary = `Compare local and shared versions without changing files.
-With no paths, check this directory and its descendants.`
+With no paths, check this directory and its descendants.
+Use one exact path to see actions. Running stowaway alone shows status.`
 	case "diff":
 		usage = "diff [path...]"
+		options = []helpRow{{"--stat", "Only print change counts and file names"}}
 		summary = `Compare the shared version (-) with your local version (+).
 Files can reveal secrets in both versions, including in JSON.
 Directories show added, removed and changed paths here and below.`
@@ -99,8 +107,7 @@ A directory push includes deleted children. Review the preview first.`
 	case "pull":
 		usage = "pull [path...]"
 		summary = `Receive shared changes and restore missing paths. Preserve local edits.
-With no paths, pull everything managed here and below.
-Running stowaway without a command does the same.`
+With no paths, pull everything managed here and below.`
 		options = []helpRow{{"--update-only", "Leave missing paths missing"}}
 	case "restore":
 		usage = "restore (<path>... | --all)"
@@ -214,6 +221,9 @@ If sharing switched back to copies, your local edits stay local.`
 	default:
 		options = append(options, preview)
 		options = append(options, files...)
+	}
+	if verb != "event" {
+		options = append(options, helpRow{"-q, --quiet", "Only report failures"}, helpRow{"-v, --verbose", "Include details"})
 	}
 	helpSection("Options", append(options, json))
 	return 0

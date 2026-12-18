@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as temp:
     report = call(b, cli, 'editor', 'notify', '--json')
     assert secret not in report
     assert json.loads(report)['decorations'] == [
-        dict(path='.env', store='default', strategy='copy', status='modified')]
+        dict(path='.env', store='default', strategy='copy', status='modified', actions=['compare','push','restore'])]
     (a/'.env').write_text('second')
     call(a, cli, 'push')
     for event in ('SessionStart', 'UserPromptSubmit'):
@@ -93,4 +93,4 @@ with tempfile.TemporaryDirectory() as temp:
     (service / '.env').write_text(secret)
     call(service, cli, 'add', '.env')
     assert json.loads(call(service, cli, 'editor', 'notify', '--json'))['decorations'] == [
-        dict(path='.env', store='default', strategy='copy', status='clean')]
+        dict(path='.env', store='default', strategy='copy', status='clean', actions=['push','on','forget'])]

@@ -39,7 +39,7 @@ func gitNoMatch(err error) bool {
 	return ok && exit.ExitCode() == 1
 }
 
-var errOutsideProject = errors.New("expected a Git worktree")
+var errOutsideProject = errors.New("expected a Git worktree or Arc mount")
 
 func Discover(cwd string, write bool) (Project, error) {
 	cwd, err := filepath.Abs(cwd)

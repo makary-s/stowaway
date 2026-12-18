@@ -9,6 +9,13 @@ stowaway push .env --dry-run --json
 stowaway push .env --json
 ```
 
+The default command is read-only status. `status --issues` filters results.
+`status -w --json` adds `worktrees` with the current worktree first, then
+known peers, each with a root, receiving mode and results relative to the
+queried directory or an error. Peer failures leave the local exit code
+unchanged. Top-level result paths remain project-relative. `diff --stat --json`
+keeps the report structure and omits file contents.
+
 ## File reports
 
 Check `schemaVersion` before interpreting the report. A typical status
@@ -74,7 +81,7 @@ include credentials. Never forward a raw diff as a notification.
 ## Interactive editor requests
 
 `status --editor --json` adds a path relative to the request directory,
-live-sharing and directory flags, and an opaque token for managed items.
+available actions, live-sharing and directory flags, and an opaque token for managed items.
 `diff --editor --json --literal -- PATH` requests both text snapshots, or a
 directory change list. These results may contain secrets. Binary content
 is omitted. When text file permissions differ, the two modes are included.

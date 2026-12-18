@@ -18,20 +18,8 @@ const ACTIONS = {
 }
 
 function available(row) {
-  if (row.error) return []
-  switch (row.status) {
-    case 'unmanaged': return ['add']
-    case 'clean': return row.live ? ['pull'] : ['push', 'on', 'forget']
-    case 'modified': return row.live ? ['compare', 'restore'] : ['compare', 'push', 'restore']
-    case 'outdated': return ['compare', 'pull']
-    case 'conflict':
-    case 'private': return ['compare', 'restore']
-    case 'missing':
-    case 'broken': return ['pull']
-    case 'linked': return ['pause', 'off', 'forget']
-    case 'paused': return ['compare', 'resume']
-    default: return []
-  }
+  if (row.error || !Array.isArray(row.actions)) return []
+  return row.actions.filter(id => typeof id === 'string' && Object.hasOwn(ACTIONS, id))
 }
 
 function updateMenus(rows) {

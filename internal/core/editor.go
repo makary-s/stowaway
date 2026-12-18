@@ -9,15 +9,16 @@ import (
 )
 
 type EditorResult struct {
-	Different  bool    `json:"different,omitempty"`
-	SharedMode string  `json:"sharedMode,omitempty"`
-	LocalMode  string  `json:"localMode,omitempty"`
-	Relative   string  `json:"relative"`
-	Token      string  `json:"token,omitempty"`
-	Live       bool    `json:"live"`
-	Directory  bool    `json:"directory"`
-	SharedText *string `json:"sharedText,omitempty"`
-	LocalText  *string `json:"localText,omitempty"`
+	Available  []string `json:"actions"`
+	Different  bool     `json:"different,omitempty"`
+	SharedMode string   `json:"sharedMode,omitempty"`
+	LocalMode  string   `json:"localMode,omitempty"`
+	Relative   string   `json:"relative"`
+	Token      string   `json:"token,omitempty"`
+	Live       bool     `json:"live"`
+	Directory  bool     `json:"directory"`
+	SharedText *string  `json:"sharedText,omitempty"`
+	LocalText  *string  `json:"localText,omitempty"`
 }
 
 // Use the snapshots that drive the operation. A separate status call could
@@ -39,7 +40,7 @@ func (s session) review(r *Result, gen, live string, state, local, shared Snapsh
 	if !s.Editor {
 		return nil
 	}
-	r.EditorResult = &EditorResult{Token: token, Live: live != "", Directory: shared.Tree != nil || local.Tree != nil}
+	r.EditorResult = &EditorResult{Available: r.Actions(), Token: token, Live: live != "", Directory: shared.Tree != nil || local.Tree != nil}
 	if s.Verb != "diff" {
 		return nil
 	}

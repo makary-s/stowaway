@@ -33,6 +33,19 @@ and pending or unavailable updates. They do not include file contents.
 Keep `diff` output private. An external update can leave your editor holding
 an old version. Reload before saving.
 
+## Shell completion
+
+For Bash, save the script once and source it in interactive shells.
+
+```bash
+stowaway completion bash > ~/.stowaway.bash
+source ~/.stowaway.bash
+```
+
+For Zsh, run `source <(stowaway completion zsh)` after `compinit`.
+Completion suggests commands, flags and paths from local metadata.
+It runs independently of the prompt hook.
+
 ## Work without integrations
 
 Use `stowaway init --dry-run` and `stowaway init` to prepare a worktree,

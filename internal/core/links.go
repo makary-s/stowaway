@@ -148,6 +148,7 @@ func (s *session) linkOperation(r *Result, meta, gen, live string, b binding, ra
 	} else if obsolete {
 		r.Status = "broken"
 	} else if paused {
+		r.ContentState = r.Status
 		r.Status = "paused"
 	}
 	if err := s.review(r, gen, live, raw, local, shared); err != nil {
@@ -155,7 +156,7 @@ func (s *session) linkOperation(r *Result, meta, gen, live string, b binding, ra
 	}
 	if s.Verb == "status" || s.Verb == "diff" {
 		if !s.Editor && s.Verb == "diff" && !linked && shared.Hash != local.Hash {
-			r.Diff = diff(shared, local)
+			return s.comparison(r, shared, local)
 		}
 		return nil
 	}

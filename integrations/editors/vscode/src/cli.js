@@ -19,14 +19,14 @@ function summary(output) {
         ![modified, conflicts, unavailable].every(n => Number.isSafeInteger(n) && n >= 0)) return UNAVAILABLE
     const seen = new Set()
     const rows = []
-    for (const { path, strategy, status, store, live = false } of decorations) {
+    for (const { path, strategy, status, store, actions, live = false } of decorations) {
       if (typeof live !== 'boolean' || typeof path !== 'string' || /[\\\x00-\x1f\x7f\uD800-\uDFFF]|^[a-z]:/iu.test(path) ||
           path.split('/').some(part => !part || part === '.' || part === '..') || seen.has(path) ||
           typeof store !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(store) ||
           typeof strategy !== 'string' || !Object.hasOwn(VALID_STATUS, strategy) ||
           !VALID_STATUS[strategy].includes(status)) return UNAVAILABLE
       seen.add(path)
-      rows.push({ path, strategy, status, store, live })
+      rows.push({ path, strategy, status, store, live, actions })
     }
     return { modified, conflicts, unavailable, decorations: rows }
   } catch {

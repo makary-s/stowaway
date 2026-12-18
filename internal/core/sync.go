@@ -12,6 +12,7 @@ import (
 )
 
 type Request struct {
+	Stat, RelativeDiff                       bool
 	Editor                                   bool
 	Expect                                   string
 	arrival                                  *arrival
@@ -29,6 +30,9 @@ type Request struct {
 
 type Result struct {
 	liveStrategy bool
+	DisplayPath  string `json:"-"`
+	ContentState string `json:"-"`
+	LocalExists  bool   `json:"-"`
 	*EditorResult
 	before          Snapshot
 	storeID         string
@@ -184,6 +188,9 @@ func Run(cwd string, q Request) ([]Result, error) {
 			}
 		}
 		if len(blocked) == len(keys) {
+			for i := range blocked {
+				blocked[i].DisplayPath = strings.TrimPrefix(blocked[i].Path, p.Scope+"/")
+			}
 			return blocked, nil
 		}
 	}
@@ -240,6 +247,9 @@ func Run(cwd string, q Request) ([]Result, error) {
 		}
 	}
 	results, e := s.execute(home, keys)
+	for i := range results {
+		results[i].DisplayPath = strings.TrimPrefix(results[i].Path, p.Scope+"/")
+	}
 	if q.Editor {
 		for i := range results {
 			r := &results[i]
@@ -391,6 +401,7 @@ func (s *session) process(r *Result) (resultErr error) {
 		return e
 	}
 	r.Status = classify(b.Base, local.Hash, shared.Hash)
+	r.LocalExists = local.Hash != ""
 	if err := s.review(r, gen, "", raw, local, shared); err != nil {
 		return err
 	}
@@ -406,8 +417,11 @@ func (s *session) process(r *Result) (resultErr error) {
 		return nil
 	}
 	if s.Verb == "diff" {
+		if !s.Editor && shared.Hash == "" {
+			return errors.New("not managed; no shared version to compare")
+		}
 		if !s.Editor && local.Hash != shared.Hash {
-			r.Diff = diff(shared, local)
+			return s.comparison(r, shared, local)
 		}
 		return nil
 	}
@@ -578,25 +592,14 @@ func (s *session) process(r *Result) (resultErr error) {
 	return nil
 }
 
-func diff(shared, local Snapshot) string {
-	if shared.Tree != nil || local.Tree != nil {
-		return TreeDiff(shared, local)
+func (s session) comparison(r *Result, shared, local Snapshot) error {
+	name := r.Path
+	if s.RelativeDiff {
+		name = strings.TrimPrefix(name, s.Scope+"/")
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "--- shared %s\n+++ local %s\n", shared.Mode, local.Mode)
-	for _, x := range []struct {
-		prefix string
-		data   []byte
-	}{{"-", shared.Data}, {"+", local.Data}} {
-		for line := range strings.SplitAfterSeq(string(x.data), "\n") {
-			if line == "" {
-				continue
-			}
-			b.WriteString(x.prefix + line)
-			if !strings.HasSuffix(line, "\n") {
-				b.WriteString("\n\\ No newline at end of file\n")
-			}
-		}
-	}
-	return b.String()
+	return compare(r, shared, local, name, s.Stat)
+}
+func (r Result) IsLive() bool { return r.liveStrategy }
+func (r Result) Issue() bool {
+	return r.Error != "" || r.Status != "linked" && (r.Status != "clean" || r.IsLive())
 }

@@ -134,6 +134,7 @@ func deliver(src Project, id string, results []Result) []Delivery {
 			if e != nil {
 				d.Error = e.Error()
 			}
+			d.DisplayPath = r.DisplayPath
 			out = append(out, d)
 		}
 	}

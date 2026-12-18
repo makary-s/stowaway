@@ -46,7 +46,8 @@ with tempfile.TemporaryDirectory() as tmp:
         right.chmod(0o640)
         assert cli(b,'pull',fail=True)['status']=='private'
         right.unlink()
-    assert cli(b)['action']=='receive'
+    assert cli(b)['status']=='missing' and not right.exists()
+    assert cli(b,'pull')['action']=='receive'
     assert right.read_text()=='port=1' and right.stat().st_mode & 0o777 == 0o640
     assert not right.samefile(left) and not right.is_symlink()
     def inventory():

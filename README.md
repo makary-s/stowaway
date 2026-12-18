@@ -69,8 +69,8 @@ stowaway push .env --dry-run
 stowaway push .env
 ```
 
-Look for `published` next to the file. The **Delivery** section reports
-each receiving worktree separately. A skipped receiver does not undo
+Look for `Published` next to the file. **Delivery** summarizes receiving
+worktrees. Use `push -v` for individual results. A skipped receiver does not undo
 the publication.
 
 The default `safe` mode updates existing clean copies in known, reachable
@@ -91,7 +91,23 @@ stowaway init
 The built-in patterns cover `.env`, `.env.local` and `.env.*.local`.
 [Customize discovery](docs/files.md) with `.worktreeinclude` or use `add` for
 specific files and folders. To receive managed paths without discovering
-new ones, run `stowaway`. It is shorthand for `stowaway pull`.
+new ones, run `stowaway pull`.
+
+## Check a worktree without changing it
+
+Run `stowaway` or `stowaway status` for a local overview here and below.
+Use `status --issues` to focus on items that need attention.
+
+```sh
+stowaway status .env       # See how edits are shared and what you can do
+stowaway status .env -w    # Compare the same path in known worktrees
+stowaway diff --stat       # Count changes without printing file contents
+```
+
+Only `-w` (`--worktrees`) asks status to inspect other registered worktrees.
+An offline worktree is marked unavailable. An active link or identical copy
+produces no diff. Text comparisons use `/usr/bin/diff` with private temporary
+files removed on return. See [shell completion](docs/integrations.md#shell-completion).
 
 ## More workflows
 

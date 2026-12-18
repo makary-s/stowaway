@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"stowaway/internal/core"
 	"strings"
 )
@@ -12,7 +13,11 @@ var version = "dev"
 
 func main() { os.Exit(run(os.Args[1:])) }
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "completion" && (len(args) < 2 || args[1] != "--help" && args[1] != "-h") {
+		return completion(args[1:])
+	}
 	var q core.Request
+	var verbose, quiet, issues, worktrees bool
 	jsonOut, literal := false, false
 	for _, arg := range args {
 		if !literal && strings.HasPrefix(arg, "-") {
@@ -38,6 +43,16 @@ func run(args []string) int {
 				continue
 			}
 			switch arg {
+			case "-v", "--verbose":
+				verbose = true
+			case "-q", "--quiet":
+				quiet = true
+			case "--issues":
+				issues = true
+			case "-w", "--worktrees":
+				worktrees = true
+			case "--stat":
+				q.Stat = true
 			case "--editor":
 				q.Editor = true
 			case "--global":
@@ -87,8 +102,21 @@ func run(args []string) int {
 		return printHelp(q.Paths[0], q.Paths[1:])
 	}
 	if q.Verb == "" {
-		q.Verb = "pull"
+		q.Verb = "status"
 	}
+	if (quiet && verbose) || (jsonOut && (quiet || verbose)) {
+		return usageError("choose one of --quiet, --verbose and --json")
+	}
+	if (issues || worktrees) && (q.Verb != "status" || q.Editor) {
+		return usageError("--issues and --worktrees require status")
+	}
+	if q.Stat && (q.Verb != "diff" || q.Editor) {
+		return usageError("--stat requires diff")
+	}
+	if (q.Verb == "event" || q.Verb == "editor") && (verbose || quiet) {
+		return usageError("unsupported event output option")
+	}
+	q.RelativeDiff = !jsonOut
 	if q.Editor && (!jsonOut || q.Verb != "status" && q.Verb != "diff") {
 		return usageError("--editor requires status or diff with --json")
 	}
@@ -99,6 +127,9 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "Warning: unknown or unavailable worktrees may be left with broken links. Use pull or doctor --fix there.")
 	}
 	cwd, err := os.Getwd()
+	if err == nil && worktrees {
+		return runWorktrees(cwd, q, jsonOut, issues, quiet, verbose)
+	}
 	if q.Verb == "editor" {
 		if err != nil || !jsonOut || q.DryRun || len(q.Paths) < 1 || (q.Paths[0] != "enter" && q.Paths[0] != "notify") {
 			return 2
@@ -131,18 +162,21 @@ func run(args []string) int {
 		return 0
 	}
 	if q.Verb == "config" && err == nil {
-		var cfg core.Setting
+		var cfg, before core.Setting
+		if !jsonOut && (len(q.Paths) == 2 || q.Unset) {
+			before, _ = core.Settings(cwd, core.Request{Global: q.Global})
+		}
 		cfg, err = core.Settings(cwd, q)
 		if err == nil {
-			if len(q.Paths) == 2 || q.Unset {
+			if (len(q.Paths) == 2 || q.Unset) && cfg.Mode != "manual" {
 				fmt.Fprintln(os.Stderr, "Automatic updates can change files on disk. Saving an older editor buffer can reintroduce old values.")
 			}
 			if jsonOut {
 				if json.NewEncoder(os.Stdout).Encode(cfg) != nil {
 					return 2
 				}
-			} else {
-				fmt.Printf("sync %s (%s)\n", cfg.Mode, cfg.Source)
+			} else if !quiet {
+				printSetting(before, cfg)
 			}
 			return 0
 		}
@@ -150,13 +184,16 @@ func run(args []string) int {
 	if q.Verb == "link" && len(q.Paths) > 0 && q.Paths[0] == "off" {
 		fmt.Fprintln(os.Stderr, core.Availability(cwd))
 	}
-	if q.Verb == "init" && q.Sync != "" && !q.DryRun {
+	if q.Verb == "init" && q.Sync != "" && q.Sync != "manual" && !q.DryRun {
 		fmt.Fprintln(os.Stderr, "Automatic updates can change files on disk. Saving an older editor buffer can reintroduce old values.")
 	}
 	var deliveries []core.Delivery
 	var results []core.Result
 	if err == nil {
 		results, deliveries, err = core.Execute(cwd, q)
+	}
+	if issues {
+		results = slices.DeleteFunc(results, func(r core.Result) bool { return !r.Issue() })
 	}
 	code := 0
 	report := map[string]any{"schemaVersion": 2, "deliveries": deliveries, "results": results, "dryRun": q.DryRun}
@@ -173,7 +210,21 @@ func run(args []string) int {
 		}
 	}
 	if !jsonOut && (err == nil || len(results) > 0) {
-		printResults(q, results, deliveries)
+		if quiet {
+			printFailures(results, deliveries)
+		} else if q.Verb == "status" {
+			printStatus(cwd, q, results, issues, verbose)
+		} else if q.Verb == "diff" {
+			for _, r := range results {
+				if r.Error != "" {
+					printFailure(r)
+				} else {
+					printDiff(r.Diff)
+				}
+			}
+		} else {
+			printResults(q, results, deliveries, verbose)
+		}
 	}
 	if jsonOut {
 		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {

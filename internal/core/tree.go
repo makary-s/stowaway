@@ -115,11 +115,7 @@ func removeAt(parent int, name string, directory bool) error {
 	return unix.Unlinkat(parent, name, unix.AT_REMOVEDIR)
 }
 
-func TreeDiff(shared, local Snapshot) string {
-	var b strings.Builder
-	if shared.Mode != local.Mode {
-		fmt.Fprintf(&b, "~ . (%s -> %s)\n", shared.Mode, local.Mode)
-	}
+func changedEntries(shared, local Snapshot) []string {
 	keys := slices.Collect(maps.Keys(shared.Tree))
 	for key := range local.Tree {
 		if _, ok := shared.Tree[key]; !ok {
@@ -127,15 +123,27 @@ func TreeDiff(shared, local Snapshot) string {
 		}
 	}
 	slices.Sort(keys)
-	for _, key := range keys {
+	return slices.DeleteFunc(keys, func(key string) bool {
 		a, was := shared.Tree[key]
 		z, now := local.Tree[key]
+		return was && now && a.Mode == z.Mode && (a.Mode.IsDir() || a.Hash == z.Hash)
+	})
+}
+
+func TreeDiff(shared, local Snapshot) string {
+	var b strings.Builder
+	if shared.Mode != local.Mode {
+		fmt.Fprintf(&b, "~ . (%s -> %s)\n", shared.Mode, local.Mode)
+	}
+	for _, key := range changedEntries(shared, local) {
+		_, was := shared.Tree[key]
+		_, now := local.Tree[key]
 		switch {
 		case !was:
 			fmt.Fprintf(&b, "+ %s\n", key)
 		case !now:
 			fmt.Fprintf(&b, "- %s\n", key)
-		case a.Mode != z.Mode || !a.Mode.IsDir() && a.Hash != z.Hash:
+		default:
 			fmt.Fprintf(&b, "~ %s\n", key)
 		}
 	}
