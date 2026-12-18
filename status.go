@@ -48,7 +48,7 @@ func printStatusRow(r core.Result) {
 	if r.Store != "" && r.Store != "default" {
 		detail = strings.TrimSpace(detail + " " + r.Store)
 	}
-	fmt.Printf("  %s  %-22s  %s", icon, visible(display(r)), style(label, code))
+	fmt.Printf("  %s  %s  %s", icon, style(fmt.Sprintf("%-13s", label), code), visible(display(r)))
 	if detail != "" {
 		fmt.Print(" · ", visible(detail))
 	}

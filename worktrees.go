@@ -86,7 +86,7 @@ func worktreeJSON(t core.WorktreeStatus) map[string]any {
 }
 
 func printWorktree(t core.WorktreeStatus, issues, quiet, verbose bool) {
-	root := visible(t.Root)
+	root := visible(t.Directory)
 	if root == "" {
 		root = "Worktree cache"
 	}
@@ -101,19 +101,22 @@ func printWorktree(t core.WorktreeStatus, issues, quiet, verbose bool) {
 		}
 		return
 	}
-	fmt.Print(style(root, "1"))
 	if t.Current {
-		fmt.Print(style("  · current", "36"))
+		fmt.Print(style("current", "36"), " · ")
 	}
 	if t.Mode != "" {
-		fmt.Print("  · sync ", visible(t.Mode))
+		fmt.Print("sync ", visible(t.Mode))
 		if verbose {
 			fmt.Print(style(" ("+visible(t.Source)+")", "2"))
 		}
+		fmt.Print(" · ")
 	}
-	fmt.Println()
 	if t.Problem != "" {
-		fmt.Println(style("  Unavailable", "33"), "·", visible(t.Problem))
+		fmt.Print(style("Unavailable", "33"), " · ")
+	}
+	fmt.Println(style(root, "1"))
+	if t.Problem != "" {
+		fmt.Println("  " + visible(t.Problem))
 	} else if len(t.Rows) == 0 {
 		if issues {
 			fmt.Println("  No issues.")

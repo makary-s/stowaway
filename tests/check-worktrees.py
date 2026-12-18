@@ -65,6 +65,10 @@ with tempfile.TemporaryDirectory() as tmp:
     issues = cli(cwd, '-w', '--issues')['worktrees']
     assert not issues[0]['results'] and len(issues[1]['results']) == 2
     text = cli(cwd, '-w', human=True)
+    for root in (a, b, c):
+        assert ' · ' + str(root/'app') + '\n' in text, text
+    assert 'current · sync manual · ' + str(cwd) in text
+    assert 'linked live.local' in ' '.join(text.split())
     assert 'current' in text and 'sync safe' in text and 'app/.env' not in text
     assert snapshot(base) == before
 

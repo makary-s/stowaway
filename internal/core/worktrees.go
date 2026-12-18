@@ -11,8 +11,9 @@ import (
 )
 
 type WorktreeStatus struct {
-	Root    string
-	Current bool
+	Root      string
+	Directory string
+	Current   bool
 	Setting
 	Rows    []Result
 	Problem string
@@ -36,7 +37,7 @@ func Worktrees(cwd string, q Request) ([]WorktreeStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	local := WorktreeStatus{Root: p.Root, Current: true, Rows: rows}
+	local := WorktreeStatus{Root: p.Root, Directory: filepath.Join(p.Root, p.Scope), Current: true, Rows: rows}
 	if local.Setting, err = Effective(p); err != nil {
 		local.Problem = err.Error()
 	}
@@ -64,10 +65,13 @@ func Worktrees(cwd string, q Request) ([]WorktreeStatus, error) {
 
 func peerStatus(current Project, c Candidate, q Request) WorktreeStatus {
 	report := WorktreeStatus{Root: c.Root, Problem: c.Problem}
+	if c.Root != "" {
+		report.Directory = filepath.Join(c.Root, current.Scope)
+	}
 	if c.Problem != "" {
 		return report
 	}
-	cwd := filepath.Join(c.Root, current.Scope)
+	cwd := report.Directory
 	// A stale address or symlinked subtree must not redirect a comparison.
 	fd, err := openDir(cwd, false)
 	if err != nil {
