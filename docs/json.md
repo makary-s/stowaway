@@ -35,6 +35,11 @@ report for an unchanged copy looks like this.
 - `results` describes the local operation per path. Treat a null list as
   empty. `status` describes the observed state before the action. To learn
   the resulting state, run `status` again.
+- Link results can include the literal `target` and an `expected` destination.
+  A `foreign` link points outside the store. A single explicit status query
+  can include `content` (for example `identical` or `different`). A missing
+  external target has `status: "broken"` and `external: true`. An `obsolete`
+  store link is protected from adoption. Keep target paths private.
 - `action` describes the attempted or planned operation. Check `error`
   before treating it as successful. A preview has `dryRun: true` and does
   not publish or deliver anything.

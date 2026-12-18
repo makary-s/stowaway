@@ -104,6 +104,9 @@ with tempfile.TemporaryDirectory() as tmp:
     cli(b,'push','--use-local','.env')
     left.write_text('port=4')
     assert cli(a,'status')['status']=='conflict'
+    detail = subprocess.check_output([binary, 'status', '.env'], cwd=a, text=True)
+    assert 'Choose a version' in detail and 'stowaway push --use-local .env' in detail
+    assert 'stowaway restore .env' in detail and 'port=' not in detail
     cli(a,'restore','.env')
     assert left.read_text()=='port=3-local'
     left.unlink()

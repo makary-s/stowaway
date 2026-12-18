@@ -49,20 +49,22 @@ func printError(q core.Request, err error) {
 type actionText struct{ preview, done string }
 
 var actions = map[string]actionText{
-	"add":     {"share", "shared"},
-	"receive": {"receive", "received"},
-	"publish": {"publish", "published"},
-	"merged":  {"merge", "merged"},
-	"verify":  {"unchanged", "unchanged"},
-	"default": {"set default", "default store"},
-	"on":      {"link", "linked"},
-	"off":     {"use copies", "using copies"},
-	"pause":   {"pause", "paused"},
-	"resume":  {"resume", "resumed"},
-	"forget":  {"forget", "forgotten"},
-	"repair":  {"repair", "repaired"},
-	"pull":    {"link", "linked"},
-	"restore": {"restore", "restored"},
+	"reconnect":    {"reconnect to shared version", "reconnected"},
+	"publish-link": {"publish to all active links and reconnect", "published and reconnected"},
+	"add":          {"share", "shared"},
+	"receive":      {"receive", "received"},
+	"publish":      {"publish", "published"},
+	"merged":       {"merge", "merged"},
+	"verify":       {"unchanged", "unchanged"},
+	"default":      {"set default", "default store"},
+	"on":           {"link", "linked"},
+	"off":          {"use copies", "using copies"},
+	"pause":        {"pause", "paused"},
+	"resume":       {"resume", "resumed"},
+	"forget":       {"forget", "forgotten"},
+	"repair":       {"repair", "repaired"},
+	"pull":         {"link", "linked"},
+	"restore":      {"restore", "restored"},
 }
 
 func outcome(r core.Result, preview bool) (label, code, detail string) {

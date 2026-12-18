@@ -64,6 +64,12 @@ func worktreeJSON(t core.WorktreeStatus) map[string]any {
 			strategy = "link"
 		}
 		row := map[string]string{"path": display(r), "store": r.Store, "strategy": strategy, "status": r.Status}
+		if r.Target != "" {
+			row["target"] = r.Target
+		}
+		if r.Expected != "" {
+			row["expected"] = r.Expected
+		}
 		if r.ContentState != "" {
 			row["content"] = r.ContentState
 		}

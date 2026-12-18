@@ -43,6 +43,26 @@ To combine changes yourself, preserve both versions and prepare the desired
 file locally. Review it before publishing with `--use-local`. The next push
 can affect other worktrees. `--force` only overrides the ignore check.
 
+## Reconnect a foreign link
+
+If `stowaway` reports a foreign link, check its destination first. The overview,
+`-w`, hooks and bulk operations leave the external file unread. For an active
+shared file, `stowaway status .env` reads the directly linked regular file to
+compare contents and permissions. It shows both paths without printing values.
+Use `stowaway diff .env` privately or `stowaway diff .env --stat` for counts.
+
+If both versions match, `stowaway pull .env` reconnects this worktree.
+If they differ, preview either choice with `--dry-run`.
+
+| Version to keep on the live link | Command | Effect |
+| --- | --- | --- |
+| External | `stowaway push .env --use-local` | Publish the external file and its permissions to every active link and reconnect here. |
+| Shared | `stowaway restore .env` | Reconnect here without reading or changing the external file. This also works when its target is missing. |
+
+Both choices leave the original external file in place. Name a single path
+explicitly. Quote patterns or use `--literal` for file names with glob characters.
+Do not publish an external file unless you trust its destination and contents.
+
 ## Recover a broken link
 
 After `link off`, an unavailable worktree may still point to the retired
@@ -56,7 +76,7 @@ stowaway doctor --fix skills
 
 `stowaway pull skills` can perform the same repair. The target must belong
 to the recorded object and have been retired when switching to copies.
-Stowaway leaves foreign links and links to forgotten or replaced objects
+Automatic repair leaves foreign links and links to forgotten or replaced objects
 alone. A [paused copy](files.md#share-a-skills-directory) needs `link resume`.
 
 ## After an interruption

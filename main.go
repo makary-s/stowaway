@@ -117,6 +117,7 @@ func run(args []string) int {
 		return usageError("unsupported event output option")
 	}
 	q.RelativeDiff = !jsonOut
+	q.ExplicitFile = !worktrees && !q.Editor && q.Expect == "" && len(q.Paths) == 1 && (q.Literal || !strings.ContainsAny(q.Paths[0], "*?["))
 	if q.Editor && (!jsonOut || q.Verb != "status" && q.Verb != "diff") {
 		return usageError("--editor requires status or diff with --json")
 	}

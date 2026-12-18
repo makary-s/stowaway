@@ -125,6 +125,7 @@ func (s *session) linkOperation(r *Result, meta, gen, live string, b binding, ra
 	}
 	paused := strings.HasPrefix(b.Base, "paused:") && local.Link == ""
 	oldBase := strings.TrimPrefix(b.Base, "paused:")
+	r.Target = local.Link
 	linked := live != "" && local.Link == target
 	obsolete := false
 	if local.Link != "" && !linked {
@@ -139,7 +140,7 @@ func (s *session) linkOperation(r *Result, meta, gen, live string, b binding, ra
 			obsolete = string(retired.Data) == gen && os.IsNotExist(absent)
 		}
 		if !obsolete {
-			return errors.New("unrecognized or obsolete link; retained")
+			return s.foreignLink(r, local, shared, meta, file, target, gen, live, raw, b, check)
 		}
 	}
 	r.Status = classify(oldBase, local.Hash, shared.Hash)

@@ -20,6 +20,8 @@ func strategy(r core.Result) (string, string) {
 		return "🔗", "live link"
 	case "paused":
 		return "Ⅱ", "paused link"
+	case "foreign", "obsolete":
+		return "🔗", r.Status + " link"
 	case "broken":
 		return "🔗", "broken link"
 	case "blocked", "forgotten", "unmanaged":
@@ -33,6 +35,10 @@ func strategy(r core.Result) (string, string) {
 func printStatusRow(r core.Result) {
 	icon, _ := strategy(r)
 	label, code, detail := outcome(r, false)
+	if r.Status == "foreign" || r.Status == "obsolete" || r.Status == "broken" {
+		label = r.Status + " link"
+		code = "33"
+	}
 	if r.ContentState != "" {
 		detail = r.ContentState
 	}
@@ -47,6 +53,9 @@ func printStatusRow(r core.Result) {
 		fmt.Print(" · ", visible(detail))
 	}
 	fmt.Println()
+	if r.Target != "" && r.Status != "linked" {
+		fmt.Println("      → " + visible(r.Target))
+	}
 }
 
 func printStatus(cwd string, q core.Request, rows []core.Result, issues, verbose bool) {
@@ -92,7 +101,7 @@ func printStatus(cwd string, q core.Request, rows []core.Result, issues, verbose
 				unit = "requiring attention"
 			}
 			fmt.Printf("\n%d %s", len(rows), unit)
-			for _, key := range []string{"modified", "outdated", "missing", "conflict", "private", "paused", "broken", "blocked"} {
+			for _, key := range []string{"modified", "outdated", "missing", "conflict", "private", "paused", "broken", "foreign", "obsolete", "blocked"} {
 				if n := counts[key]; n > 0 {
 					label := map[string]string{"modified": "unpublished", "outdated": "incoming"}[key]
 					if label == "" {
@@ -139,14 +148,35 @@ func detail(q core.Request, r core.Result, cfg core.Setting, arc bool) {
 			fmt.Println("Ignored by " + vcs + ".")
 		}
 	} else {
-		fmt.Printf("  Strategy  %s %s\n  Store     %s\n  Status    %s", icon, kind, visible(r.Store), r.Status)
+		label := r.Status
+		if r.External || r.Status == "obsolete" || r.Status == "broken" {
+			label += " link"
+			kind = "independent copy"
+			if r.IsLive() {
+				kind = "live link"
+			}
+		}
+		fmt.Printf("  Strategy  %s %s\n  Store     %s\n  Status    %s", icon, kind, visible(r.Store), label)
 		if r.ContentState != "" {
 			fmt.Print(" · ", r.ContentState)
 		}
 		fmt.Println()
+		if r.Target != "" {
+			if r.Status == "linked" {
+				fmt.Println("  Target   ", visible(r.Target))
+			} else {
+				fmt.Println("  Current  ", visible(r.Target))
+				if r.Expected != "" {
+					fmt.Println("  Expected ", visible(r.Expected))
+				}
+				if r.LinkContent != "" {
+					fmt.Println("  Content  ", r.LinkContent)
+				}
+			}
+		}
 		if r.Status == "linked" {
 			fmt.Println("Edits are shared immediately across active links. No push needed.")
-		} else {
+		} else if !r.IsLive() {
 			fmt.Printf("  Sync      %s (%s)\n", cfg.Mode, cfg.Source)
 		}
 		if r.Status == "paused" && !r.IsLive() {
@@ -187,13 +217,14 @@ func suggest(q core.Request, r core.Result) {
 	if r.Error != "" && (r.Status == "conflict" || r.Status == "private" || r.Status == "outdated" || r.Status == "paused") {
 		r.Error = ""
 	}
+	if versionChoice(q, r) {
+		return
+	}
 	for _, a := range r.Actions() {
 		switch a {
 		case "compare":
 			hint("diff", "Inspect differences privately")
-			if r.Status == "conflict" && !r.IsLive() {
-				hint("push --use-local", "Overwrite the shared version")
-			}
+
 		case "add":
 			hint("add", "Share this item")
 		case "push":
@@ -215,9 +246,6 @@ func suggest(q core.Request, r core.Result) {
 		case "resume":
 			if r.ContentState == "missing" {
 				fmt.Println("  Recover the missing paused copy first.")
-			} else if r.IsLive() && r.ContentState != "clean" {
-				hint("link resume --use-local", "Replace live content for everyone")
-				hint("link resume --use-shared", "Discard your edits and reconnect")
 			} else {
 				hint("link resume", "End the pause here")
 			}

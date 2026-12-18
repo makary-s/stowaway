@@ -12,7 +12,7 @@ import (
 )
 
 type Request struct {
-	Stat, RelativeDiff                       bool
+	ExplicitFile, Stat, RelativeDiff         bool
 	Editor                                   bool
 	Expect                                   string
 	arrival                                  *arrival
@@ -30,6 +30,10 @@ type Request struct {
 
 type Result struct {
 	liveStrategy bool
+	Target       string `json:"target,omitempty"`
+	Expected     string `json:"expected,omitempty"`
+	LinkContent  string `json:"content,omitempty"`
+	External     bool   `json:"external,omitempty"`
 	DisplayPath  string `json:"-"`
 	ContentState string `json:"-"`
 	LocalExists  bool   `json:"-"`

@@ -89,7 +89,8 @@ Quote globs to let Stowaway expand them inside this subtree.`
 		examples = []helpRow{{"stowaway status .env -w", "Compare this file across worktrees"}}
 		summary = `Compare local and shared versions without changing files.
 With no paths, check this directory and its descendants.
-Use one exact path to see actions. Running stowaway alone shows status.`
+Use one exact path to see actions and compare a foreign link's target.
+Running stowaway alone shows status without reading external targets.`
 	case "diff":
 		usage = "diff [path...]"
 		options = []helpRow{{"--stat", "Only print change counts and file names"}}
@@ -101,18 +102,22 @@ Directories show added, removed and changed paths here and below.`
 		summary = `Publish edited copies, then try delivery to known worktrees.
 With no paths, check every managed path here and below.
 A failed delivery leaves a successful publication in place.
+For a foreign link, --use-local with one exact path publishes the external
+file to all active links and reconnects here. Review the target first.
 A directory push includes deleted children. Review the preview first.`
 		options = []helpRow{{"--use-local", "Overwrite incoming changes with the full local version"}}
 		examples = []helpRow{{"stowaway push .env", "Retry delivery to auto peers after a missed push"}}
 	case "pull":
 		usage = "pull [path...]"
 		summary = `Receive shared changes and restore missing paths. Preserve local edits.
-With no paths, pull everything managed here and below.`
+With no paths, pull everything managed here and below.
+A foreign link needs one exact path and matching contents and permissions.`
 		options = []helpRow{{"--update-only", "Leave missing paths missing"}}
 	case "restore":
 		usage = "restore (<path>... | --all)"
 		summary = `Replace local copies with shared versions, even after a conflict.
 Private files and unpublished edits at selected paths can be lost.
+For a foreign link, name one path to reconnect and keep its external file.
 Inspect stowaway diff privately before choosing this version.`
 		options = []helpRow{all}
 	case "forget":

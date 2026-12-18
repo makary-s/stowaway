@@ -52,7 +52,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'No push needed' in cli('push', '.env')
     cli('link', 'pause', '.env')
     env.write_text('private\n')
-    assert 'paused · modified' in cli('status', '.env')
+    paused = cli('status', '.env')
+    assert 'paused · modified' in paused
+    assert 'Choose a version' in paused and '--use-local' in paused and '--use-shared' in paused
     assert 'everyone' in cli('link', 'resume', '--use-local', '.env', '--dry-run')
     assert 'manual (local)' in cli('config', 'sync', 'manual')
     assert 'safe (default)' in cli('config', '--unset', 'sync')

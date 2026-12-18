@@ -47,19 +47,24 @@ func UUID() (string, error) {
 
 const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 
+// Darwin's system aliases also occur in paths returned by os.TempDir.
+func systemPath(abs string) string {
+	if runtime.GOOS == "darwin" {
+		first, _, _ := strings.Cut(strings.TrimPrefix(abs, "/"), "/")
+		if first == "tmp" || first == "var" || first == "etc" {
+			return "/private" + abs
+		}
+	}
+	return abs
+}
+
 // Pin every directory before descending, including the service root itself.
 func openDir(path string, create bool) (int, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return -1, err
 	}
-	// Darwin's system aliases also occur in paths returned by os.TempDir.
-	if runtime.GOOS == "darwin" {
-		first, _, _ := strings.Cut(abs[1:], "/")
-		if first == "tmp" || first == "var" || first == "etc" {
-			abs = "/private" + abs
-		}
-	}
+	abs = systemPath(abs)
 	fd, err := unix.Open("/", dirFlags, 0)
 	if err != nil {
 		return -1, err
@@ -147,6 +152,9 @@ func readEntryAt(dir int, name string) (Snapshot, error) {
 }
 
 func readAt(dir int, name string) (Snapshot, error) {
+	return readSnapshotAt(dir, name, true)
+}
+func readSnapshotAt(dir int, name string, allowDirectory bool) (Snapshot, error) {
 	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if errors.Is(err, unix.ENOENT) {
 		return Snapshot{}, nil
@@ -160,7 +168,7 @@ func readAt(dir int, name string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if info.Mode() == os.ModeDir|info.Mode().Perm() {
+	if allowDirectory && info.Mode() == os.ModeDir|info.Mode().Perm() {
 		return readTree(f, info.Mode())
 	}
 	if info.Mode() != info.Mode().Perm() {
